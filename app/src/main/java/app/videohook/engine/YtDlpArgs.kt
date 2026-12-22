@@ -75,10 +75,9 @@ object YtDlpArgs {
         if (quickYouTube) option("--extractor-args", "youtube:player_skip=js")
         add("--no-playlist")
         option("--playlist-items", "1")
-        add("--ignore-no-formats-error")
         option("--socket-timeout", "20")
         val playable = "[protocol~='^(https?|m3u8(_native)?)$']"
-        option("-f", "bv*$playable+ba$playable/b$playable/b")
+        option("-f", "bv*$playable+ba$playable/b$playable/b/bv*+ba")
         option("-S", "res:$STREAM_HEIGHT,vcodec:h264,acodec:aac")
         val part = "url,http_headers,cookies,protocol"
         option("--print", "$INFO%(.{title,duration,thumbnail,uploader,channel,live_status,$part})j")
