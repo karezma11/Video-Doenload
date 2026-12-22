@@ -43,17 +43,18 @@
 
 ### نشر نسخة جديدة
 
-بعد زيادة `versionCode` و`versionName` في `app/build.gradle.kts`، والبناء بالمفتاح الثابت:
+1. زيادة `versionCode` و`versionName` في `app/build.gradle.kts`.
+2. كتابة الجديد في `whats-new.md` تحت عنوان برقم النسخة. الكلام ده بيظهر في نافذة التحديث جوه التطبيق، فبيتكتب بالفصحى.
+3. بعد ما التعديل يوصل لفرع `main`: صفحة **Actions**، ثم **نشر نسخة جديدة**، ثم **Run workflow**.
 
-```sh
-V=1.2.0
-for abi in arm64-v8a armeabi-v7a x86_64; do
-  cp app/build/outputs/apk/release/app-$abi-release.apk video-hook-$V-$abi.apk
-done
-gh release create v$V video-hook-$V-*.apk --title "$V" --notes "الجديد في النسخة"
-```
+الزرار بيشغّل الاختبارات، ويبني الملفات بالمفتاح الثابت، ويراجع التوقيع، وينشر النسخة في Releases. لو أي خطوة فشلت، مفيش حاجة بتتنشر. الكود في `.github/workflows/publish.yml`.
 
-التطبيق بيعتمد على رقم الـtag وعلى نوع المعالج في اسم الملف (`-arm64-v8a.apk`)، فلازم يفضلوا بالشكل ده. ملف `arm64-v8a` لوحده كفاية لمعظم الموبايلات.
+محتاج سرّين في الريبو، مرة واحدة، من **Settings** ثم **Secrets and variables** ثم **Actions**:
+
+- `SIGNING_KEY`: ناتج `base64 -w0 signing/video-hook.p12`
+- `SIGNING_PASSWORD`: قيمة `storePassword` من `signing/signing.properties`
+
+التطبيق بيعتمد على رقم الـtag (`v1.2.0`) وعلى نوع المعالج في اسم الملف (`-arm64-v8a.apk`)، فلازم يفضلوا بالشكل ده.
 
 ### مفتاح التوقيع
 
