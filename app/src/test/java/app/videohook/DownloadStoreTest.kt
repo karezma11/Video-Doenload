@@ -46,12 +46,12 @@ class DownloadStoreTest {
     }
 
     @Test
-    fun `keeps finished downloads and marks unfinished ones after a restart`() {
+    fun `keeps finished downloads and pauses unfinished ones after a restart`() {
         val file = File(folder.root, "downloads.json")
         val saved = SavedFile("content://media/external/downloads/7", "video/mp4")
         withStore(file) { store ->
-            store.add(item("done", Status.DONE).copy(title = "عنوان", files = listOf(saved)))
-            store.add(item("running", Status.RUNNING))
+            store.add(item("done", Status.DONE).copy(title = "عنوان", files = listOf(saved), addedAt = 1_700_000_000_000, seconds = 42))
+            store.add(item("running", Status.RUNNING).copy(progress = 0.5f, etaSeconds = 9))
             store.add(item("failed", Status.FAILED).copy(failure = Failure.LOGIN, failureDetail = "login"))
             store.add(item("removed"))
             store.remove("removed")
@@ -61,10 +61,39 @@ class DownloadStoreTest {
             assertEquals("عنوان", store["done"]?.title)
             assertEquals(listOf(saved), store["done"]?.files)
             assertEquals(Failure.LOGIN, store["failed"]?.failure)
-            assertEquals(Status.FAILED, store["running"]?.status)
-            assertEquals(Failure.INTERRUPTED, store["running"]?.failure)
+            assertEquals(1_700_000_000_000, store["done"]?.addedAt)
+            assertEquals(42, store["done"]?.seconds)
+            assertEquals(Status.PAUSED, store["running"]?.status)
+            assertEquals(0.5f, store["running"]?.progress)
+            assertEquals(null, store["running"]?.failure)
             assertEquals(null, store.nextQueued())
         }
+    }
+
+    @Test
+    fun `reads the list of version 1_1`() {
+        val file = File(folder.root, "downloads.json").apply {
+            writeText("""[{"id":"1","url":"https://youtu.be/1","format":"AUDIO_MP3","status":"DONE","title":"t","files":[{"uri":"content://a","mimeType":"audio/mpeg"}]}]""")
+        }
+        withStore(file) { store ->
+            val item = store.items.value.single()
+            assertEquals(Status.DONE, item.status)
+            assertEquals(0L, item.addedAt)
+            assertEquals(null, item.seconds)
+            assertEquals(null, item.progress)
+        }
+    }
+
+    @Test
+    fun `keeps the downloaded part only while it can still be used`() {
+        fun failed(failure: Failure) = item("1", Status.FAILED).copy(failure = failure)
+        assertEquals(
+            listOf(true, true, true, true, false, false, false),
+            listOf(
+                item("1"), item("1", Status.RUNNING), item("1", Status.PAUSED), failed(Failure.NETWORK),
+                failed(Failure.LOGIN), item("1", Status.CANCELED), item("1", Status.DONE),
+            ).map { it.keepsPart },
+        )
     }
 
     @Test

@@ -9,8 +9,14 @@ import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
 import java.io.IOException
 import java.util.Collections
+import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,13 +33,14 @@ data class EngineStatus(
     enum class Busy { PREPARING, UPDATING }
 }
 
-/** Runs yt-dlp. Only one download or update happens at a time. */
+/** Runs yt-dlp. Several runs can go on together, but an update waits until none does. */
 class DownloadEngine(private val context: Context) {
     private val prefs = context.getSharedPreferences("engine", Context.MODE_PRIVATE)
     private val updater = YtDlpUpdater(context)
 
-    // An update replaces the yt-dlp file, so it must never overlap a running download.
+    // An update replaces the yt-dlp file, so runs start under this lock and are counted.
     private val lock = Mutex()
+    private val runs = AtomicInteger()
     private var prepared = false
 
     private val _status = MutableStateFlow(EngineStatus())
@@ -44,7 +51,19 @@ class DownloadEngine(private val context: Context) {
 
     suspend fun updateNow() = lock.withLock {
         prepareLocked(checkForUpdate = false)
-        updateLocked()
+        if (runs.get() == 0) updateLocked()
+    }
+
+    private suspend fun <T> running(action: suspend () -> T): T {
+        lock.withLock {
+            prepareLocked()
+            runs.incrementAndGet()
+        }
+        return try {
+            action()
+        } finally {
+            runs.decrementAndGet()
+        }
     }
 
     /**
@@ -58,21 +77,65 @@ class DownloadEngine(private val context: Context) {
         outputDir: File,
         isWanted: () -> Boolean,
         onEvent: (EngineEvent) -> Unit,
-    ): List<File> = lock.withLock {
-        prepareLocked()
-        if (!isWanted()) return@withLock emptyList()
+    ): List<File> = running {
+        if (!isWanted()) return@running emptyList()
         withContext(Dispatchers.IO) {
-            if (Links.isYouTube(url)) {
+            quickThenFull(url, isWanted, { emptyList() }, { outputDir.deleteRecursively() }) { quick ->
+                run(id, url, YtDlpArgs.build(format, outputDir, quick), format, onEvent)
+            }
+        }
+    }
+
+    /** Finds out what is at [url]. Canceling the coroutine stops yt-dlp. */
+    suspend fun look(url: String): MediaInfo = running {
+        val output = quickThenFull(url, { true }, { "" }) { quick -> read(url, YtDlpArgs.info(quick)) }
+        InfoParser.info(url, output) ?: throw YoutubeDLException("ERROR: No video formats found")
+    }
+
+    suspend fun search(words: String): List<MediaInfo> = running {
+        InfoParser.results(read(YtDlpArgs.searchAddress(words), YtDlpArgs.search()))
+    }
+
+    /** YouTube has a quick way that nearly always works, and a slow one for when it doesn't. */
+    private suspend fun <T> quickThenFull(
+        url: String,
+        isWanted: () -> Boolean,
+        nothing: () -> T,
+        beforeFull: () -> Unit = {},
+        attempt: suspend (quick: Boolean) -> T,
+    ): T {
+        if (Links.isYouTube(url)) {
+            try {
+                return attempt(true)
+            } catch (e: YoutubeDLException) {
+                if (!isWanted()) return nothing()
+                if (Failure.of(e.message) !in WORTH_FULL_ATTEMPT) throw e
+                Log.w(TAG, "Quick attempt failed for $url", e)
+                beforeFull()
+            }
+        }
+        return attempt(false)
+    }
+
+    /** What yt-dlp prints for [args]. */
+    private suspend fun read(address: String, args: List<String>): String {
+        val id = "read-${UUID.randomUUID()}"
+        // The name of the output is never used here. It marks the run for EngineProcesses.
+        val request = YoutubeDLRequest(address).addCommands(args + listOf("-o", id))
+        return coroutineScope {
+            val output = async(Dispatchers.IO) {
                 try {
-                    return@withContext run(id, url, YtDlpArgs.build(format, outputDir, quickYouTube = true), format, onEvent)
-                } catch (e: YoutubeDLException) {
-                    if (!isWanted()) return@withContext emptyList()
-                    if (Failure.of(e.message) !in WORTH_FULL_ATTEMPT) throw e
-                    Log.w(TAG, "Quick attempt failed for $url", e)
-                    outputDir.deleteRecursively()
+                    YoutubeDL.getInstance().execute(request, id).out
+                } catch (e: YoutubeDL.CanceledException) {
+                    throw CancellationException("Stopped", e)
                 }
             }
-            run(id, url, YtDlpArgs.build(format, outputDir), format, onEvent)
+            try {
+                output.await()
+            } catch (e: CancellationException) {
+                withContext(NonCancellable + Dispatchers.IO) { cancel(id) }
+                throw e
+            }
         }
     }
 
@@ -101,10 +164,10 @@ class DownloadEngine(private val context: Context) {
         return finished.filter { it.isFile }
     }
 
-    /** Does nothing unless [id] is the download that is running. */
+    /** Does nothing unless [id] is running. */
     fun cancel(id: String) {
-        // Listed first, so that the next download's processes are never among them.
-        val processes = EngineProcesses.running()
+        // Listed first, because what Python started no longer points to it once it is gone.
+        val processes = EngineProcesses.startedFor(id)
         if (YoutubeDL.getInstance().destroyProcessById(id)) EngineProcesses.stop(processes)
     }
 
@@ -128,7 +191,7 @@ class DownloadEngine(private val context: Context) {
             }
         }
         val age = System.currentTimeMillis() - prefs.getLong(LAST_CHECK, 0)
-        if (checkForUpdate && (age < 0 || age > CHECK_EVERY_MS)) updateLocked()
+        if (checkForUpdate && runs.get() == 0 && (age < 0 || age > CHECK_EVERY_MS)) updateLocked()
     }
 
     /** A failed update is not fatal: the installed yt-dlp may still work. */

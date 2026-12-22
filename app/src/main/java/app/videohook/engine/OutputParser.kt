@@ -3,6 +3,10 @@ package app.videohook.engine
 sealed interface EngineEvent {
     data class Title(val text: String) : EngineEvent
 
+    data class Picture(val url: String) : EngineEvent
+
+    data class Length(val seconds: Int) : EngineEvent
+
     /** [fraction] is null while the size is unknown. */
     data class Progress(val fraction: Float?, val bytesPerSecond: Long?, val etaSeconds: Int?) : EngineEvent
 
@@ -24,6 +28,12 @@ object OutputParser {
             text.startsWith(YtDlpArgs.TITLE) ->
                 text.removePrefix(YtDlpArgs.TITLE).trim().takeIf { it.isNotEmpty() && it != "NA" }
                     ?.let(EngineEvent::Title)
+
+            text.startsWith(YtDlpArgs.PICTURE) ->
+                text.removePrefix(YtDlpArgs.PICTURE).takeIf { it.startsWith("http") }?.let(EngineEvent::Picture)
+
+            text.startsWith(YtDlpArgs.LENGTH) ->
+                text.removePrefix(YtDlpArgs.LENGTH).toDoubleOrNull()?.let { EngineEvent.Length(it.toInt()) }
 
             text.startsWith(YtDlpArgs.FILE) -> EngineEvent.Finished(text.removePrefix(YtDlpArgs.FILE))
             text.startsWith(YtDlpArgs.PROCESSING) -> EngineEvent.Processing

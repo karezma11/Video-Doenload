@@ -40,4 +40,11 @@ class YtDlpArgsTest {
             YtDlpArgs.build(Format.VIDEO_BEST, folder, quickYouTube = true).valueOf("--extractor-args"),
         )
     }
+
+    @Test
+    fun `a preview fails with the reason the site gave`() {
+        // With this flag a refused video looks like a page without any, and the full attempt never runs.
+        assertFalse("--ignore-no-formats-error" in YtDlpArgs.info())
+        assertFalse("--ignore-no-formats-error" in YtDlpArgs.info(quickYouTube = true))
+    }
 }

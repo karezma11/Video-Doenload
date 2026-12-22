@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Some sites still serve their videos without encryption, and the player opens them directly. -->
+    <base-config cleartextTrafficPermitted="true" />
+    <!-- Updates of the app and of the downloader never come that way. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+    </domain-config>
+</network-security-config>

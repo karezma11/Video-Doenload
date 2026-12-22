@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.videohook.data.DownloadItem
+import app.videohook.data.Settings
 import app.videohook.data.Status
 import app.videohook.engine.EngineEvent
 import app.videohook.engine.Failure
@@ -25,6 +26,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -32,10 +35,11 @@ import kotlinx.coroutines.withContext
 class DownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val app get() = application as HookApp
-    private val workRoot get() = File(filesDir, "work")
     private var worker: Job? = null
     private var lastStartId = 0
     private var wakeLock: PowerManager.WakeLock? = null
+
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.applied(base))
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -45,7 +49,12 @@ class DownloadService : Service() {
             this, Notifications.PROGRESS_ID, Notifications.progress(this, current()),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
-        if (intent?.action == ACTION_CANCEL) intent.getStringExtra(EXTRA_ID)?.let(app::cancel)
+        intent?.getStringExtra(EXTRA_ID)?.let { id ->
+            when (intent.action) {
+                ACTION_CANCEL -> app.cancel(id)
+                ACTION_PAUSE -> app.pause(id)
+            }
+        }
         if (worker?.isActive != true) worker = scope.launch { work() }
         return START_NOT_STICKY
     }
@@ -53,7 +62,7 @@ class DownloadService : Service() {
     /** Android allows this kind of service about six hours a day and calls this when they run out. */
     override fun onTimeout(startId: Int, fgsType: Int) {
         app.store.items.value.filter { it.isActive }.forEach { item ->
-            app.store.change(item.id) { it.copy(status = Status.FAILED, failure = Failure.INTERRUPTED) }
+            app.store.change(item.id) { it.copy(status = Status.PAUSED) }
             app.engine.cancel(item.id)
         }
         finish()
@@ -68,13 +77,20 @@ class DownloadService : Service() {
     private fun current() = app.store.items.value.firstOrNull { it.status == Status.RUNNING }
 
     private suspend fun work() {
-        withContext(Dispatchers.IO) { workRoot.deleteRecursively() }
+        val useful = app.store.items.value.filter { it.keepsPart }.map { it.id }.toSet()
+        withContext(Dispatchers.IO) { File(filesDir, "work").listFiles()?.filter { it.name !in useful }?.forEach(File::deleteRecursively) }
         val notifier = scope.launch { refreshNotification() }
         try {
             while (true) {
                 val item = app.store.nextQueued() ?: break
-                holdWakeLock()
-                download(item)
+                if (app.mayDownload.value) {
+                    holdWakeLock()
+                    download(item)
+                } else {
+                    wakeLock?.takeIf { it.isHeld }?.release()
+                    // Until there is Wi-Fi, or nothing left to wait for.
+                    combine(app.mayDownload, app.store.items) { may, _ -> may || app.store.nextQueued() == null }.first { it }
+                }
             }
         } finally {
             notifier.cancel()
@@ -90,22 +106,35 @@ class DownloadService : Service() {
     private suspend fun download(item: DownloadItem) {
         val store = app.store
         val id = item.id
-        val folder = File(workRoot, id)
-        store.change(id) { it.copy(status = Status.RUNNING) }
+        val folder = app.workFolder(id)
+        store.change(id) { it.copy(status = Status.RUNNING, failure = null, failureDetail = null) }
+        val wifiGuard = scope.launch {
+            app.mayDownload.first { !it }
+            // Back to the queue. It continues from the same point once Wi-Fi returns.
+            store.change(id) { if (it.status == Status.RUNNING) it.copy(status = Status.QUEUED) else it }
+            withContext(Dispatchers.IO) { app.engine.cancel(id) }
+        }
         try {
             val isRunning = { store[id]?.status == Status.RUNNING }
             val files = app.engine.download(id, item.url, item.format, folder, isWanted = isRunning) { event ->
                 // Catches a cancel that came just as yt-dlp was starting.
-                if (isRunning()) store.report(id) { it.with(event) } else app.engine.cancel(id)
+                if (isRunning()) {
+                    if (event is EngineEvent.Picture) savePicture(id, event.url) else store.report(id) { it.with(event) }
+                } else {
+                    app.engine.cancel(id)
+                }
             }
             if (isRunning()) {
                 if (files.isEmpty()) {
                     fail(id, Failure.NO_VIDEO)
                 } else {
                     store.report(id) { it.copy(processing = true) }
-                    val saver = MediaSaver(this)
-                    val saved = withContext(Dispatchers.IO) { files.map(saver::save) }
-                    store.change(id) { it.copy(status = Status.DONE, files = saved, processing = false) }
+                    val saver = MediaSaver(this, app.settings.choices.value.place)
+                    val saved = withContext(Dispatchers.IO) {
+                        if (!app.thumbs.file(id).exists()) app.thumbs.saveFrom(files.first(), id)
+                        files.map(saver::save)
+                    }
+                    store.change(id) { it.copy(status = Status.DONE, files = saved, progress = null, processing = false) }
                 }
             }
         } catch (e: CancellationException) {
@@ -115,10 +144,15 @@ class DownloadService : Service() {
             Log.w("DownloadService", "Download failed: ${item.url}", e)
             fail(id, reason(e), if (e is YoutubeDLException) Failure.detail(e.message) else e.message)
         } finally {
-            withContext(Dispatchers.IO) { folder.deleteRecursively() }
+            wifiGuard.cancel()
+            if (store[id]?.keepsPart != true) withContext(Dispatchers.IO) { folder.deleteRecursively() }
         }
         store[id]?.takeIf { it.status == Status.DONE || it.status == Status.FAILED }
             ?.let { Notifications.showResult(this, it) }
+    }
+
+    private fun savePicture(id: String, address: String) {
+        if (!app.thumbs.file(id).exists()) scope.launch(Dispatchers.IO) { app.thumbs.saveFrom(address, id) }
     }
 
     private fun reason(e: Exception): Failure = when (e) {
@@ -141,6 +175,7 @@ class DownloadService : Service() {
     private fun DownloadItem.with(event: EngineEvent): DownloadItem = when {
         status != Status.RUNNING -> this
         event is EngineEvent.Title -> if (title == null) copy(title = event.text) else this
+        event is EngineEvent.Length -> copy(seconds = event.seconds)
         event is EngineEvent.Progress -> copy(
             progress = event.fraction, bytesPerSecond = event.bytesPerSecond,
             etaSeconds = event.etaSeconds, processing = false,
@@ -153,7 +188,8 @@ class DownloadService : Service() {
         while (true) {
             // Android drops notification updates that come faster than a few per second.
             delay(1_000)
-            current()?.let { Notifications.notify(this, Notifications.PROGRESS_ID, Notifications.progress(this, it)) }
+            val waiting = !app.mayDownload.value && current() == null
+            Notifications.notify(this, Notifications.PROGRESS_ID, Notifications.progress(this, current(), waiting))
         }
     }
 
@@ -167,6 +203,7 @@ class DownloadService : Service() {
 
     companion object {
         const val ACTION_CANCEL = "app.videohook.CANCEL"
+        const val ACTION_PAUSE = "app.videohook.PAUSE"
         const val EXTRA_ID = "id"
 
         fun start(context: Context) {
