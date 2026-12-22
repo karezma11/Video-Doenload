@@ -13,8 +13,10 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class EngineStatus(
     val version: String? = null,
@@ -37,6 +40,12 @@ data class EngineStatus(
 class DownloadEngine(private val context: Context) {
     private val prefs = context.getSharedPreferences("engine", Context.MODE_PRIVATE)
     private val updater = YtDlpUpdater(context)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Keeps what yt-dlp works out about YouTube's player script, which takes a phone many seconds. */
+    private val cache = File(context.cacheDir, "yt-dlp").path
+
+    private val loaded = LoadedYtDlp.of(context, updater.installed, listOf(YtDlpArgs.info(Effort.LEAST), YtDlpArgs.search()).map(::always))
 
     // An update replaces yt-dlp, so runs start under this lock and are counted.
     private val lock = Mutex()
@@ -48,22 +57,15 @@ class DownloadEngine(private val context: Context) {
     private val _status = MutableStateFlow(EngineStatus())
     val status: StateFlow<EngineStatus> = _status.asStateFlow()
 
-    /** Unpacks what yt-dlp needs on first use, and looks for a newer yt-dlp once a day. */
+    /**
+     * Unpacks what yt-dlp needs on first use, loads it for the first request, and looks for a newer
+     * one once a day.
+     */
     suspend fun prepare() {
         lock.withLock { prepareLocked() }
+        if (!wasNeverChecked()) loaded.start()
         update(::isCheckDue)
-        if (!updater.isCompiled()) running { compile() }
-    }
-
-    /**
-     * Python compiles yt-dlp on its first run. Better now than when someone waits for a video. This
-     * link is cut off, which yt-dlp only notices with its YouTube part loaded, but before connecting.
-     */
-    private suspend fun compile() {
-        try {
-            read("https://www.youtube.com/watch?v=short", emptyList())
-        } catch (_: YoutubeDLException) {
-        }
+        loaded.start()
     }
 
     suspend fun updateNow() {
@@ -100,50 +102,63 @@ class DownloadEngine(private val context: Context) {
     ): List<File> = running {
         if (!isWanted()) return@running emptyList()
         withContext(Dispatchers.IO) {
-            quickThenFull(url, isWanted, { emptyList() }, { outputDir.deleteRecursively() }) { quick ->
-                run(id, url, YtDlpArgs.build(format, outputDir, quick), format, onEvent)
+            withEffort(url, Effort.LESS, isWanted, { emptyList() }, { outputDir.deleteRecursively() }) { effort ->
+                run(id, url, YtDlpArgs.build(format, outputDir, effort), format, onEvent)
             }
         }
     }
 
     /** Finds out what is at [url]. Canceling the coroutine stops yt-dlp. */
     suspend fun look(url: String): MediaInfo = running {
-        val output = quickThenFull(url, { true }, { "" }) { quick -> read(url, YtDlpArgs.info(quick)) }
-        InfoParser.info(url, output) ?: throw YoutubeDLException("ERROR: No video formats found")
+        val channel = if (Links.isYouTube(url)) scope.async { YouTubeChannel.of(url) } else null
+        val output = withEffort(url, Effort.LEAST, { true }, { "" }) { effort -> read(url, YtDlpArgs.info(effort)) }
+        val info = InfoParser.info(url, output) ?: throw YoutubeDLException("ERROR: No video formats found")
+        // Asked at the same time, so it is nearly always here by now. The video matters more.
+        if (info.author != null) info else info.copy(author = withTimeoutOrNull(CHANNEL_WAIT_MS) { channel?.await() })
     }
 
     suspend fun search(words: String): List<MediaInfo> = running {
         InfoParser.results(read(YtDlpArgs.searchAddress(words), YtDlpArgs.search()))
     }
 
-    /** YouTube has a quick way that nearly always works, and a slow one for when it doesn't. */
-    private suspend fun <T> quickThenFull(
+    /** The quick ways to ask YouTube nearly always work. When one doesn't, the next takes over. */
+    private suspend fun <T> withEffort(
         url: String,
+        first: Effort,
         isWanted: () -> Boolean,
         nothing: () -> T,
-        beforeFull: () -> Unit = {},
-        attempt: suspend (quick: Boolean) -> T,
+        beforeNext: () -> Unit = {},
+        attempt: suspend (Effort) -> T,
     ): T {
-        if (Links.isYouTube(url)) {
+        val quick = if (Links.isYouTube(url)) Effort.entries.filter { it >= first && it != Effort.FULL } else emptyList()
+        for (effort in quick) {
             try {
-                return attempt(true)
+                return attempt(effort)
             } catch (e: YoutubeDLException) {
                 if (!isWanted()) return nothing()
-                if (Failure.of(e.message) !in WORTH_FULL_ATTEMPT) throw e
-                Log.w(TAG, "Quick attempt failed for $url", e)
-                beforeFull()
+                if (!Failure.isWorthMore(effort, e.message)) throw e
+                Log.w(TAG, "$effort was not enough for $url", e)
+                beforeNext()
             }
         }
-        return attempt(false)
+        return attempt(Effort.FULL)
     }
 
-    /** Keeps what yt-dlp works out about YouTube's player script, which takes a phone many seconds. */
-    private fun request(address: String, args: List<String>) = YoutubeDLRequest(address)
-        .addOption("--cache-dir", File(context.cacheDir, "yt-dlp").path)
-        .addCommands(args)
+    private fun request(address: String, args: List<String>) =
+        YoutubeDLRequest(address).addOption("--cache-dir", cache).addCommands(args)
+
+    /** The library adds the same to the runs it starts. */
+    private fun always(args: List<String>): List<String> {
+        val programs = context.applicationInfo.nativeLibraryDir
+        return listOf("--cache-dir", cache, "--js-runtimes", "quickjs:$programs/libqjs.so", "--ffmpeg-location", "$programs/libffmpeg.so") + args
+    }
 
     /** What yt-dlp prints for [args]. */
-    private suspend fun read(address: String, args: List<String>): String {
+    private suspend fun read(address: String, args: List<String>): String =
+        loaded.ask(address, always(args)) ?: readAlone(address, args)
+
+    /** For when the loaded yt-dlp has something else to do. */
+    private suspend fun readAlone(address: String, args: List<String>): String {
         val id = "read-${UUID.randomUUID()}"
         // The name of the output is never used here. It marks the run for EngineProcesses.
         val request = request(address, args + listOf("-o", id))
@@ -242,7 +257,11 @@ class DownloadEngine(private val context: Context) {
     /** Replaces yt-dlp if a newer one is waiting. When something runs, that is left to the next run. */
     private suspend fun installLocked() = withContext(Dispatchers.IO) {
         try {
-            if (runs.get() == 0 && updater.install()) _status.update { it.copy(version = updater.version()) }
+            if (runs.get() == 0 && updater.isWaiting()) {
+                loaded.stop()
+                updater.install()
+                _status.update { it.copy(version = updater.version()) }
+            }
         } catch (e: IOException) {
             Log.w(TAG, "The newer yt-dlp could not replace the old one", e)
         }
@@ -255,7 +274,7 @@ class DownloadEngine(private val context: Context) {
     private companion object {
         const val TAG = "DownloadEngine"
         const val LAST_CHECK = "last_update_check"
-        val WORTH_FULL_ATTEMPT = setOf(Failure.BLOCKED, Failure.NO_VIDEO, Failure.UNAVAILABLE, Failure.UNKNOWN)
+        const val CHANNEL_WAIT_MS = 300L
         val CHECK_EVERY_MS = TimeUnit.DAYS.toMillis(1)
     }
 }

@@ -14,8 +14,19 @@ enum class Failure {
             .let { lines -> lines.lastOrNull { it.startsWith("ERROR:") } ?: lines.lastOrNull() }
             ?.removePrefix("ERROR:")?.trim()?.take(300)
 
+        private val WORTH_MORE = setOf(BLOCKED, NO_VIDEO, UNAVAILABLE, UNKNOWN)
+
+        /** Whether asking YouTube with more than [effort] can help after it answered with [output]. */
+        fun isWorthMore(effort: Effort, output: String?): Boolean {
+            // It distrusts the connection. Opening the page like a browser may help, more formats don't.
+            if ("not a bot" in plain(output)) return effort == Effort.LEAST
+            return of(output) in WORTH_MORE
+        }
+
+        private fun plain(output: String?) = detail(output).orEmpty().lowercase().replace('’', '\'')
+
         fun of(output: String?): Failure {
-            val text = detail(output).orEmpty().lowercase().replace('’', '\'')
+            val text = plain(output)
             fun has(vararg parts: String) = parts.any { it in text }
             return when {
                 has("no space left", "enospc") -> NO_SPACE

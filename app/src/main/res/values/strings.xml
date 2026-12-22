@@ -51,7 +51,7 @@
     <string name="error_drm">This video is copy-protected (DRM) and can\'t be downloaded.</string>
     <string name="error_unsupported">This site isn\'t supported.</string>
     <string name="error_no_video">There is no video at this link.</string>
-    <string name="error_blocked">The site refused the request for now. Waiting a while or using another network may help.</string>
+    <string name="error_blocked">The site refused the request for now. If a VPN is on, turning it off may help. So may waiting a while or using another network.</string>
     <string name="error_browser_only">This site only accepts real browsers, so the app can\'t download from it.</string>
     <string name="error_network">Couldn\'t reach the site. Check the internet connection and try again.</string>
     <string name="error_unavailable">The video was removed or isn\'t available.</string>

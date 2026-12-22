@@ -76,7 +76,6 @@ class MainActivity : ComponentActivity() {
         } else {
             follow(intent)
         }
-        app.warmUp()
         app.fillLibrary()
         setContent { HookTheme { Screen() } }
     }
@@ -89,6 +88,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         link.connect()
+        app.warmUp()
         app.checkForAppUpdate(always = false)
     }
 

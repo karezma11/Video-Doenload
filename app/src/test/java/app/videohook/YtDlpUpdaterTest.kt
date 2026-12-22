@@ -64,9 +64,10 @@ class YtDlpUpdaterTest {
         publish(version("2026.12.20"))
         updater.fetch()
         assertEquals("2026.12.12", updater.version())
-        assertTrue(updater.install())
+        assertTrue(updater.isWaiting())
+        updater.install()
         assertEquals("2026.12.20", updater.version())
-        assertFalse(updater.install())
+        assertFalse(updater.isWaiting())
         assertEquals("nothing is left over", listOf("yt-dlp"), folder.list()!!.toList())
     }
 

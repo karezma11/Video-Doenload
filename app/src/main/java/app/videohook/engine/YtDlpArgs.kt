@@ -2,6 +2,18 @@ package app.videohook.engine
 
 import java.io.File
 
+/** How much to ask of YouTube. Other sites don't notice the difference. */
+enum class Effort(val args: List<String>) {
+    /** One request. It usually finds every resolution, but not the name of the channel. */
+    LEAST(listOf("--no-js-runtimes", "--extractor-args", "youtube:player_skip=js,webpage,configs,initial_data;skip=hls,dash")),
+
+    /** Opens the page of the video first, like a browser, and finds live streams too. */
+    LESS(listOf("--no-js-runtimes", "--extractor-args", "youtube:player_skip=js")),
+
+    /** Solves the player script for the formats that need it, which takes a phone many seconds. */
+    FULL(emptyList()),
+}
+
 /** Builds the yt-dlp command lines. */
 object YtDlpArgs {
     const val TITLE = "[hook-title]"
@@ -17,12 +29,8 @@ object YtDlpArgs {
     /** A link to a post with several videos, or to a playlist, stops after this many. */
     const val MAX_VIDEOS_PER_LINK = 20
 
-    /**
-     * With [quickYouTube], yt-dlp leaves out the YouTube formats that need its player script solved.
-     * The solving takes a phone many seconds, and the rest usually include every resolution.
-     */
-    fun build(format: Format, outputDir: File, quickYouTube: Boolean = false): List<String> = buildList {
-        if (quickYouTube) option("--extractor-args", "youtube:player_skip=js")
+    fun build(format: Format, outputDir: File, effort: Effort = Effort.FULL): List<String> = buildList {
+        addAll(effort.args)
         add("--no-playlist")
         option("--playlist-items", "1:$MAX_VIDEOS_PER_LINK")
         add("--windows-filenames")
@@ -71,8 +79,8 @@ object YtDlpArgs {
      * Asks what is at a link, without downloading. Also picks what the player should stream:
      * files or HLS up to [STREAM_HEIGHT], since those are what it can open by address.
      */
-    fun info(quickYouTube: Boolean = false): List<String> = buildList {
-        if (quickYouTube) option("--extractor-args", "youtube:player_skip=js")
+    fun info(effort: Effort = Effort.FULL): List<String> = buildList {
+        addAll(effort.args)
         add("--no-playlist")
         option("--playlist-items", "1")
         option("--socket-timeout", "20")

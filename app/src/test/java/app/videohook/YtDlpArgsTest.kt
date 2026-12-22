@@ -1,6 +1,7 @@
 package app.videohook
 
 import app.videohook.engine.Format
+import app.videohook.engine.Effort
 import app.videohook.engine.YtDlpArgs
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -37,7 +38,7 @@ class YtDlpArgsTest {
         assertFalse("--extractor-args" in YtDlpArgs.build(Format.VIDEO_BEST, folder))
         assertEquals(
             "youtube:player_skip=js",
-            YtDlpArgs.build(Format.VIDEO_BEST, folder, quickYouTube = true).valueOf("--extractor-args"),
+            YtDlpArgs.build(Format.VIDEO_BEST, folder, Effort.LESS).valueOf("--extractor-args"),
         )
     }
 
@@ -45,6 +46,6 @@ class YtDlpArgsTest {
     fun `a preview fails with the reason the site gave`() {
         // With this flag a refused video looks like a page without any, and the full attempt never runs.
         assertFalse("--ignore-no-formats-error" in YtDlpArgs.info())
-        assertFalse("--ignore-no-formats-error" in YtDlpArgs.info(quickYouTube = true))
+        assertFalse("--ignore-no-formats-error" in YtDlpArgs.info(Effort.LESS))
     }
 }
