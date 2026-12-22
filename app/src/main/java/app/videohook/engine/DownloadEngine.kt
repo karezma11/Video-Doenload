@@ -38,25 +38,45 @@ class DownloadEngine(private val context: Context) {
     private val prefs = context.getSharedPreferences("engine", Context.MODE_PRIVATE)
     private val updater = YtDlpUpdater(context)
 
-    // An update replaces the yt-dlp file, so runs start under this lock and are counted.
+    // An update replaces yt-dlp, so runs start under this lock and are counted.
     private val lock = Mutex()
     private val runs = AtomicInteger()
     private var prepared = false
 
+    private val updating = Mutex()
+
     private val _status = MutableStateFlow(EngineStatus())
     val status: StateFlow<EngineStatus> = _status.asStateFlow()
 
-    /** Unpacks Python and FFmpeg on first use, then updates yt-dlp if the last check is a day old. */
-    suspend fun prepare() = lock.withLock { prepareLocked() }
+    /** Unpacks what yt-dlp needs on first use, and looks for a newer yt-dlp once a day. */
+    suspend fun prepare() {
+        lock.withLock { prepareLocked() }
+        update(::isCheckDue)
+        if (!updater.isCompiled()) running { compile() }
+    }
 
-    suspend fun updateNow() = lock.withLock {
-        prepareLocked(checkForUpdate = false)
-        if (runs.get() == 0) updateLocked()
+    /**
+     * Python compiles yt-dlp on its first run. Better now than when someone waits for a video. This
+     * link is cut off, which yt-dlp only notices with its YouTube part loaded, but before connecting.
+     */
+    private suspend fun compile() {
+        try {
+            read("https://www.youtube.com/watch?v=short", emptyList())
+        } catch (_: YoutubeDLException) {
+        }
+    }
+
+    suspend fun updateNow() {
+        lock.withLock { prepareLocked() }
+        update { true }
     }
 
     private suspend fun <T> running(action: suspend () -> T): T {
+        lock.withLock { prepareLocked() }
+        // The yt-dlp that comes with the app can be too old for some sites. Later updates keep nobody waiting.
+        if (wasNeverChecked()) update(::wasNeverChecked)
         lock.withLock {
-            prepareLocked()
+            installLocked()
             runs.incrementAndGet()
         }
         return try {
@@ -117,11 +137,16 @@ class DownloadEngine(private val context: Context) {
         return attempt(false)
     }
 
+    /** Keeps what yt-dlp works out about YouTube's player script, which takes a phone many seconds. */
+    private fun request(address: String, args: List<String>) = YoutubeDLRequest(address)
+        .addOption("--cache-dir", File(context.cacheDir, "yt-dlp").path)
+        .addCommands(args)
+
     /** What yt-dlp prints for [args]. */
     private suspend fun read(address: String, args: List<String>): String {
         val id = "read-${UUID.randomUUID()}"
         // The name of the output is never used here. It marks the run for EngineProcesses.
-        val request = YoutubeDLRequest(address).addCommands(args + listOf("-o", id))
+        val request = request(address, args + listOf("-o", id))
         return coroutineScope {
             val output = async(Dispatchers.IO) {
                 try {
@@ -148,7 +173,7 @@ class DownloadEngine(private val context: Context) {
     ): List<File> {
         val finished = Collections.synchronizedSet(LinkedHashSet<File>())
         try {
-            YoutubeDL.getInstance().execute(YoutubeDLRequest(url).addCommands(args), id) { _, _, line ->
+            YoutubeDL.getInstance().execute(request(url, args), id) { _, _, line ->
                 when (val event = OutputParser.parse(line, format.kind)) {
                     null -> Unit
                     is EngineEvent.Finished -> finished += File(event.path)
@@ -171,7 +196,7 @@ class DownloadEngine(private val context: Context) {
         if (YoutubeDL.getInstance().destroyProcessById(id)) EngineProcesses.stop(processes)
     }
 
-    private suspend fun prepareLocked(checkForUpdate: Boolean = true) {
+    private suspend fun prepareLocked() {
         if (!prepared) {
             _status.update { it.copy(busy = EngineStatus.Busy.PREPARING) }
             try {
@@ -179,6 +204,7 @@ class DownloadEngine(private val context: Context) {
                     // Left over from a run that Android ended in the middle of a download.
                     EngineProcesses.stop(EngineProcesses.running())
                     YoutubeDL.getInstance().init(context)
+                    updater.unpack()
                     FFmpeg.getInstance().init(context)
                     _status.update { it.copy(version = updater.version()) }
                 }
@@ -186,20 +212,23 @@ class DownloadEngine(private val context: Context) {
             } catch (e: YoutubeDLException) {
                 _status.update { it.copy(updateFailed = true) }
                 throw e
+            } catch (e: IOException) {
+                _status.update { it.copy(updateFailed = true) }
+                throw YoutubeDLException("Could not unpack yt-dlp", e)
             } finally {
                 _status.update { it.copy(busy = null) }
             }
         }
-        val age = System.currentTimeMillis() - prefs.getLong(LAST_CHECK, 0)
-        if (checkForUpdate && runs.get() == 0 && (age < 0 || age > CHECK_EVERY_MS)) updateLocked()
     }
 
-    /** A failed update is not fatal: the installed yt-dlp may still work. */
-    private suspend fun updateLocked() {
+    /** Runs can go on meanwhile. A failed update is not fatal: the installed yt-dlp may still work. */
+    private suspend fun update(isNeeded: () -> Boolean) = updating.withLock {
+        if (!isNeeded()) return@withLock
         _status.update { it.copy(busy = EngineStatus.Busy.UPDATING) }
         val failed = withContext(Dispatchers.IO) {
             try {
-                updater.update()
+                updater.fetch()
+                lock.withLock { installLocked() }
                 prefs.edit().putLong(LAST_CHECK, System.currentTimeMillis()).apply()
                 false
             } catch (e: IOException) {
@@ -209,6 +238,19 @@ class DownloadEngine(private val context: Context) {
         }
         _status.update { EngineStatus(version = updater.version() ?: it.version, updateFailed = failed) }
     }
+
+    /** Replaces yt-dlp if a newer one is waiting. When something runs, that is left to the next run. */
+    private suspend fun installLocked() = withContext(Dispatchers.IO) {
+        try {
+            if (runs.get() == 0 && updater.install()) _status.update { it.copy(version = updater.version()) }
+        } catch (e: IOException) {
+            Log.w(TAG, "The newer yt-dlp could not replace the old one", e)
+        }
+    }
+
+    private fun wasNeverChecked() = prefs.getLong(LAST_CHECK, 0) == 0L
+
+    private fun isCheckDue(): Boolean = System.currentTimeMillis() - prefs.getLong(LAST_CHECK, 0) !in 0..CHECK_EVERY_MS
 
     private companion object {
         const val TAG = "DownloadEngine"

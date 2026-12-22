@@ -62,7 +62,7 @@ class HookApp : Application() {
             .stateIn(scope, SharingStarted.Eagerly, wifi.connected.value || !settings.choices.value.wifiOnly)
         store = DownloadStore(File(filesDir, "downloads.json"), scope)
         engine = DownloadEngine(this)
-        streams = Streams(look = engine::look)
+        streams = Streams(scope, look = engine::look)
         finder = Finder(scope, look = streams::find, search = engine::search)
         updater = AppUpdater(this)
         Notifications.createChannels(this)
