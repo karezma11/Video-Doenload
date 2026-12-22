@@ -37,27 +37,25 @@ class AppUpdaterTest {
     private val updater = AppUpdater(context, "http://127.0.0.1:${server.localPort}/repo", installed = "1.1.0", abis = listOf("arm64-v8a", "armeabi-v7a"))
     private val state get() = updater.state.value
 
-    init {
-        thread(isDaemon = true) {
-            while (true) {
-                val socket = try { server.accept() } catch (_: java.io.IOException) { break }
-                socket.use {
-                    val reader = it.getInputStream().bufferedReader()
-                    val path = reader.readLine().split(' ')[1]
-                    while (!reader.readLine().isNullOrEmpty()) Unit
-                    requests += path
-                    val (status, extra, body) = when {
-                        path == "/repo/releases/latest" && published -> Triple("200 OK", "", release().toByteArray())
-                        path == "/download/64" ->
-                            Triple("302 Found", "Location: http://localhost:${server.localPort}/file?signature=1\r\n", ByteArray(0))
-                        path == "/file?signature=1" -> Triple("200 OK", "", apk)
-                        else -> Triple("404 Not Found", "", ByteArray(0))
-                    }
-                    it.getOutputStream().apply {
-                        write("HTTP/1.1 $status\r\n${extra}Content-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
-                        write(body)
-                        flush()
-                    }
+    private val serving = thread(isDaemon = true) {
+        while (true) {
+            val socket = try { server.accept() } catch (_: java.io.IOException) { break }
+            socket.use {
+                val reader = it.getInputStream().bufferedReader()
+                val path = reader.readLine().split(' ')[1]
+                while (!reader.readLine().isNullOrEmpty()) Unit
+                requests += path
+                val (status, extra, body) = when {
+                    path == "/repo/releases/latest" && published -> Triple("200 OK", "", release().toByteArray())
+                    path == "/download/64" ->
+                        Triple("302 Found", "Location: http://localhost:${server.localPort}/file?signature=1\r\n", ByteArray(0))
+                    path == "/file?signature=1" -> Triple("200 OK", "", apk)
+                    else -> Triple("404 Not Found", "", ByteArray(0))
+                }
+                it.getOutputStream().apply {
+                    write("HTTP/1.1 $status\r\n${extra}Content-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                    write(body)
+                    flush()
                 }
             }
         }
@@ -137,6 +135,8 @@ class AppUpdaterTest {
     @Test
     fun `no connection is explained`() = runBlocking {
         server.close()
+        // While it closes, the server can still answer one more request.
+        serving.join()
         updater.check()
         assertEquals(Problem.NETWORK, state.problem)
     }

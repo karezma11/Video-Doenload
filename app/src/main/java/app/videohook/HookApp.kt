@@ -142,7 +142,10 @@ class HookApp : Application() {
 
     private fun stop(id: String, status: Status) {
         store.change(id) { if (it.isActive || it.status == Status.PAUSED) it.copy(status = status, processing = false) else it }
-        scope.launch(Dispatchers.IO) { engine.cancel(id) }
+        scope.launch(Dispatchers.IO) {
+            engine.cancel(id)
+            if (status == Status.CANCELED) workFolder(id).deleteRecursively()
+        }
     }
 
     /** Takes the item off the list. The saved files stay on the phone unless [withFiles]. */
@@ -151,8 +154,11 @@ class HookApp : Application() {
         store.remove(id)
         scope.launch(Dispatchers.IO) {
             thumbs.remove(id)
-            File(filesDir, "work/$id").deleteRecursively()
+            workFolder(id).deleteRecursively()
             if (withFiles) item.files.forEach { Files.delete(this@HookApp, it) }
         }
     }
+
+    /** Where the parts of a download wait until they make a whole file. */
+    fun workFolder(id: String) = File(filesDir, "work/$id")
 }

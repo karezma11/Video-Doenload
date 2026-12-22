@@ -65,7 +65,7 @@ class ShareActivity : ComponentActivity() {
                     ShareSheet(
                         url = url,
                         find = finder.find.collectAsStateWithLifecycle().value,
-                        usual = app.settings.choices.value.format,
+                        usual = app.settings.choices.collectAsStateWithLifecycle().value.format,
                         onPick = { format ->
                             // The window stays touchable for a moment while it slides away.
                             if (!closing) {

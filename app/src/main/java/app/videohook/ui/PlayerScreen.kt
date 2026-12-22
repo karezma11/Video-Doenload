@@ -116,10 +116,13 @@ private fun PagePlayer(now: NowPlaying, actions: PlayerActions, video: @Composab
                     }
 
                     else -> Box(contentAlignment = Alignment.Center) {
-                        Picture(now.picture, frame.fillMaxWidth().aspectRatio(16f / 9f), icon = R.drawable.ic_note)
-                        if (now.waiting) Waiting(MaterialTheme.colorScheme.primary)
-                        // Tells the player where to draw before it knows that there is a picture.
+                        // Tells the player where to draw before it knows that there is a picture. Hidden behind the rest.
                         video(Modifier.size(1.dp))
+                        Picture(now.picture, frame.fillMaxWidth().aspectRatio(16f / 9f), icon = R.drawable.ic_note)
+                        if (now.waiting && now.picture == null) Waiting(MaterialTheme.colorScheme.primary)
+                        if (now.waiting && now.picture != null) {
+                            Box(Modifier.background(Color(0x73000000), CircleShape).padding(8.dp)) { Waiting(Color.White) }
+                        }
                     }
                 }
             }
@@ -131,7 +134,8 @@ private fun PagePlayer(now: NowPlaying, actions: PlayerActions, video: @Composab
                 modifier = Modifier.column(),
             )
             Text(
-                now.author,
+                // Both are the name of the site until the page was looked at.
+                now.author.takeIf { it != now.title }.orEmpty(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -139,7 +143,7 @@ private fun PagePlayer(now: NowPlaying, actions: PlayerActions, video: @Composab
                 modifier = Modifier.column().padding(top = 2.dp),
             )
             Timeline(now, actions, Modifier.column().padding(top = 10.dp))
-            Controls(now, actions, MaterialTheme.colorScheme.onSurface, Modifier.column())
+            Controls(now, actions, MaterialTheme.colorScheme.onSurface, Modifier.column().padding(top = 8.dp))
             Row(Modifier.column().padding(top = 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Speed(now.speed, actions.onSpeed)
                 Box(Modifier.weight(1f))

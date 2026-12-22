@@ -22,10 +22,11 @@ data class Track(
         .setMediaId(id)
         // The service gets items without their address, except for what stands in the request.
         .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri()).build())
-        .setMediaMetadata(
-            MediaMetadata.Builder().setTitle(title).setArtist(author).setArtworkUri(picture?.toUri()).build(),
-        )
+        .setMediaMetadata(metadata())
         .build()
+
+    fun metadata(): MediaMetadata =
+        MediaMetadata.Builder().setTitle(title).setArtist(author).setArtworkUri(picture?.toUri()).build()
 
     private fun uri(): Uri =
         if (stream) Uri.Builder().scheme(STREAM).authority("page").appendQueryParameter(PAGE, address).build() else address.toUri()

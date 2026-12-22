@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="link_invalid">لا يوجد رابط هنا.</string>
     <string name="paste">لصق</string>
     <string name="clear">مسح</string>
     <string name="kind_video">فيديو</string>

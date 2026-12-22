@@ -65,6 +65,9 @@ private class PageSource(
     private var source: MediaSource? = null
     private var problem: IOException? = null
 
+    // Gets the real title and picture once the page was looked at.
+    private var shown = item
+
     override fun getMediaItem(): MediaItem = item
 
     override fun prepareSourceInternal(listener: TransferListener?) {
@@ -73,7 +76,9 @@ private class PageSource(
         val scope = CoroutineScope(Handler(Looper.myLooper()!!).asCoroutineDispatcher())
         search = scope.launch {
             try {
-                val links = streams.find(page).stream ?: throw StreamException(Failure.UNSUPPORTED.name)
+                val info = streams.find(page)
+                val links = info.stream ?: throw StreamException(Failure.UNSUPPORTED.name)
+                shown = item.buildUpon().setMediaMetadata(Track.of(info).metadata()).build()
                 val main = open(links.main)
                 val found = links.sound?.let { MergingMediaSource(true, true, main, open(it)) } ?: main
                 source = found
@@ -107,9 +112,9 @@ private class PageSource(
         super.maybeThrowSourceInfoRefreshError()
     }
 
-    // The addresses stay in here. Everyone else keeps seeing the item with its title and page.
+    // The addresses stay in here. Everyone else sees the item with its title and page.
     override fun onChildSourceInfoRefreshed(id: Unit, mediaSource: MediaSource, timeline: Timeline) =
-        refreshSourceInfo(TimelineWithUpdatedMediaItem.create(timeline, item))
+        refreshSourceInfo(TimelineWithUpdatedMediaItem.create(timeline, shown))
 
     override fun createPeriod(id: MediaSource.MediaPeriodId, allocator: Allocator, startPositionUs: Long): MediaPeriod =
         source!!.createPeriod(id, allocator, startPositionUs)

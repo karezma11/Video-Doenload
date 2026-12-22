@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -195,7 +196,8 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Video(modifier: androidx.compose.ui.Modifier) {
         val player by link.player.collectAsStateWithLifecycle()
-        PlayerSurface(player, modifier)
+        // Without the clip, the hole for the video also wipes out what is drawn around it.
+        PlayerSurface(player, modifier.clipToBounds())
     }
 
     /** Lies the phone on its side for wide videos and hides everything around them. */

@@ -2,7 +2,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">video 🪝 hook</string>
 
-    <string name="link_invalid">There is no link here.</string>
     <string name="paste">Paste</string>
     <string name="clear">Clear</string>
     <string name="kind_video">Video</string>
@@ -16,7 +15,6 @@
     <string name="share_started">Downloading in the background</string>
     <string name="share_queued">Added. It starts after the current downloads.</string>
 
-    <string name="item_meta" translatable="false">%1$s · %2$s</string>
     <string name="share">Share</string>
     <string name="cancel">Cancel</string>
     <string name="retry">Try again</string>

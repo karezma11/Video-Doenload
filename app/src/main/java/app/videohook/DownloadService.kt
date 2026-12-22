@@ -35,7 +35,6 @@ import kotlinx.coroutines.withContext
 class DownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val app get() = application as HookApp
-    private val workRoot get() = File(filesDir, "work")
     private var worker: Job? = null
     private var lastStartId = 0
     private var wakeLock: PowerManager.WakeLock? = null
@@ -79,7 +78,7 @@ class DownloadService : Service() {
 
     private suspend fun work() {
         val useful = app.store.items.value.filter { it.keepsPart }.map { it.id }.toSet()
-        withContext(Dispatchers.IO) { workRoot.listFiles()?.filter { it.name !in useful }?.forEach(File::deleteRecursively) }
+        withContext(Dispatchers.IO) { File(filesDir, "work").listFiles()?.filter { it.name !in useful }?.forEach(File::deleteRecursively) }
         val notifier = scope.launch { refreshNotification() }
         try {
             while (true) {
@@ -107,7 +106,7 @@ class DownloadService : Service() {
     private suspend fun download(item: DownloadItem) {
         val store = app.store
         val id = item.id
-        val folder = File(workRoot, id)
+        val folder = app.workFolder(id)
         store.change(id) { it.copy(status = Status.RUNNING, failure = null, failureDetail = null) }
         val wifiGuard = scope.launch {
             app.mayDownload.first { !it }
