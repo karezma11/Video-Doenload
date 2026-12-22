@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -12,6 +13,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.ExoTimeoutException
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -74,7 +76,10 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
-    /** Addresses of streams expire, and one broken video shouldn't end the music of someone who isn't looking. */
+    /**
+     * Addresses of streams expire, slow phones upset the player, and one broken video shouldn't end
+     * the music of someone who isn't looking.
+     */
     private inner class Recovery(private val player: Player) : Player.Listener {
         private var lastRetry = -RETRY_AGAIN_MS
         private var cameByItself = false
@@ -84,21 +89,31 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            val page = Track.page(player.currentMediaItem)
+            Log.w(TAG, "Playback failed: ${error.errorCodeName}", error)
             val now = SystemClock.elapsedRealtime()
-            if (page != null && error.cause !is StreamException && now - lastRetry >= RETRY_AGAIN_MS) {
-                lastRetry = now
-                app.streams.forget(page)
-                player.prepare()
-            } else if (cameByItself && player.hasNextMediaItem()) {
-                player.seekToNextMediaItem()
-                player.prepare()
-                cameByItself = true
+            val cause = error.cause
+            when {
+                // The phone took too long to let go of the picture when the screen went off. The sound is fine.
+                cause is ExoTimeoutException && cause.timeoutOperation == ExoTimeoutException.TIMEOUT_OPERATION_DETACH_SURFACE ->
+                    player.prepare()
+
+                cause !is StreamException && now - lastRetry >= RETRY_AGAIN_MS -> {
+                    lastRetry = now
+                    Track.page(player.currentMediaItem)?.let(app.streams::forget)
+                    player.prepare()
+                }
+
+                cameByItself && player.hasNextMediaItem() -> {
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                    cameByItself = true
+                }
             }
         }
     }
 
     private companion object {
+        const val TAG = "PlaybackService"
         const val SEEK_MS = 10_000L
         const val RETRY_AGAIN_MS = 60_000L
     }
