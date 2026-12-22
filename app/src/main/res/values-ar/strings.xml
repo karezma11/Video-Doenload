@@ -36,6 +36,7 @@
     <string name="update_title">الإصدار %1$s متوفر الآن</string>
     <string name="update_installed">الإصدار الحالي: %1$s</string>
     <string name="update_interrupts">سيؤدي التثبيت إلى إيقاف التنزيلات الجارية.</string>
+    <string name="update_amount">%1$s من %2$s</string>
     <string name="update_install">تثبيت</string>
     <string name="update_later">لاحقًا</string>
     <string name="update_hide">إخفاء</string>
