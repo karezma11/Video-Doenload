@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.videohook.BuildConfig
 import app.videohook.R
 import app.videohook.data.DownloadItem
 import app.videohook.data.Status
@@ -67,6 +68,7 @@ import app.videohook.engine.Failure
 import app.videohook.engine.Format
 import app.videohook.engine.Kind
 import app.videohook.engine.Links
+import app.videohook.update.UpdateState
 
 class HomeActions(
     val onLinkChange: (String) -> Unit = {},
@@ -78,6 +80,7 @@ class HomeActions(
     val onOpen: (DownloadItem) -> Unit = {},
     val onShare: (DownloadItem) -> Unit = {},
     val onUpdateEngine: () -> Unit = {},
+    val onUpdateApp: () -> Unit = {},
 )
 
 @Composable
@@ -86,6 +89,7 @@ fun HomeScreen(
     format: Format,
     items: List<DownloadItem>,
     engine: EngineStatus,
+    update: UpdateState,
     actions: HomeActions,
 ) {
     val insets = WindowInsets.safeDrawing.asPaddingValues()
@@ -102,7 +106,7 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "header") { Header(engine, busyDownloading = items.any { it.isActive }, actions.onUpdateEngine) }
+            item(key = "header") { Header(engine, update, busyDownloading = items.any { it.isActive }, actions) }
             item(key = "link") { LinkCard(link, format, actions) }
             if (items.isEmpty()) {
                 item(key = "empty") { EmptyState() }
@@ -124,32 +128,66 @@ fun HomeScreen(
 private fun Modifier.column() = widthIn(max = 640.dp).fillMaxWidth()
 
 @Composable
-private fun Header(engine: EngineStatus, busyDownloading: Boolean, onUpdate: () -> Unit) {
+private fun Header(engine: EngineStatus, update: UpdateState, busyDownloading: Boolean, actions: HomeActions) {
     Column(Modifier.column()) {
         Text(
             stringResource(R.string.app_name),
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.semantics { heading() },
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                when (engine.busy) {
-                    EngineStatus.Busy.PREPARING -> stringResource(R.string.engine_preparing)
-                    EngineStatus.Busy.UPDATING -> stringResource(R.string.engine_updating)
-                    null -> when {
-                        engine.updateFailed -> stringResource(R.string.engine_update_failed)
-                        engine.version != null -> stringResource(R.string.engine_version, engine.version)
-                        else -> stringResource(R.string.engine_preparing)
-                    }
+        HeaderLine(
+            text = appText(update),
+            button = stringResource(
+                when {
+                    !update.hasToken -> R.string.update_enable
+                    update.problem == UpdateState.Problem.TOKEN -> R.string.update_change_token
+                    update.release != null -> R.string.update_show
+                    else -> R.string.update_check
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onUpdate, enabled = engine.busy == null && !busyDownloading) {
-                Text(stringResource(R.string.engine_update))
-            }
-        }
+            ),
+            enabled = update.step != UpdateState.Step.CHECKING,
+            onClick = actions.onUpdateApp,
+        )
+        HeaderLine(
+            text = when (engine.busy) {
+                EngineStatus.Busy.PREPARING -> stringResource(R.string.engine_preparing)
+                EngineStatus.Busy.UPDATING -> stringResource(R.string.engine_updating)
+                null -> when {
+                    engine.updateFailed -> stringResource(R.string.engine_update_failed)
+                    engine.version != null -> stringResource(R.string.engine_version, engine.version)
+                    else -> stringResource(R.string.engine_preparing)
+                }
+            },
+            button = stringResource(R.string.engine_update),
+            enabled = engine.busy == null && !busyDownloading,
+            onClick = actions.onUpdateEngine,
+        )
+    }
+}
+
+@Composable
+private fun HeaderLine(text: String, button: String, enabled: Boolean, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onClick, enabled = enabled) { Text(button) }
+    }
+}
+
+@Composable
+private fun appText(update: UpdateState): String {
+    val installed = BuildConfig.VERSION_NAME
+    return when {
+        !update.hasToken -> stringResource(R.string.update_off, installed)
+        update.step == UpdateState.Step.CHECKING -> stringResource(R.string.update_checking)
+        update.release != null -> stringResource(R.string.update_title, update.release.version)
+        update.problem != null -> stringResource(updateProblem(update.problem))
+        update.step == UpdateState.Step.CURRENT -> stringResource(R.string.update_current, installed)
+        else -> stringResource(R.string.update_version, installed)
     }
 }
 

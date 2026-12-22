@@ -7,7 +7,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.LaunchedEffect
@@ -51,7 +50,7 @@ class ShareActivity : ComponentActivity() {
                         }
                     }
                 }
-                ModalBottomSheet(onDismissRequest = ::finish, sheetState = state, containerColor = MaterialTheme.colorScheme.surface) {
+                ModalBottomSheet(onDismissRequest = ::finish, sheetState = state) {
                     ShareSheet(
                         url = url,
                         last = app.lastFormat,

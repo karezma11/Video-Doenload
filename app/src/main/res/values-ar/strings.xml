@@ -48,6 +48,33 @@
     <string name="engine_update_failed">تحديث محرك التنزيل ماكملش.</string>
     <string name="engine_update">تحديث</string>
 
+    <string name="update_version">نسخة التطبيق %1$s</string>
+    <string name="update_off">نسخة التطبيق %1$s. التحديثات مش متفعّلة.</string>
+    <string name="update_current">نسخة التطبيق %1$s، وهي الأحدث</string>
+    <string name="update_checking">بيفحص…</string>
+    <string name="update_enable">تفعيل</string>
+    <string name="update_check">فحص</string>
+    <string name="update_show">عرض</string>
+    <string name="update_change_token">تغيير الرمز</string>
+    <string name="update_title">فيه نسخة جديدة %1$s</string>
+    <string name="update_installed">النسخة الحالية: %1$s</string>
+    <string name="update_interrupts">التثبيت بيوقف التنزيلات الشغالة.</string>
+    <string name="update_install">تثبيت</string>
+    <string name="update_later">بعدين</string>
+    <string name="update_hide">إخفاء</string>
+    <string name="update_problem_token">رمز GitHub انتهى أو مش مسموح له يقرا الريبو.</string>
+    <string name="update_problem_network">الوصول لـGitHub ماكملش. الأفضل مراجعة الإنترنت وإعادة المحاولة.</string>
+    <string name="update_problem_no_file">النسخة دي مفيهاش ملف مناسب للموبايل ده.</string>
+    <string name="update_problem_damaged">الملف مانزلش سليم.</string>
+    <string name="token_title">تفعيل تحديثات التطبيق</string>
+    <string name="token_why">النسخ الجديدة في ريبو خاص على GitHub، فالتطبيق محتاج رمز يقدر يقرا الريبو ده بس. الخطوات دي مرة واحدة.</string>
+    <string name="token_step_open">1. فتح صفحة الرمز على GitHub. الاسم والصلاحية مكتوبين جاهزين.</string>
+    <string name="token_open">فتح GitHub</string>
+    <string name="token_step_repository">2. في Repository access: اختيار Only select repositories وبعدها %1$s.</string>
+    <string name="token_step_paste">3. الضغط على Generate token، ونسخ الرمز ولصقه هنا.</string>
+    <string name="token_label">الرمز</string>
+    <string name="token_save">حفظ</string>
+
     <string name="error_login">الموقع طالب تسجيل دخول، أو المنشور خاص.</string>
     <string name="error_drm">الفيديو محمي من النسخ (DRM) ومش بينزل.</string>
     <string name="error_unsupported">الموقع ده مش مدعوم.</string>

@@ -8,10 +8,12 @@ import app.videohook.data.DownloadStore
 import app.videohook.data.Status
 import app.videohook.engine.DownloadEngine
 import app.videohook.engine.Format
+import app.videohook.update.AppUpdater
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -21,6 +23,9 @@ class HookApp : Application() {
         private set
     lateinit var engine: DownloadEngine
         private set
+    lateinit var updater: AppUpdater
+        private set
+    private var updateDownload: Job? = null
 
     private val prefs by lazy { getSharedPreferences("choices", MODE_PRIVATE) }
 
@@ -33,6 +38,7 @@ class HookApp : Application() {
         super.onCreate()
         store = DownloadStore(File(filesDir, "downloads.json"), scope)
         engine = DownloadEngine(this)
+        updater = AppUpdater(this)
         Notifications.createChannels(this)
     }
 
@@ -55,6 +61,23 @@ class HookApp : Application() {
                 Log.e("HookApp", "Could not update the engine", e)
             }
         }
+    }
+
+    fun checkForAppUpdate(always: Boolean) {
+        scope.launch { if (always) updater.check() else updater.checkOnOpen() }
+    }
+
+    fun useUpdateToken(token: String) {
+        updater.setToken(token)
+        checkForAppUpdate(always = true)
+    }
+
+    fun downloadAppUpdate() {
+        if (updateDownload?.isActive != true) updateDownload = scope.launch { updater.download() }
+    }
+
+    fun stopAppUpdate() {
+        updateDownload?.cancel()
     }
 
     fun download(url: String, format: Format) {

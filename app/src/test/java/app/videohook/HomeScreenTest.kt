@@ -16,6 +16,7 @@ import app.videohook.engine.Format
 import app.videohook.ui.HomeActions
 import app.videohook.ui.HomeScreen
 import app.videohook.ui.HookTheme
+import app.videohook.update.UpdateState
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -44,8 +45,8 @@ class HomeScreenTest {
 
     private fun show(
         link: String = "", format: Format = Format.VIDEO_BEST, items: List<DownloadItem> = emptyList(),
-        dark: Boolean = false, actions: HomeActions = HomeActions(),
-    ) = compose.setContent { HookTheme(dark) { HomeScreen(link, format, items, engine, actions) } }
+        dark: Boolean = false, update: UpdateState = UpdateState(), actions: HomeActions = HomeActions(),
+    ) = compose.setContent { HookTheme(dark) { HomeScreen(link, format, items, engine, update, actions) } }
 
     private fun capture(name: String) = compose.onRoot().captureRoboImage("build/screens/$name.png")
 
@@ -79,7 +80,7 @@ class HomeScreenTest {
     }
 
     @Test
-    @Config(qualifiers = "+en-w400dp-h860dp-xhdpi")
+    @Config(qualifiers = "+en-w400dp-h960dp-xhdpi")
     fun `list in English`() {
         show(link = link, items = items)
         compose.onNodeWithText("The site wants a login, or the post is private.").assertIsDisplayed()
