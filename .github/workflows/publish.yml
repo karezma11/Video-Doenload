@@ -1,9 +1,11 @@
-# The publish button: Actions > نشر نسخة جديدة > Run workflow.
-# It publishes the version in app/build.gradle.kts with its notes from whats-new.md.
+# Publishes the version in app/build.gradle.kts with its notes from whats-new.md, as soon as main
+# has a version that isn't published yet. Also by hand: Actions > نشر نسخة جديدة > Run workflow.
 # Needs two repository secrets: SIGNING_KEY (video-hook.p12 in base64) and SIGNING_PASSWORD.
 name: نشر نسخة جديدة
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -35,6 +37,10 @@ jobs:
           fi
           published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name')
           if grep -qxF "v$version" <<< "$published"; then
+            if [ "$GITHUB_EVENT_NAME" = push ]; then
+              echo "::notice::النسخة $version منشورة قبل كده، فمفيش حاجة جديدة تتنشر"
+              exit 0
+            fi
             echo "::error::النسخة $version منشورة قبل كده. لازم رقم جديد في app/build.gradle.kts"
             exit 1
           fi
@@ -46,6 +52,7 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: تجهيز مفتاح التوقيع
+        if: env.VERSION != ''
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
@@ -66,11 +73,13 @@ jobs:
           printf 'storeFile=video-hook.p12\nstorePassword=%s\nkeyAlias=video-hook\n' "$SIGNING_PASSWORD" > signing/signing.properties
 
       - name: الاختبارات والبناء
+        if: env.VERSION != ''
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
 
       - name: مراجعة التوقيع
+        if: env.VERSION != ''
         run: |
           mkdir "$RUNNER_TEMP/files"
           for abi in arm64-v8a armeabi-v7a x86_64; do
@@ -84,6 +93,7 @@ jobs:
           done
 
       - name: النشر
+        if: env.VERSION != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
