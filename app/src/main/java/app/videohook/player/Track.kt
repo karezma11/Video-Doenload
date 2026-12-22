@@ -6,8 +6,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import app.videohook.data.DownloadItem
 import app.videohook.data.Thumbs
+import app.videohook.data.text
 import app.videohook.engine.Links
 import app.videohook.engine.MediaInfo
+import org.json.JSONObject
 
 /** One thing to play: a saved file at [address], or with [stream] the page of a video on a site. */
 data class Track(
@@ -17,7 +19,11 @@ data class Track(
     val title: String,
     val author: String,
     val picture: String? = null,
+    val seconds: Int? = null,
 ) {
+    /** The same for every address of a YouTube video, so that a list holds it once. */
+    val key: String get() = if (stream) Links.videoId(address) ?: id else id
+
     fun toMediaItem(): MediaItem = MediaItem.Builder()
         .setMediaId(id)
         // The service gets items without their address, except for what stands in the request.
@@ -26,7 +32,12 @@ data class Track(
         .build()
 
     fun metadata(): MediaMetadata =
-        MediaMetadata.Builder().setTitle(title).setArtist(author).setArtworkUri(picture?.toUri()).build()
+        MediaMetadata.Builder().setTitle(title).setArtist(author).setArtworkUri(picture?.toUri())
+            .setDurationMs(seconds?.let { it * 1000L }).build()
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id).put("address", address).put("stream", stream).put("title", title).put("author", author)
+        .putOpt("picture", picture).putOpt("seconds", seconds)
 
     private fun uri(): Uri =
         if (stream) Uri.Builder().scheme(STREAM).authority("page").appendQueryParameter(PAGE, address).build() else address.toUri()
@@ -37,8 +48,27 @@ data class Track(
 
         fun of(info: MediaInfo) = Track(
             id = info.url, address = info.url, stream = true, title = info.title,
-            author = info.author ?: Links.site(info.url), picture = info.picture,
+            author = info.author ?: Links.site(info.url), picture = info.picture, seconds = info.seconds,
         )
+
+        fun fromJson(json: JSONObject): Track? {
+            return Track(
+                id = json.text("id") ?: return null, address = json.text("address") ?: return null, stream = json.optBoolean("stream"),
+                title = json.optString("title"), author = json.optString("author"),
+                picture = json.text("picture"), seconds = json.optInt("seconds").takeIf { it > 0 },
+            )
+        }
+
+        /** The other way around from [toMediaItem]. Null for an item without an address. */
+        fun of(item: MediaItem): Track? {
+            val page = page(item)
+            val uri = item.localConfiguration?.uri ?: item.requestMetadata.mediaUri ?: return null
+            return Track(
+                id = item.mediaId, address = page ?: uri.toString(), stream = page != null,
+                title = item.mediaMetadata.title?.toString().orEmpty(), author = item.mediaMetadata.artist?.toString().orEmpty(),
+                picture = item.mediaMetadata.artworkUri?.toString(), seconds = item.mediaMetadata.durationMs?.let { (it / 1000).toInt() },
+            )
+        }
 
         /** A post with several videos gives several tracks. */
         fun of(item: DownloadItem, thumbs: Thumbs): List<Track> = item.files.mapIndexed { index, file ->
@@ -46,6 +76,8 @@ data class Track(
                 id = "${item.id}/$index", address = file.uri, stream = false,
                 title = item.title ?: Links.site(item.url), author = Links.site(item.url),
                 picture = if (item.id in thumbs.ready.value) thumbs.address(item.id) else null,
+                // Only the first file was measured.
+                seconds = item.seconds.takeIf { item.files.size == 1 },
             )
         }
 

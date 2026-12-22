@@ -93,15 +93,23 @@ object YtDlpArgs {
         option("--print", "$FORMATS%(formats.:.{width,height,filesize,filesize_approx,vcodec,acodec,ext})j")
     }
 
-    /** Goes with an address from [searchAddress]. */
-    fun search(): List<String> = buildList {
+    /** For a list of videos. Goes with an address from [searchAddress] or [relatedAddress]. */
+    fun list(): List<String> = buildList {
         add("--flat-playlist")
+        add("--yes-playlist")
+        option("--playlist-items", "1:$MOST_RESULTS")
+        // Saves loading a whole page before asking for the list.
+        option("--extractor-args", "youtubetab:skip=webpage")
         option("--socket-timeout", "20")
         option("--print", "$INFO%(.{url,title,duration,channel,live_status,thumbnails})j")
     }
 
     fun searchAddress(words: String) = "ytsearch$SEARCH_RESULTS:$words"
 
+    /** The list YouTube itself makes to go on from a video: more of its kind, starting with the video. */
+    fun relatedAddress(videoId: String) = "https://www.youtube.com/watch?v=$videoId&list=RD$videoId"
+
+    private const val MOST_RESULTS = 25
     private const val STREAM_HEIGHT = 720
     private const val SEARCH_RESULTS = 20
 

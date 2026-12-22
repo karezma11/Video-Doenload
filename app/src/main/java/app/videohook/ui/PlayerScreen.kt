@@ -8,20 +8,29 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -31,6 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +63,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -59,10 +71,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.videohook.R
+import app.videohook.data.PhoneSongs
 import app.videohook.player.NowPlaying
 import app.videohook.player.PlayFailure
+import app.videohook.player.Queued
+import app.videohook.player.Repeat
+import app.videohook.player.Track
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 
 class PlayerActions(
     val onToggle: () -> Unit = {},
@@ -75,6 +93,15 @@ class PlayerActions(
     val onFullscreen: (Boolean) -> Unit = {},
     /** Offers the qualities of the streamed page that is playing. */
     val onDownload: (page: String) -> Unit = {},
+    val onShuffle: (Boolean) -> Unit = {},
+    val onRepeat: (Repeat) -> Unit = {},
+    val onFavorite: (Track) -> Unit = {},
+    /** Asks for a playlist to add them to. */
+    val onAdd: (List<Track>) -> Unit = {},
+    /** Goes to a place in the queue. */
+    val onJump: (index: Int) -> Unit = {},
+    val onRemove: (index: Int) -> Unit = {},
+    val onMove: (from: Int, to: Int) -> Unit = { _, _ -> },
     val onOpen: () -> Unit = {},
     val onHide: () -> Unit = {},
     val onStop: () -> Unit = {},
@@ -84,19 +111,28 @@ private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
 /** The whole player. [video] draws the moving picture into the space it is given. */
 @Composable
-fun PlayerScreen(now: NowPlaying, fullscreen: Boolean, actions: PlayerActions, video: @Composable (Modifier) -> Unit) {
-    if (fullscreen) FullscreenPlayer(now, actions, video) else PagePlayer(now, actions, video)
+fun PlayerScreen(
+    now: NowPlaying,
+    favorite: Boolean,
+    queue: Flow<List<Queued>>,
+    fullscreen: Boolean,
+    actions: PlayerActions,
+    video: @Composable (Modifier) -> Unit,
+) {
+    if (fullscreen) FullscreenPlayer(now, actions, video) else PagePlayer(now, favorite, queue, actions, video)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PagePlayer(now: NowPlaying, actions: PlayerActions, video: @Composable (Modifier) -> Unit) {
+private fun PagePlayer(now: NowPlaying, favorite: Boolean, queue: Flow<List<Queued>>, actions: PlayerActions, video: @Composable (Modifier) -> Unit) {
+    var showQueue by rememberSaveable { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Action(R.drawable.ic_collapse, R.string.player_hide, onClick = actions.onHide)
+                Action(R.drawable.ic_collapse, R.string.player_hide, Modifier.offset(x = (-12).dp), onClick = actions.onHide)
                 Text(
                     stringResource(R.string.player),
                     style = MaterialTheme.typography.labelLarge,
@@ -104,51 +140,161 @@ private fun PagePlayer(now: NowPlaying, actions: PlayerActions, video: @Composab
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f),
                 )
-                Action(R.drawable.ic_close, R.string.player_close, onClick = actions.onStop)
+                Action(R.drawable.ic_close, R.string.player_close, Modifier.offset(x = 12.dp), onClick = actions.onStop)
             }
-            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                val frame = Modifier.clip(RoundedCornerShape(16.dp))
-                when {
-                    now.failure != null -> Problem(now.failure, actions)
-                    now.shape != null -> Box(frame.background(Color.Black).aspectRatio(now.shape), contentAlignment = Alignment.Center) {
-                        video(Modifier.fillMaxSize())
-                        if (now.waiting) Waiting(Color.White)
+            BoxWithConstraints(Modifier.weight(1f)) {
+                if (maxWidth > maxHeight) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Scene(now, actions, video, Modifier.weight(1f).fillMaxHeight())
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { About(now, favorite, actions) { showQueue = true } }
                     }
-
-                    else -> Box(contentAlignment = Alignment.Center) {
-                        // Tells the player where to draw before it knows that there is a picture. Hidden behind the rest.
-                        video(Modifier.size(1.dp))
-                        Picture(now.picture, frame.fillMaxWidth().aspectRatio(16f / 9f), icon = R.drawable.ic_note)
-                        if (now.waiting && now.picture == null) Waiting(MaterialTheme.colorScheme.primary)
-                        if (now.waiting && now.picture != null) {
-                            Box(Modifier.background(Color(0x73000000), CircleShape).padding(8.dp)) { Waiting(Color.White) }
-                        }
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Scene(now, actions, video, Modifier.weight(1f).fillMaxWidth())
+                        About(now, favorite, actions) { showQueue = true }
                     }
                 }
             }
+        }
+    }
+    if (showQueue) {
+        ModalBottomSheet(onDismissRequest = { showQueue = false }, containerColor = MaterialTheme.colorScheme.surface) {
+            val list by queue.collectAsStateWithLifecycle(emptyList())
+            QueueList(list, now, actions)
+        }
+    }
+}
+
+/** The video, the cover, or what went wrong. */
+@Composable
+private fun Scene(now: NowPlaying, actions: PlayerActions, video: @Composable (Modifier) -> Unit, modifier: Modifier) {
+    Box(modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+        val frame = Modifier.clip(RoundedCornerShape(20.dp))
+        when {
+            now.failure != null -> Problem(now.failure, actions)
+            now.shape != null -> Box(frame.background(Color.Black).aspectRatio(now.shape), contentAlignment = Alignment.Center) {
+                video(Modifier.fillMaxSize())
+                if (now.waiting) Waiting(Color.White)
+                Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color(0x73000000), CircleShape)) {
+                    Action(R.drawable.ic_fullscreen, R.string.fullscreen, tint = Color.White) { actions.onFullscreen(true) }
+                }
+            }
+
+            else -> Box(contentAlignment = Alignment.Center) {
+                // Tells the player where to draw before it knows that there is a picture. Hidden behind the rest.
+                video(Modifier.size(1.dp))
+                // Covers are square, and the pictures of videos are wide.
+                val shape = if (PhoneSongs.isSong(now.track.address)) 1f else 16f / 9f
+                Picture(
+                    now.track.picture, Modifier.widthIn(max = 460.dp).aspectRatio(shape).then(frame),
+                    icon = R.drawable.ic_note, large = true, iconSize = 72.dp,
+                )
+                if (now.waiting) Box(Modifier.background(Color(0x73000000), CircleShape).padding(8.dp)) { Waiting(Color.White) }
+            }
+        }
+    }
+}
+
+/** The name of what is playing, and all buttons for it. */
+@Composable
+private fun About(now: NowPlaying, favorite: Boolean, actions: PlayerActions, onQueue: () -> Unit) {
+    Row(Modifier.column(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
             Text(
-                now.title,
+                now.track.title,
                 style = MaterialTheme.typography.titleMedium.anyScript(),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.column(),
+                modifier = Modifier.fillMaxWidth(),
             )
             Text(
                 // Both are the name of the site until the page was looked at.
-                now.author.takeIf { it != now.title }.orEmpty(),
+                authorText(now.track).takeIf { it != now.track.title }.orEmpty(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.column().padding(top = 2.dp),
+                modifier = Modifier.padding(top = 2.dp),
             )
-            Timeline(now, actions, Modifier.column().padding(top = 10.dp))
-            Controls(now, actions, MaterialTheme.colorScheme.onSurface, Modifier.column().padding(top = 8.dp))
-            Row(Modifier.column().padding(top = 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Speed(now.speed, actions.onSpeed)
-                Box(Modifier.weight(1f))
-                now.page?.let { page -> Action(R.drawable.ic_download, R.string.download) { actions.onDownload(page) } }
-                if (now.shape != null) Action(R.drawable.ic_fullscreen, R.string.fullscreen) { actions.onFullscreen(true) }
+        }
+        Action(R.drawable.ic_add_to_list, R.string.list_add_to, tint = MaterialTheme.colorScheme.onSurfaceVariant) { actions.onAdd(listOf(now.track)) }
+        Action(
+            if (favorite) R.drawable.ic_heart_filled else R.drawable.ic_heart,
+            if (favorite) R.string.favorite_remove else R.string.favorite_add,
+            Modifier.offset(x = 12.dp),
+            tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        ) { actions.onFavorite(now.track) }
+    }
+    Timeline(now, actions, Modifier.column().padding(top = 10.dp))
+    Controls(now, actions, MaterialTheme.colorScheme.onSurface, Modifier.column().padding(top = 8.dp))
+    Row(Modifier.column().padding(top = 8.dp, bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Toggle(R.drawable.ic_shuffle, R.string.shuffle, now.shuffle, if (now.shuffle) R.string.state_on else R.string.state_off) { actions.onShuffle(!now.shuffle) }
+        Toggle(
+            if (now.repeat == Repeat.ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat, R.string.repeat, now.repeat != Repeat.OFF,
+            when (now.repeat) {
+                Repeat.OFF -> R.string.state_off
+                Repeat.ALL -> R.string.repeat_all
+                Repeat.ONE -> R.string.repeat_one
+            },
+        ) { actions.onRepeat(now.repeat.next()) }
+        Speed(now.speed, actions.onSpeed)
+        now.page?.let { page -> Action(R.drawable.ic_download, R.string.download, tint = MaterialTheme.colorScheme.onSurfaceVariant) { actions.onDownload(page) } }
+        Action(R.drawable.ic_queue, R.string.queue, tint = MaterialTheme.colorScheme.onSurfaceVariant, onClick = onQueue)
+    }
+}
+
+/** A button that stays on. [state] says for a screen reader what the color shows. */
+@Composable
+private fun Toggle(icon: Int, label: Int, on: Boolean, state: Int, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val spoken = stringResource(state)
+    Action(
+        icon, label,
+        Modifier.background(if (on) colors.secondaryContainer else Color.Transparent, CircleShape).semantics { stateDescription = spoken },
+        tint = if (on) colors.primary else colors.onSurfaceVariant,
+        onClick = onClick,
+    )
+}
+
+/** What is still to come, with the current one marked. */
+@Composable
+fun QueueList(queue: List<Queued>, now: NowPlaying, actions: PlayerActions) {
+    val state = rememberLazyListState(queue.indexOfFirst { it.index == now.index }.coerceAtLeast(0))
+    LaunchedEffect(queue.isEmpty()) { queue.indexOfFirst { it.index == now.index }.takeIf { it > 0 }?.let { state.scrollToItem(it) } }
+    // The same song can be in the queue more than once.
+    val rows = remember(queue) {
+        val seen = mutableMapOf<String, Int>()
+        queue.associateBy { "${it.track.key} ${seen.merge(it.track.key, 1, Int::plus)}" }
+    }
+    val reorder = rememberReorder(state, remember(rows) { rows.keys.toList() })
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.column().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
+                Text(stringResource(R.string.queue), style = MaterialTheme.typography.titleMedium)
+                Text(songsText(queue.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = { actions.onAdd(queue.map { it.track }) }, enabled = queue.isNotEmpty()) { Text(stringResource(R.string.list_add_to)) }
+        }
+        LazyColumn(
+            state = state,
+            contentPadding = PaddingValues(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            items(reorder.keys, key = { it }) { key ->
+                val row = rows[key] ?: return@items
+                TrackLine(
+                    row.track, playing = row.index == now.index,
+                    Modifier.clickable(onClickLabel = stringResource(R.string.play)) { actions.onJump(row.index) },
+                    if (reorder.dragged == key) Modifier.reordered(reorder) else Modifier.animateItem(),
+                ) {
+                    if (row.index != now.index) {
+                        Action(R.drawable.ic_close, R.string.queue_remove, tint = MaterialTheme.colorScheme.onSurfaceVariant) { actions.onRemove(row.index) }
+                    }
+                    // While shuffling, the places in the list aren't those in the queue.
+                    if (!now.shuffle && queue.size > 1) {
+                        DragHandle(reorder, key) { keys -> keys.indexOf(key).takeIf { it != row.index }?.let { actions.onMove(row.index, it) } }
+                    }
+                }
             }
         }
     }
@@ -184,7 +330,7 @@ private fun FullscreenPlayer(now: NowPlaying, actions: PlayerActions, video: @Co
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        now.title,
+                        now.track.title,
                         color = Color.White,
                         style = MaterialTheme.typography.titleSmall.anyScript(),
                         maxLines = 1,
@@ -301,7 +447,10 @@ private fun Speed(speed: Float, onSpeed: (Float) -> Unit) {
     var open by remember { mutableStateOf(false) }
     fun text(value: Float) = "${if (value % 1f == 0f) value.toInt().toString() else value.toString()}x"
     Box {
-        TextButton(onClick = { open = true }) { Text("${stringResource(R.string.speed_label)} ${text(speed)}") }
+        val label = "${stringResource(R.string.speed_label)} ${text(speed)}"
+        TextButton(onClick = { open = true }, Modifier.semantics { contentDescription = label }) {
+            Text(text(speed), color = if (speed == 1f) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
+        }
         DropdownMenu(open, onDismissRequest = { open = false }, shape = RoundedCornerShape(14.dp)) {
             speeds.forEach { value ->
                 DropdownMenuItem(
@@ -330,17 +479,17 @@ fun MiniPlayer(now: NowPlaying, actions: PlayerActions) {
             }
         }
         Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Picture(now.picture, Modifier.width(64.dp).height(40.dp).clip(RoundedCornerShape(8.dp)), icon = if (now.shape != null || now.page != null) R.drawable.ic_library else R.drawable.ic_note)
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Picture(now.track.picture, Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)), icon = if (now.shape != null || now.page != null) R.drawable.ic_library else R.drawable.ic_note)
+            Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
                 Text(
-                    now.title,
+                    now.track.title,
                     style = MaterialTheme.typography.titleSmall.anyScript(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    if (now.failure != null) stringResource(R.string.error_play_short) else now.author,
+                    if (now.failure != null) stringResource(R.string.error_play_short) else authorText(now.track),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (now.failure != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -352,6 +501,8 @@ fun MiniPlayer(now: NowPlaying, actions: PlayerActions) {
             } else {
                 Action(if (now.playing) R.drawable.ic_pause else R.drawable.ic_play, if (now.playing) R.string.pause else R.string.play, onClick = actions.onToggle)
             }
+            // Songs run from left to right in every language, like in the whole player.
+            Action(R.drawable.ic_next, R.string.next, enabled = now.hasNext, onClick = actions.onNext)
             Action(R.drawable.ic_close, R.string.player_close, tint = MaterialTheme.colorScheme.onSurfaceVariant, onClick = actions.onStop)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

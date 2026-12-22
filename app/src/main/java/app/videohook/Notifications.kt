@@ -80,7 +80,7 @@ object Notifications {
     }
 
     private fun openApp(context: Context) = PendingIntent.getActivity(
-        context, 0, MainActivity.libraryIntent(context),
+        context, 0, MainActivity.downloadsIntent(context),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 }

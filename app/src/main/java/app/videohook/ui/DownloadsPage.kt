@@ -10,25 +10,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,16 +32,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,9 +51,11 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-class LibraryActions(
+class DownloadsActions(
     /** Plays [DownloadItem] and then the others in the list it was tapped in. */
     val onPlay: (DownloadItem, List<DownloadItem>) -> Unit = { _, _ -> },
+    /** Asks for a playlist to add it to. */
+    val onAdd: (DownloadItem) -> Unit = {},
     val onOpen: (DownloadItem) -> Unit = {},
     val onShare: (DownloadItem) -> Unit = {},
     val onPause: (id: String) -> Unit = {},
@@ -106,13 +96,13 @@ fun groups(items: List<DownloadItem>, now: Long): List<DayGroup> {
 }
 
 @Composable
-fun LibraryPage(
+fun DownloadsPage(
     items: List<DownloadItem>,
     pictures: (id: String) -> String?,
     waitingForWifi: Boolean,
     playingId: String?,
     padding: PaddingValues,
-    actions: LibraryActions,
+    actions: DownloadsActions,
     now: Long = System.currentTimeMillis(),
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -128,8 +118,8 @@ fun LibraryPage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "title") { Title(words, onWords = { words = it }) }
-        item(key = "tabs") { Tabs(tab, onTab = { tab = it }) }
+        item(key = "title") { PageTitle(stringResource(R.string.page_downloads), R.string.library_search, words, onWords = { words = it }) }
+        item(key = "tabs") { Tabs(listOf(R.string.tab_all, R.string.tab_video, R.string.tab_audio), tab, onTab = { tab = it }) }
         if (shown.isEmpty()) {
             item(key = "empty") {
                 Text(
@@ -171,63 +161,6 @@ private fun dayText(day: Day): String = when (day) {
     }
 }
 
-/** With [words], the title gives way to a search field. */
-@Composable
-private fun Title(words: String?, onWords: (String?) -> Unit) {
-    Row(Modifier.column().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (words == null) {
-            Text(
-                stringResource(R.string.page_library),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
-            Action(R.drawable.ic_search, R.string.library_search) { onWords("") }
-        } else {
-            val label = stringResource(R.string.library_search)
-            val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { focus.requestFocus() }
-            Surface(Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
-                Box(Modifier.heightIn(min = 46.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-                    if (words.isEmpty()) {
-                        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    BasicTextField(
-                        value = words,
-                        onValueChange = onWords,
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = label },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Content,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    )
-                }
-            }
-            Action(R.drawable.ic_close, R.string.clear) { onWords(null) }
-        }
-    }
-}
-
-@Composable
-private fun Tabs(selected: Int, onTab: (Int) -> Unit) {
-    SecondaryTabRow(
-        selectedTabIndex = selected,
-        modifier = Modifier.column(),
-        containerColor = Color.Transparent,
-        divider = { androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
-    ) {
-        listOf(R.string.tab_all, R.string.tab_video, R.string.tab_audio).forEachIndexed { index, name ->
-            Tab(
-                selected = index == selected,
-                onClick = { onTab(index) },
-                selectedContentColor = MaterialTheme.colorScheme.onSurface,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                text = { Text(stringResource(name), style = MaterialTheme.typography.labelLarge) },
-            )
-        }
-    }
-}
-
 @Composable
 private fun ItemRow(
     item: DownloadItem,
@@ -235,7 +168,7 @@ private fun ItemRow(
     waitingForWifi: Boolean,
     playing: Boolean,
     onPlay: () -> Unit,
-    actions: LibraryActions,
+    actions: DownloadsActions,
     modifier: Modifier,
 ) {
     val resources = LocalResources.current
@@ -311,6 +244,7 @@ private fun ItemRow(
                 when {
                     done -> {
                         choice(R.string.play, onPlay)
+                        choice(R.string.list_add_to) { actions.onAdd(item) }
                         choice(R.string.share) { actions.onShare(item) }
                         choice(R.string.open_elsewhere) { actions.onOpen(item) }
                         choice(R.string.remove) { actions.onRemove(item.id) }
