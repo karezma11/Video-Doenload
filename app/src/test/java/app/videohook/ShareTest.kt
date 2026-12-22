@@ -52,7 +52,7 @@ class ShareTest {
     fun `one tap adds the download, remembers the quality and closes`() {
         app.lastFormat = Format.VIDEO_720
         val scenario = share("شوف الفيديو ده $link عجبني")
-        compose.onNodeWithText("تنزيل من tiktok.com").assertIsDisplayed()
+        compose.onNodeWithText("التنزيل من tiktok.com").assertIsDisplayed()
         captureScreenRoboImage("build/screens/share.png")
         compose.onNodeWithText("MP3").performTouchInput { doubleClick() }
         compose.waitForIdle()
@@ -62,7 +62,7 @@ class ShareTest {
         assertEquals(Format.AUDIO_MP3, added.format)
         assertEquals(Format.AUDIO_MP3, app.lastFormat)
         assertEquals(DownloadService::class.java.name, shadowOf(app).nextStartedService.component?.className)
-        assertEquals("التنزيل بدأ في الخلفية", ShadowToast.getTextOfLatestToast())
+        assertEquals("بدأ التنزيل في الخلفية", ShadowToast.getTextOfLatestToast())
         scenario.onActivity { assertTrue(it.isFinishing) }
     }
 
@@ -73,13 +73,13 @@ class ShareTest {
         compose.onNodeWithText("720p").performClick()
         compose.waitForIdle()
         assertEquals(2, app.store.items.value.size)
-        assertEquals("اتضاف، وهينزل بعد التنزيلات الحالية.", ShadowToast.getTextOfLatestToast())
+        assertEquals("أُضيف إلى القائمة، وسيبدأ بعد انتهاء التنزيلات الحالية.", ShadowToast.getTextOfLatestToast())
     }
 
     @Test
     fun `text without a link closes at once`() {
         val scenario = share("hello")
-        assertEquals("النص المشارَك مفيهوش لينك.", ShadowToast.getTextOfLatestToast())
+        assertEquals("لا يحتوي النص المشارَك على رابط.", ShadowToast.getTextOfLatestToast())
         assertEquals(Lifecycle.State.DESTROYED, scenario.state)
         assertTrue(app.store.items.value.isEmpty())
     }
@@ -105,7 +105,7 @@ class ShareTest {
     @Config(qualifiers = "+night")
     fun `dark theme`() {
         share(link)
-        compose.onNodeWithText("تنزيل من tiktok.com").assertIsDisplayed()
+        compose.onNodeWithText("التنزيل من tiktok.com").assertIsDisplayed()
         captureScreenRoboImage("build/screens/share-dark.png")
     }
 

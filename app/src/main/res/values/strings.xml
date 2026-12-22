@@ -48,31 +48,20 @@
     <string name="engine_update">Update</string>
 
     <string name="update_version">App version %1$s</string>
-    <string name="update_off">App version %1$s. Updates are off.</string>
     <string name="update_current">App version %1$s, the latest</string>
     <string name="update_checking">Checking…</string>
-    <string name="update_enable">Turn on</string>
     <string name="update_check">Check</string>
     <string name="update_show">Show</string>
-    <string name="update_change_token">Change token</string>
     <string name="update_title">Version %1$s is out</string>
     <string name="update_installed">Installed version: %1$s</string>
     <string name="update_interrupts">Installing stops the downloads that are running.</string>
     <string name="update_install">Install</string>
     <string name="update_later">Later</string>
     <string name="update_hide">Hide</string>
-    <string name="update_problem_token">The GitHub token has expired or can\'t read the repository.</string>
+    <string name="update_problem_not_published">No version has been published on GitHub yet.</string>
     <string name="update_problem_network">Couldn\'t reach GitHub. Check the internet connection and try again.</string>
     <string name="update_problem_no_file">This version has no file for this phone.</string>
     <string name="update_problem_damaged">The file didn\'t download correctly.</string>
-    <string name="token_title">Turn on app updates</string>
-    <string name="token_why">New versions are in a private GitHub repository, so the app needs a token that can only read it. This is needed once.</string>
-    <string name="token_step_open">1. Open GitHub\'s token page. The name and permission are already filled in.</string>
-    <string name="token_open">Open GitHub</string>
-    <string name="token_step_repository">2. Under Repository access, choose Only select repositories, then %1$s.</string>
-    <string name="token_step_paste">3. Tap Generate token, copy it, and paste it here.</string>
-    <string name="token_label">Token</string>
-    <string name="token_save">Save</string>
 
     <string name="error_login">The site wants a login, or the post is private.</string>
     <string name="error_drm">This video is copy-protected (DRM) and can\'t be downloaded.</string>

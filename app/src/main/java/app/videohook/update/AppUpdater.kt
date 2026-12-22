@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
-import androidx.core.content.edit
 import app.videohook.BuildConfig
 import app.videohook.engine.YtDlpUpdater
 import java.io.File
@@ -25,7 +24,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 
 data class UpdateState(
-    val hasToken: Boolean = false,
     val step: Step = Step.IDLE,
     /** The newer version, once one is found. */
     val release: Release? = null,
@@ -39,15 +37,12 @@ data class UpdateState(
     val installNow: Boolean = false,
 ) {
     enum class Step { IDLE, CHECKING, CURRENT, AVAILABLE, DOWNLOADING, READY }
-    enum class Problem { TOKEN, NETWORK, NO_FILE, DAMAGED }
+    enum class Problem { NOT_PUBLISHED, NETWORK, NO_FILE, DAMAGED }
 }
 
 /**
- * Finds and downloads new versions of this app from its GitHub releases. The repository is private,
- * so the person gives the app a token that can only read it. The token never leaves the phone
- * except to [api] itself.
- *
- * Android does the installing, and it refuses a file that isn't signed with this app's own key.
+ * Finds and downloads new versions of this app from its GitHub releases. Android does the
+ * installing, and it refuses a file that isn't signed with this app's own key.
  */
 class AppUpdater(
     context: Context,
@@ -55,20 +50,12 @@ class AppUpdater(
     private val installed: String = BuildConfig.VERSION_NAME,
     private val abis: List<String> = Build.SUPPORTED_ABIS.toList(),
 ) {
-    private val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
     private val folder = File(context.cacheDir, FOLDER)
     private val lock = Mutex()
     private var lastCheck: Long? = null
 
-    private val token: String? get() = prefs.getString(TOKEN, null)
-
-    private val _state = MutableStateFlow(UpdateState(hasToken = token != null))
+    private val _state = MutableStateFlow(UpdateState())
     val state: StateFlow<UpdateState> = _state.asStateFlow()
-
-    fun setToken(value: String) {
-        prefs.edit { putString(TOKEN, value.trim()) }
-        _state.update { UpdateState(hasToken = true) }
-    }
 
     fun setPrompt(shown: Boolean) = _state.update { it.copy(prompt = shown) }
 
@@ -81,13 +68,11 @@ class AppUpdater(
     }
 
     suspend fun check() = lock.withLock {
-        val token = token ?: return@withLock
         if (_state.value.step == UpdateState.Step.READY) return@withLock setPrompt(true)
         _state.update { it.copy(step = UpdateState.Step.CHECKING, problem = null) }
         attempt(UpdateState.Step.IDLE) {
             val release = withContext(Dispatchers.IO) {
-                val answer = open("$api/releases/latest", "application/vnd.github+json", token)
-                Release.parse(answer.inputStream.use { it.reader().readText() }, abis)
+                Release.parse(open("$api/releases/latest").inputStream.use { it.reader().readText() }, abis)
             }
             lastCheck = SystemClock.elapsedRealtime()
             if (Release.isNewer(release.version, than = installed)) {
@@ -100,12 +85,11 @@ class AppUpdater(
     }
 
     suspend fun download() = lock.withLock {
-        val token = token ?: return@withLock
         val file = _state.value.release?.file
             ?: return@withLock _state.update { it.copy(problem = UpdateState.Problem.NO_FILE) }
         _state.update { it.copy(step = UpdateState.Step.DOWNLOADING, progress = 0f, problem = null) }
         attempt(UpdateState.Step.AVAILABLE) {
-            val saved = withContext(Dispatchers.IO) { fetch(file, token) }
+            val saved = withContext(Dispatchers.IO) { fetch(file) }
             _state.update { it.copy(step = UpdateState.Step.READY, file = saved, installNow = true) }
         }
     }
@@ -120,8 +104,9 @@ class AppUpdater(
             throw e
         } catch (e: HttpException) {
             Log.w(TAG, "Update failed", e)
-            // GitHub answers 404 when a token isn't allowed to see a private repository.
-            failed(if (e.code in setOf(401, 403, 404)) UpdateState.Problem.TOKEN else UpdateState.Problem.NETWORK)
+            // GitHub also answers 404 for a repository that isn't public.
+            val missing = e.code == HttpURLConnection.HTTP_NOT_FOUND
+            failed(if (missing) UpdateState.Problem.NOT_PUBLISHED else UpdateState.Problem.NETWORK)
         } catch (e: DamagedException) {
             Log.w(TAG, "Update failed", e)
             failed(UpdateState.Problem.DAMAGED)
@@ -134,14 +119,14 @@ class AppUpdater(
         }
     }
 
-    private suspend fun fetch(file: ReleaseFile, token: String): File = withContext(Dispatchers.IO) {
+    private suspend fun fetch(file: ReleaseFile): File = withContext(Dispatchers.IO) {
         val target = File(folder, file.name)
         if (target.exists() && matches(target, file)) return@withContext target
         folder.deleteRecursively()
         folder.mkdirs()
         val part = File(folder, "${file.name}.part")
         try {
-            open(file.url, "application/octet-stream", token).inputStream.use { input ->
+            open(file.url).inputStream.use { input ->
                 part.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
                     var done = 0L
@@ -166,45 +151,27 @@ class AppUpdater(
     private fun matches(saved: File, file: ReleaseFile) = saved.length() == file.size &&
         (file.sha256 == null || saved.inputStream().use(YtDlpUpdater::sha256) == file.sha256)
 
-    /** Follows redirects by hand: files sit on another server, which must not get the token. */
-    private fun open(address: String, accept: String, token: String): HttpURLConnection {
-        var url = URL(address)
-        repeat(MAX_REDIRECTS) {
-            val connection = url.openConnection() as HttpURLConnection
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 20_000
-            connection.setRequestProperty("Accept", accept)
-            connection.setRequestProperty("User-Agent", "video-hook")
-            if (url.authority == URL(api).authority && url.protocol == URL(api).protocol) {
-                connection.setRequestProperty("Authorization", "Bearer $token")
-            }
-            val code = connection.responseCode
-            if (code == HttpURLConnection.HTTP_OK) return connection
-            val next = connection.getHeaderField("Location")
-            connection.disconnect()
-            if (code !in 300..399 || next == null) throw HttpException(code)
-            url = URL(url, next)
-        }
-        throw IOException("Too many redirects")
+    private fun open(address: String): HttpURLConnection {
+        val connection = URL(address).openConnection() as HttpURLConnection
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 20_000
+        connection.setRequestProperty("User-Agent", "video-hook")
+        val code = connection.responseCode
+        if (code == HttpURLConnection.HTTP_OK) return connection
+        connection.disconnect()
+        throw HttpException(code)
     }
 
     private class HttpException(val code: Int) : IOException("HTTP $code")
     private class DamagedException(name: String) : IOException("$name does not match its published size or checksum")
 
     companion object {
-        const val REPOSITORY = "karezma11/Video-Doenload"
+        private const val REPOSITORY = "karezma11/Video-Doenload"
 
         /** Inside the cache folder. The file provider shares it with Android's installer. */
-        const val FOLDER = "updates"
-
-        /** GitHub's page for a new token, filled in except for the choice of repository. */
-        val TOKEN_PAGE = "https://github.com/settings/personal-access-tokens/new?name=video-hook-updates" +
-            "&target_name=${REPOSITORY.substringBefore('/')}&expires_in=366&contents=read"
+        private const val FOLDER = "updates"
 
         private const val TAG = "AppUpdater"
-        private const val TOKEN = "token"
-        private const val MAX_REDIRECTS = 5
         private val CHECK_AGAIN_MS = TimeUnit.MINUTES.toMillis(15)
     }
 }

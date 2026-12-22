@@ -53,7 +53,7 @@ class HomeScreenTest {
     @Test
     fun `empty list explains how to start`() {
         show()
-        compose.onNodeWithText("مفيش تنزيلات لسه").assertIsDisplayed()
+        compose.onNodeWithText("لا توجد تنزيلات بعد").assertIsDisplayed()
         compose.onNodeWithText("تنزيل").assertIsNotEnabled()
         capture("empty")
     }
@@ -100,7 +100,7 @@ class HomeScreenTest {
         var sent: String? = null
         show(link = "hello", actions = HomeActions(onDownload = { sent = it }))
         compose.onNodeWithText("تنزيل").performClick()
-        compose.onNodeWithText("مفيش لينك هنا.").assertIsDisplayed()
+        compose.onNodeWithText("لا يوجد رابط هنا.").assertIsDisplayed()
         assertEquals(null, sent)
     }
 

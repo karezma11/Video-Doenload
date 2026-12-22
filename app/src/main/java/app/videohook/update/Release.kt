@@ -13,16 +13,19 @@ data class Release(val version: String, val notes: String, val file: ReleaseFile
             return Release(
                 version = release.getString("tag_name").removePrefix("v"),
                 notes = release.optString("body").replace("\r\n", "\n").trim(),
-                file = abis.firstNotNullOfOrNull { abi -> files.firstOrNull { it.getString("name").endsWith("-$abi.apk") } }?.let {
+                file = abis.firstNotNullOfOrNull { abi -> files.firstOrNull { it.getString("name").isFor(abi) } }?.let {
                     ReleaseFile(
                         name = it.getString("name"),
-                        url = it.getString("url"),
+                        url = it.getString("browser_download_url"),
                         size = it.getLong("size"),
                         sha256 = it.optString("digest").takeIf { digest -> digest.startsWith("sha256:") }?.removePrefix("sha256:"),
                     )
                 },
             )
         }
+
+        /** "video-hook-1.2.0-arm64-v8a.apk" is for arm64-v8a, and "...-x86_64.apk" isn't for x86. */
+        private fun String.isFor(abi: String) = endsWith(".apk") && Regex("-${Regex.escape(abi)}(?!\\w)") in this
 
         /** Compares versions such as "1.10.0" and "1.9" number by number. */
         fun isNewer(version: String, than: String): Boolean {

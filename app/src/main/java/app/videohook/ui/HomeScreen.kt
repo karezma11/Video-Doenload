@@ -137,14 +137,7 @@ private fun Header(engine: EngineStatus, update: UpdateState, busyDownloading: B
         )
         HeaderLine(
             text = appText(update),
-            button = stringResource(
-                when {
-                    !update.hasToken -> R.string.update_enable
-                    update.problem == UpdateState.Problem.TOKEN -> R.string.update_change_token
-                    update.release != null -> R.string.update_show
-                    else -> R.string.update_check
-                },
-            ),
+            button = stringResource(if (update.release != null) R.string.update_show else R.string.update_check),
             enabled = update.step != UpdateState.Step.CHECKING,
             onClick = actions.onUpdateApp,
         )
@@ -182,7 +175,6 @@ private fun HeaderLine(text: String, button: String, enabled: Boolean, onClick: 
 private fun appText(update: UpdateState): String {
     val installed = BuildConfig.VERSION_NAME
     return when {
-        !update.hasToken -> stringResource(R.string.update_off, installed)
         update.step == UpdateState.Step.CHECKING -> stringResource(R.string.update_checking)
         update.release != null -> stringResource(R.string.update_title, update.release.version)
         update.problem != null -> stringResource(updateProblem(update.problem))

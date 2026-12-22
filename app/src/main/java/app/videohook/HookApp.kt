@@ -67,11 +67,6 @@ class HookApp : Application() {
         scope.launch { if (always) updater.check() else updater.checkOnOpen() }
     }
 
-    fun useUpdateToken(token: String) {
-        updater.setToken(token)
-        checkForAppUpdate(always = true)
-    }
-
     fun downloadAppUpdate() {
         if (updateDownload?.isActive != true) updateDownload = scope.launch { updater.download() }
     }
