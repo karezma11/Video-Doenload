@@ -1,16 +1,21 @@
 package app.videohook
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import app.videohook.data.Choices
 import app.videohook.engine.EngineStatus
-import app.videohook.engine.Format
-import app.videohook.ui.HomeActions
-import app.videohook.ui.HomeScreen
 import app.videohook.ui.HookTheme
+import app.videohook.ui.SettingsActions
+import app.videohook.ui.SettingsPage
 import app.videohook.ui.UpdateActions
 import app.videohook.ui.UpdateDialog
 import app.videohook.update.Release
@@ -40,7 +45,9 @@ class UpdateDialogsTest {
 
     private fun show(state: UpdateState, dialog: @Composable () -> Unit = {}) = compose.setContent {
         HookTheme {
-            HomeScreen("", Format.VIDEO_BEST, emptyList(), EngineStatus(version = "2026.12.12"), state, HomeActions())
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                SettingsPage(Choices(), EngineStatus(version = "2026.12.12"), state, busyDownloading = false, PaddingValues(20.dp), SettingsActions())
+            }
             dialog()
         }
     }
@@ -53,7 +60,7 @@ class UpdateDialogsTest {
         compose.onNodeWithText("سيؤدي التثبيت إلى إيقاف التنزيلات الجارية.").assertIsDisplayed()
         captureScreenRoboImage("build/screens/update.png")
         compose.onNodeWithText("لاحقًا").assertIsDisplayed()
-        compose.onAllNodes(hasText("تحديث")).let { it[1].performClick() }
+        compose.onNodeWithText("تحديث").performClick()
         assertTrue(started)
     }
 
@@ -66,9 +73,9 @@ class UpdateDialogsTest {
     }
 
     @Test
-    fun `the header says which version is installed`() {
+    fun `the settings say which version is installed`() {
         show(UpdateState(step = Step.CURRENT))
-        compose.onNodeWithText("إصدار التطبيق ${BuildConfig.VERSION_NAME}، وهو الأحدث").assertIsDisplayed()
-        compose.onNodeWithText("فحص").assertIsDisplayed()
+        compose.onNodeWithText("${BuildConfig.VERSION_NAME}، وهو الأحدث").assertIsDisplayed()
+        compose.onNodeWithText("الإصدار 2026.12.12").assertIsDisplayed()
     }
 }

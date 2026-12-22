@@ -9,13 +9,17 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import app.videohook.data.SavedFile
+import app.videohook.data.Place
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** Copies a finished file into the phone's Download/Video Hook folder. */
-class MediaSaver(private val context: Context) {
+/**
+ * Copies a finished file where other apps can see it: Download/Video Hook, or with [Place.MEDIA]
+ * the Video Hook folder inside Movies or Music.
+ */
+class MediaSaver(private val context: Context, private val place: Place = Place.DOWNLOADS) {
 
     @Throws(IOException::class)
     fun save(file: File): SavedFile =
@@ -28,10 +32,15 @@ class MediaSaver(private val context: Context) {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "${directory(mime)}/$FOLDER")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        val collection = when (directory(mime)) {
+            Environment.DIRECTORY_MOVIES -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            Environment.DIRECTORY_MUSIC -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        }
+        val uri = resolver.insert(collection, values)
             ?: throw IOException("Could not create ${file.name}")
         try {
             val output = resolver.openOutputStream(uri) ?: throw IOException("Could not write ${file.name}")
@@ -47,7 +56,7 @@ class MediaSaver(private val context: Context) {
     /** Android 9 and older. */
     @Suppress("DEPRECATION")
     private fun saveToFolder(file: File): SavedFile {
-        val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER)
+        val folder = File(Environment.getExternalStoragePublicDirectory(directory(mimeType(file))), FOLDER)
         if (!folder.isDirectory && !folder.mkdirs()) throw SecurityException("Cannot write to $folder")
         val target = generateSequence(0) { it + 1 }
             .map { n -> if (n == 0) file.name else "${file.nameWithoutExtension} ($n).${file.extension}" }
@@ -70,6 +79,14 @@ class MediaSaver(private val context: Context) {
         }
         scanned.await(15, TimeUnit.SECONDS)
         return SavedFile((uri ?: Uri.fromFile(target)).toString(), mime)
+    }
+
+    /** Android only takes videos in Movies and sound in Music, so anything else goes to Download. */
+    private fun directory(mime: String): String = when {
+        place == Place.DOWNLOADS -> Environment.DIRECTORY_DOWNLOADS
+        mime.startsWith("video/") -> Environment.DIRECTORY_MOVIES
+        mime.startsWith("audio/") -> Environment.DIRECTORY_MUSIC
+        else -> Environment.DIRECTORY_DOWNLOADS
     }
 
     companion object {

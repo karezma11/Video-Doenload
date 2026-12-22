@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="link_label">رابط الفيديو</string>
     <string name="link_invalid">لا يوجد رابط هنا.</string>
     <string name="paste">لصق</string>
     <string name="clear">مسح</string>
@@ -11,15 +10,10 @@
     <string name="no_link_shared">لا يحتوي النص المشارَك على رابط.</string>
     <string name="no_app_to_open">الملف غير موجود، أو لا يوجد تطبيق يمكنه فتحه.</string>
 
-    <string name="share_title">التنزيل من %1$s</string>
     <string name="share_hint">يبدأ التنزيل بالضغط على الجودة المطلوبة.</string>
     <string name="share_started">بدأ التنزيل في الخلفية</string>
     <string name="share_queued">أُضيف إلى القائمة، وسيبدأ بعد انتهاء التنزيلات الحالية.</string>
 
-    <string name="downloads">التنزيلات</string>
-    <string name="empty_title">لا توجد تنزيلات بعد</string>
-    <string name="empty_hint">يمكن لصق رابط في الخانة أعلاه، أو اختيار «مشاركة» من أي تطبيق ثم %1$s.</string>
-    <string name="open">فتح</string>
     <string name="share">مشاركة</string>
     <string name="cancel">إلغاء</string>
     <string name="retry">إعادة المحاولة</string>
@@ -31,28 +25,15 @@
     <string name="state_done">اكتمل التنزيل</string>
     <string name="state_failed">فشل التنزيل</string>
     <string name="state_canceled">أُلغي التنزيل</string>
-    <plurals name="state_saved">
-        <item quantity="zero">حُفظ الملف في Download/Video Hook</item>
-        <item quantity="one">حُفظ الملف في Download/Video Hook</item>
-        <item quantity="two">حُفظ ملفان في Download/Video Hook</item>
-        <item quantity="few">حُفظت %d ملفات في Download/Video Hook</item>
-        <item quantity="many">حُفظ %d ملفًا في Download/Video Hook</item>
-        <item quantity="other">حُفظ %d ملف في Download/Video Hook</item>
-    </plurals>
     <string name="percent">%1$s%%</string>
     <string name="speed">%1$s م.ب/ث</string>
 
     <string name="engine_preparing">جارٍ تحضير محرك التنزيل…</string>
     <string name="engine_updating">جارٍ تحديث محرك التنزيل…</string>
-    <string name="engine_version">إصدار محرك التنزيل %1$s</string>
     <string name="engine_update_failed">تعذّر تحديث محرك التنزيل.</string>
     <string name="engine_update">تحديث</string>
 
-    <string name="update_version">إصدار التطبيق %1$s</string>
-    <string name="update_current">إصدار التطبيق %1$s، وهو الأحدث</string>
     <string name="update_checking">جارٍ الفحص…</string>
-    <string name="update_check">فحص</string>
-    <string name="update_show">عرض</string>
     <string name="update_title">الإصدار %1$s متوفر الآن</string>
     <string name="update_installed">الإصدار الحالي: %1$s</string>
     <string name="update_interrupts">سيؤدي التثبيت إلى إيقاف التنزيلات الجارية.</string>
@@ -79,4 +60,96 @@
 
     <string name="channel_progress">التنزيلات الجارية</string>
     <string name="channel_result">التنزيلات المنتهية</string>
+
+    <string name="page_download">التنزيل</string>
+    <string name="page_library">المكتبة</string>
+    <string name="page_settings">الإعدادات</string>
+    <string name="field_hint">رابط، أو كلمات للبحث في YouTube</string>
+    <string name="field_label">الرابط أو البحث</string>
+    <string name="start_title">لا يوجد شيء هنا بعد</string>
+    <string name="start_hint">يمكن لصق رابط فيديو لمعاينته قبل التنزيل، أو كتابة كلمات للبحث في YouTube، أو اختيار «مشاركة» من أي تطبيق آخر ثم %1$s.</string>
+    <string name="looking">جارٍ البحث عن الفيديو…</string>
+    <string name="results_none">لا توجد نتائج.</string>
+    <string name="live">مباشر</string>
+    <string name="play">تشغيل</string>
+    <string name="quality_sound">صوت فقط، %1$s</string>
+    <string name="quality_best_is">%1$s، %2$s</string>
+    <string name="megabytes">%1$s م.ب</string>
+    <string name="gigabytes">%1$s غ.ب</string>
+    <string name="pause">إيقاف مؤقت</string>
+    <string name="resume">متابعة</string>
+    <string name="state_paused">متوقف مؤقتًا</string>
+    <string name="state_waiting_wifi">في انتظار شبكة Wi-Fi</string>
+    <string name="tab_all">الكل</string>
+    <string name="tab_video">فيديو</string>
+    <string name="tab_audio">صوت</string>
+    <string name="library_search">البحث في المكتبة</string>
+    <string name="library_empty">تظهر هنا مقاطع الفيديو والصوت التي جرى تنزيلها.</string>
+    <string name="library_nothing">لا توجد نتائج مطابقة.</string>
+    <string name="day_active">قيد التنزيل</string>
+    <string name="day_today">اليوم</string>
+    <string name="day_yesterday">أمس</string>
+    <string name="day_older">سابقًا</string>
+    <string name="more">المزيد</string>
+    <string name="open_elsewhere">فتح في تطبيق آخر</string>
+    <string name="delete">حذف الملف</string>
+    <string name="delete_ask">هل تريد حذف هذا الملف من الهاتف؟</string>
+    <string name="delete_yes">حذف</string>
+    <string name="settings_download">التنزيل</string>
+    <string name="settings_look">المظهر</string>
+    <string name="settings_updates">التحديثات</string>
+    <string name="settings_quality">الجودة المعتادة</string>
+    <string name="settings_wifi">التنزيل عبر Wi-Fi فقط</string>
+    <string name="settings_place">مكان الحفظ</string>
+    <string name="place_media">Movies و Music</string>
+    <string name="settings_theme">السمة</string>
+    <string name="theme_auto">تلقائية</string>
+    <string name="theme_light">فاتحة</string>
+    <string name="theme_dark">داكنة</string>
+    <string name="settings_language">اللغة</string>
+    <string name="language_auto">لغة الهاتف</string>
+    <string name="settings_app">إصدار التطبيق</string>
+    <string name="settings_engine">محرك التنزيل</string>
+    <string name="version_current">%1$s، وهو الأحدث</string>
+    <string name="version_new">يتوفر الإصدار %1$s</string>
+    <string name="engine_idle">الإصدار %1$s</string>
+    <string name="player">المشغّل</string>
+    <string name="player_close">إغلاق المشغّل</string>
+    <string name="player_hide">العودة إلى التطبيق</string>
+    <string name="previous">السابق</string>
+    <string name="next">التالي</string>
+    <string name="rewind">الرجوع 10 ثوانٍ</string>
+    <string name="forward">التقدم 10 ثوانٍ</string>
+    <string name="position">موضع التشغيل</string>
+    <string name="fullscreen">ملء الشاشة</string>
+    <string name="fullscreen_exit">إنهاء ملء الشاشة</string>
+    <string name="speed_label">السرعة</string>
+    <string name="error_look">تتعذر معاينة هذا الفيديو حاليًا.</string>
+    <string name="error_play_short">تعذّر التشغيل</string>
+    <string name="error_play">تعذّر تشغيل هذا الملف. ربما حُذف من الهاتف.</string>
+    <string name="error_play_site">يتعذر تشغيل هذا الفيديو مباشرةً، ويمكن تنزيله.</string>
+    <plurals name="left_seconds">
+        <item quantity="zero">أوشك على الاكتمال</item>
+        <item quantity="one">بقيت ثانية واحدة</item>
+        <item quantity="two">بقيت ثانيتان</item>
+        <item quantity="few">بقيت %1$s ثوانٍ</item>
+        <item quantity="many">بقيت %1$s ثانية</item>
+        <item quantity="other">بقيت %1$s ثانية</item>
+    </plurals>
+    <plurals name="left_minutes">
+        <item quantity="zero">بقيت أقل من دقيقة</item>
+        <item quantity="one">بقيت دقيقة واحدة</item>
+        <item quantity="two">بقيت دقيقتان</item>
+        <item quantity="few">بقيت %1$s دقائق</item>
+        <item quantity="many">بقيت %1$s دقيقة</item>
+        <item quantity="other">بقيت %1$s دقيقة</item>
+    </plurals>
+    <plurals name="files_count">
+        <item quantity="zero">لا ملفات</item>
+        <item quantity="one">ملف واحد</item>
+        <item quantity="two">ملفان</item>
+        <item quantity="few">%1$s ملفات</item>
+        <item quantity="many">%1$s ملفًا</item>
+        <item quantity="other">%1$s ملف</item>
+    </plurals>
 </resources>

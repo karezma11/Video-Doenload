@@ -1,5 +1,6 @@
 package app.videohook
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -7,12 +8,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import app.videohook.data.Settings
 import app.videohook.engine.Links
 import app.videohook.ui.HookTheme
 import app.videohook.ui.ShareSheet
@@ -27,6 +32,10 @@ class ShareActivity : ComponentActivity() {
         closing = true
     }
 
+    private val finder by lazy { Finder(lifecycleScope, look = app.streams::find, search = app.engine::search) }
+
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.applied(base))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -37,6 +46,8 @@ class ShareActivity : ComponentActivity() {
             return
         }
         app.warmUp()
+        finder.type(url)
+        finder.go()
 
         setContent {
             HookTheme {
@@ -50,19 +61,23 @@ class ShareActivity : ComponentActivity() {
                         }
                     }
                 }
-                ModalBottomSheet(onDismissRequest = ::finish, sheetState = state) {
+                ModalBottomSheet(onDismissRequest = ::finish, sheetState = state, containerColor = MaterialTheme.colorScheme.background) {
                     ShareSheet(
                         url = url,
-                        last = app.lastFormat,
+                        find = finder.find.collectAsStateWithLifecycle().value,
+                        usual = app.settings.choices.value.format,
                         onPick = { format ->
                             // The window stays touchable for a moment while it slides away.
                             if (!closing) {
-                                app.lastFormat = format
-                                starter.download(url, format)
+                                starter.download(url, format, (finder.find.value as? Find.Found)?.info)
                             }
                         },
-                        onOpenApp = {
-                            startActivity(Intent(this@ShareActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        onPlay = {
+                            val info = (finder.find.value as? Find.Found)?.info
+                            startActivity(
+                                MainActivity.playIntent(this@ShareActivity, url, info?.title, info?.picture)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
                             finish()
                         },
                     )

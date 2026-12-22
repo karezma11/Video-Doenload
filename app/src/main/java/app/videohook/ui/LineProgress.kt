@@ -21,9 +21,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
-/** Progress as a float riding along a fishing line. It drifts back and forth while [fraction] is unknown. */
+/**
+ * Progress as a float riding along a fishing line. It drifts back and forth while [fraction] is
+ * unknown, and loses its orange while nothing is [moving].
+ */
 @Composable
-fun LineProgress(fraction: Float?, modifier: Modifier = Modifier) {
+fun LineProgress(fraction: Float?, modifier: Modifier = Modifier, moving: Boolean = true) {
     val position = if (fraction != null) {
         animateFloatAsState(fraction, tween(400), label = "progress").value
     } else {
@@ -35,17 +38,17 @@ fun LineProgress(fraction: Float?, modifier: Modifier = Modifier) {
     }
     val track = MaterialTheme.colorScheme.outlineVariant
     val line = MaterialTheme.colorScheme.primary
-    val float = MaterialTheme.colorScheme.tertiary
+    val float = if (moving) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(16.dp)
+            .height(12.dp)
             .semantics {
                 progressBarRangeInfo =
                     if (fraction != null) ProgressBarRangeInfo(fraction, 0f..1f) else ProgressBarRangeInfo.Indeterminate
             },
     ) {
-        val radius = 6.dp.toPx()
+        val radius = 4.5.dp.toPx()
         val stroke = 3.dp.toPx()
         fun at(value: Float): Offset {
             val x = radius + (size.width - 2 * radius) * value

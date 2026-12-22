@@ -46,6 +46,14 @@ class OutputParserTest {
     }
 
     @Test
+    fun `reads the picture and the length`() {
+        assertEquals(EngineEvent.Picture("https://i/1.jpg"), OutputParser.parse("[hook-picture]https://i/1.jpg", Kind.VIDEO))
+        assertNull(OutputParser.parse("[hook-picture]NA", Kind.VIDEO))
+        assertEquals(EngineEvent.Length(61), OutputParser.parse("[hook-length]61.9", Kind.VIDEO))
+        assertNull(OutputParser.parse("[hook-length]NA", Kind.VIDEO))
+    }
+
+    @Test
     fun `ignores everything else`() {
         assertNull(OutputParser.parse("", Kind.VIDEO))
         assertNull(OutputParser.parse("[youtube] Extracting URL", Kind.VIDEO))

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import app.videohook.data.Choices
 import app.videohook.engine.Format
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -49,10 +50,10 @@ class ShareTest {
     }
 
     @Test
-    fun `one tap adds the download, remembers the quality and closes`() {
-        app.lastFormat = Format.VIDEO_720
+    fun `one tap adds the download and closes`() {
+        app.settings.change(Choices(format = Format.VIDEO_720))
         val scenario = share("شوف الفيديو ده $link عجبني")
-        compose.onNodeWithText("التنزيل من tiktok.com").assertIsDisplayed()
+        compose.onNodeWithText("tiktok.com").assertIsDisplayed()
         captureScreenRoboImage("build/screens/share.png")
         compose.onNodeWithText("MP3").performTouchInput { doubleClick() }
         compose.waitForIdle()
@@ -60,7 +61,7 @@ class ShareTest {
         val added = app.store.items.value.single()
         assertEquals(link, added.url)
         assertEquals(Format.AUDIO_MP3, added.format)
-        assertEquals(Format.AUDIO_MP3, app.lastFormat)
+        assertEquals(Format.VIDEO_720, app.settings.choices.value.format)
         assertEquals(DownloadService::class.java.name, shadowOf(app).nextStartedService.component?.className)
         assertEquals("بدأ التنزيل في الخلفية", ShadowToast.getTextOfLatestToast())
         scenario.onActivity { assertTrue(it.isFinishing) }
@@ -85,6 +86,17 @@ class ShareTest {
     }
 
     @Test
+    fun `play opens the player with the same link`() {
+        val scenario = share(link)
+        compose.onNodeWithText("تشغيل").performClick()
+        val started = shadowOf(app).nextStartedActivity
+        assertEquals(MainActivity::class.java.name, started.component?.className)
+        assertEquals(link, started.getStringExtra("url"))
+        scenario.onActivity { assertTrue(it.isFinishing) }
+        assertTrue(app.store.items.value.isEmpty())
+    }
+
+    @Test
     @Config(sdk = [34])
     fun `new Android asks for notifications first, and downloads after the answer`() {
         share(link).onActivity { activity ->
@@ -105,7 +117,7 @@ class ShareTest {
     @Config(qualifiers = "+night")
     fun `dark theme`() {
         share(link)
-        compose.onNodeWithText("التنزيل من tiktok.com").assertIsDisplayed()
+        compose.onNodeWithText("tiktok.com").assertIsDisplayed()
         captureScreenRoboImage("build/screens/share-dark.png")
     }
 
@@ -113,7 +125,7 @@ class ShareTest {
     @Config(qualifiers = "+en-w800dp-h360dp-land-xhdpi")
     fun `every quality is reachable on a phone held sideways`() {
         share(link)
-        compose.onNodeWithText("Download from tiktok.com").assertIsDisplayed()
+        compose.onNodeWithText("tiktok.com").assertIsDisplayed()
         captureScreenRoboImage("build/screens/share-land-en.png")
         compose.onNodeWithText("M4A").performScrollTo().assertIsDisplayed()
     }

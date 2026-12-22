@@ -3,7 +3,9 @@ package app.videohook
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import app.videohook.data.SavedFile
 import java.io.File
 
@@ -19,6 +21,15 @@ object Files {
     fun viewIntent(file: SavedFile): Intent = Intent(Intent.ACTION_VIEW)
         .setDataAndType(Uri.parse(file.uri), file.mimeType)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** Only works for files this installation saved, which are the only ones in the list. */
+    fun delete(context: Context, file: SavedFile) {
+        try {
+            context.contentResolver.delete(file.uri.toUri(), null, null)
+        } catch (e: Exception) {
+            Log.w("Files", "Could not delete ${file.uri}", e)
+        }
+    }
 
     fun shareIntent(files: List<SavedFile>): Intent {
         val uris = files.map { Uri.parse(it.uri) }

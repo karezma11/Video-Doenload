@@ -1,13 +1,17 @@
 package app.videohook
 
 import android.app.Application
+import android.content.Context
 import android.util.Log
-import androidx.core.content.edit
+import androidx.core.net.toUri
 import app.videohook.data.DownloadItem
 import app.videohook.data.DownloadStore
+import app.videohook.data.Settings
 import app.videohook.data.Status
+import app.videohook.data.Thumbs
 import app.videohook.engine.DownloadEngine
 import app.videohook.engine.Format
+import app.videohook.engine.Streams
 import app.videohook.update.AppUpdater
 import java.io.File
 import java.util.UUID
@@ -15,6 +19,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class HookApp : Application() {
@@ -23,23 +31,61 @@ class HookApp : Application() {
         private set
     lateinit var engine: DownloadEngine
         private set
+    lateinit var streams: Streams
+        private set
+    lateinit var finder: Finder
+        private set
     lateinit var updater: AppUpdater
         private set
     private var updateDownload: Job? = null
+    private var filled = false
 
-    private val prefs by lazy { getSharedPreferences("choices", MODE_PRIVATE) }
+    lateinit var settings: Settings
+        private set
+    lateinit var thumbs: Thumbs
+        private set
+    lateinit var wifi: WifiWatch
+        private set
 
-    /** The quality picked last, offered first next time. */
-    var lastFormat: Format
-        get() = Format.parse(prefs.getString(LAST_FORMAT, null))
-        set(value) = prefs.edit { putString(LAST_FORMAT, value.name) }
+    /** False while the person wants to wait for Wi-Fi and there is none. */
+    lateinit var mayDownload: StateFlow<Boolean>
+        private set
+
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.applied(base))
 
     override fun onCreate() {
         super.onCreate()
+        settings = Settings(this)
+        thumbs = Thumbs(File(filesDir, "thumbs"))
+        wifi = WifiWatch(this)
+        mayDownload = combine(settings.choices, wifi.connected) { choices, onWifi -> onWifi || !choices.wifiOnly }
+            .stateIn(scope, SharingStarted.Eagerly, wifi.connected.value || !settings.choices.value.wifiOnly)
         store = DownloadStore(File(filesDir, "downloads.json"), scope)
         engine = DownloadEngine(this)
+        streams = Streams(look = engine::look)
+        finder = Finder(scope, look = streams::find, search = engine::search)
         updater = AppUpdater(this)
         Notifications.createChannels(this)
+    }
+
+    /** Gives the names in Android's own settings the language that was just chosen. */
+    fun refreshTexts() = Notifications.createChannels(Settings.applied(this))
+
+    /** Adds pictures and lengths to what was saved before the app kept them, and drops pictures nobody uses. */
+    fun fillLibrary() {
+        if (filled) return
+        filled = true
+        scope.launch(Dispatchers.IO) {
+            val items = store.items.value
+            (thumbs.ready.value - items.map { it.id }.toSet()).forEach(thumbs::remove)
+            items.filter { it.status == Status.DONE && it.files.isNotEmpty() }.forEach { item ->
+                val file = item.files.first().uri.toUri()
+                if (item.id !in thumbs.ready.value) thumbs.saveFrom(this@HookApp, file, item.id)
+                if (item.seconds == null) {
+                    Thumbs.seconds(this@HookApp, file)?.let { found -> store.change(item.id) { it.copy(seconds = found) } }
+                }
+            }
+        }
     }
 
     /** Gets the engine ready ahead of the first download. Failures show up again when downloading. */
@@ -75,24 +121,38 @@ class HookApp : Application() {
         updateDownload?.cancel()
     }
 
-    fun download(url: String, format: Format) {
-        store.add(DownloadItem(id = UUID.randomUUID().toString(), url = url, format = format))
+    fun download(url: String, format: Format, title: String? = null, seconds: Int? = null) {
+        val item = DownloadItem(
+            id = UUID.randomUUID().toString(), url = url, format = format,
+            title = title, seconds = seconds, addedAt = System.currentTimeMillis(),
+        )
+        store.add(item)
         DownloadService.start(this)
     }
 
-    fun retry(id: String) {
-        store.change(id) {
-            DownloadItem(id = it.id, url = it.url, format = it.format, title = it.title)
-        }
+    /** Continues a paused download from where it stopped, or tries a failed one again. */
+    fun resume(id: String) {
+        store.change(id) { if (it.isActive) it else it.copy(status = Status.QUEUED, failure = null, failureDetail = null) }
         DownloadService.start(this)
     }
 
-    fun cancel(id: String) {
-        store.change(id) { if (it.isActive) it.copy(status = Status.CANCELED) else it }
+    fun pause(id: String) = stop(id, Status.PAUSED)
+
+    fun cancel(id: String) = stop(id, Status.CANCELED)
+
+    private fun stop(id: String, status: Status) {
+        store.change(id) { if (it.isActive || it.status == Status.PAUSED) it.copy(status = status, processing = false) else it }
         scope.launch(Dispatchers.IO) { engine.cancel(id) }
     }
 
-    private companion object {
-        const val LAST_FORMAT = "format"
+    /** Takes the item off the list. The saved files stay on the phone unless [withFiles]. */
+    fun remove(id: String, withFiles: Boolean = false) {
+        val item = store[id] ?: return
+        store.remove(id)
+        scope.launch(Dispatchers.IO) {
+            thumbs.remove(id)
+            File(filesDir, "work/$id").deleteRecursively()
+            if (withFiles) item.files.forEach { Files.delete(this@HookApp, it) }
+        }
     }
 }
