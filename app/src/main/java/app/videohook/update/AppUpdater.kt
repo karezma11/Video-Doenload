@@ -9,15 +9,17 @@ import app.videohook.engine.YtDlpUpdater
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -27,7 +29,10 @@ data class UpdateState(
     val step: Step = Step.IDLE,
     /** The newer version, once one is found. */
     val release: Release? = null,
-    val progress: Float = 0f,
+    /** Bytes that arrived, of [total] that have to. That is less than the file when the installed app has parts of it. */
+    val received: Long = 0,
+    val total: Long = 0,
+    val bytesPerSecond: Long = 0,
     /** The downloaded file, ready to install. */
     val file: File? = null,
     val problem: Problem? = null,
@@ -36,6 +41,8 @@ data class UpdateState(
     /** True once after a download, to open Android's installer without another tap. */
     val installNow: Boolean = false,
 ) {
+    val progress: Float get() = if (total == 0L) 0f else (received.toFloat() / total).coerceIn(0f, 1f)
+
     enum class Step { IDLE, CHECKING, CURRENT, AVAILABLE, DOWNLOADING, READY }
     enum class Problem { NOT_PUBLISHED, NETWORK, NO_FILE, DAMAGED }
 }
@@ -49,6 +56,7 @@ class AppUpdater(
     private val api: String = "https://api.github.com/repos/$REPOSITORY",
     private val installed: String = BuildConfig.VERSION_NAME,
     private val abis: List<String> = Build.SUPPORTED_ABIS.toList(),
+    private val installedApk: File? = context.applicationInfo.sourceDir?.let(::File),
 ) {
     private val folder = File(context.cacheDir, FOLDER)
     private val lock = Mutex()
@@ -72,7 +80,7 @@ class AppUpdater(
         _state.update { it.copy(step = UpdateState.Step.CHECKING, problem = null) }
         attempt(UpdateState.Step.IDLE) {
             val release = withContext(Dispatchers.IO) {
-                Release.parse(open("$api/releases/latest").inputStream.use { it.reader().readText() }, abis)
+                Release.parse(ApkDownload.open("$api/releases/latest").inputStream.use { it.reader().readText() }, abis)
             }
             lastCheck = SystemClock.elapsedRealtime()
             if (Release.isNewer(release.version, than = installed)) {
@@ -87,7 +95,7 @@ class AppUpdater(
     suspend fun download() = lock.withLock {
         val file = _state.value.release?.file
             ?: return@withLock _state.update { it.copy(problem = UpdateState.Problem.NO_FILE) }
-        _state.update { it.copy(step = UpdateState.Step.DOWNLOADING, progress = 0f, problem = null) }
+        _state.update { it.copy(step = UpdateState.Step.DOWNLOADING, received = 0, total = 0, bytesPerSecond = 0, problem = null) }
         attempt(UpdateState.Step.AVAILABLE) {
             val saved = withContext(Dispatchers.IO) { fetch(file) }
             _state.update { it.copy(step = UpdateState.Step.READY, file = saved, installNow = true) }
@@ -126,21 +134,16 @@ class AppUpdater(
         folder.mkdirs()
         val part = File(folder, "${file.name}.part")
         try {
-            open(file.url).inputStream.use { input ->
-                part.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var done = 0L
-                    while (true) {
-                        ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                        done += count
-                        _state.update { it.copy(progress = (done.toFloat() / file.size).coerceIn(0f, 1f)) }
-                    }
-                }
+            // Without a checksum, nothing would show that a file put together from two is right.
+            val first = ApkDownload(file, part, installed = installedApk.takeIf { file.sha256 != null })
+            showing(first) { first.run() }
+            if (!matches(part, file)) {
+                if (!first.reused) throw DamagedException(file.name)
+                Log.w(TAG, "${file.name} doesn't match, downloading all of it")
+                val whole = ApkDownload(file, part, installed = null)
+                showing(whole) { whole.run() }
+                if (!matches(part, file)) throw DamagedException(file.name)
             }
-            if (!matches(part, file)) throw DamagedException(file.name)
             if (!part.renameTo(target)) throw IOException("Could not keep ${file.name}")
         } finally {
             part.delete()
@@ -148,21 +151,32 @@ class AppUpdater(
         target
     }
 
+    /** Keeps the state's amounts and speed current during [action]. */
+    private suspend fun showing(download: ApkDownload, action: suspend () -> Unit) = coroutineScope {
+        val watching = launch {
+            val samples = ArrayDeque<Pair<Long, Long>>()
+            while (true) {
+                val now = System.nanoTime() to download.received
+                samples.addLast(now)
+                if (samples.size > SPEED_SAMPLES) samples.removeFirst()
+                val (since, before) = samples.first()
+                val speed = if (now.first > since) (now.second - before) * 1_000_000_000 / (now.first - since) else 0
+                _state.update { it.copy(received = now.second, total = download.total, bytesPerSecond = speed) }
+                delay(SHOW_EVERY_MS)
+            }
+        }
+        try {
+            action()
+        } finally {
+            watching.cancelAndJoin()
+        }
+        // A fast download can end before it was looked at even once.
+        _state.update { it.copy(received = download.received, total = download.total) }
+    }
+
     private fun matches(saved: File, file: ReleaseFile) = saved.length() == file.size &&
         (file.sha256 == null || saved.inputStream().use(YtDlpUpdater::sha256) == file.sha256)
 
-    private fun open(address: String): HttpURLConnection {
-        val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = 10_000
-        connection.readTimeout = 20_000
-        connection.setRequestProperty("User-Agent", "video-hook")
-        val code = connection.responseCode
-        if (code == HttpURLConnection.HTTP_OK) return connection
-        connection.disconnect()
-        throw HttpException(code)
-    }
-
-    private class HttpException(val code: Int) : IOException("HTTP $code")
     private class DamagedException(name: String) : IOException("$name does not match its published size or checksum")
 
     companion object {
@@ -172,6 +186,11 @@ class AppUpdater(
         private const val FOLDER = "updates"
 
         private const val TAG = "AppUpdater"
+        private const val SHOW_EVERY_MS = 300L
+
+        /** Enough for the last three seconds. */
+        private const val SPEED_SAMPLES = 10
+
         private val CHECK_AGAIN_MS = TimeUnit.MINUTES.toMillis(15)
     }
 }

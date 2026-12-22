@@ -66,9 +66,9 @@ class UpdateDialogsTest {
 
     @Test
     fun `progress and problems show in the same window`() {
-        val state = found.copy(step = Step.DOWNLOADING, progress = 0.4f)
+        val state = found.copy(step = Step.DOWNLOADING, received = 5_400_000, total = 13_500_000, bytesPerSecond = 2_100_000)
         show(state) { UpdateDialog(state, "1.1.0", busyDownloading = false, UpdateActions()) }
-        compose.onNodeWithText("40%").assertIsDisplayed()
+        compose.onNodeWithText("40% · 5.4 م.ب من 13 م.ب · 2.1 م.ب/ث").assertIsDisplayed()
         captureScreenRoboImage("build/screens/update-progress.png")
     }
 

@@ -41,7 +41,7 @@ fun UpdateDialog(state: UpdateState, installed: String, busyDownloading: Boolean
                 }
                 if (state.step == Step.DOWNLOADING) {
                     LineProgress(state.progress)
-                    Text(percentText(LocalResources.current, state.progress), style = MaterialTheme.typography.bodySmall)
+                    Text(amountText(state), style = MaterialTheme.typography.bodySmall)
                 } else if (busyDownloading) {
                     Text(stringResource(R.string.update_interrupts), style = MaterialTheme.typography.bodySmall)
                 }
@@ -63,6 +63,18 @@ fun UpdateDialog(state: UpdateState, installed: String, busyDownloading: Boolean
             }
         },
     )
+}
+
+/** Such as "40% · 5.4 MB of 13 MB · 2.1 MB/s". */
+@Composable
+private fun amountText(state: UpdateState): String {
+    val resources = LocalResources.current
+    if (state.total == 0L) return stringResource(R.string.state_preparing)
+    return listOfNotNull(
+        percentText(resources, state.progress),
+        stringResource(R.string.update_amount, sizeText(resources, state.received), sizeText(resources, state.total)),
+        if (state.bytesPerSecond > 0) speedText(resources, state.bytesPerSecond) else null,
+    ).joinToString(" · ")
 }
 
 @Composable

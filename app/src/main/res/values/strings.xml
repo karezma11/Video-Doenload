@@ -38,6 +38,7 @@
     <string name="update_title">Version %1$s is out</string>
     <string name="update_installed">Installed version: %1$s</string>
     <string name="update_interrupts">Installing stops the downloads that are running.</string>
+    <string name="update_amount">%1$s of %2$s</string>
     <string name="update_install">Install</string>
     <string name="update_later">Later</string>
     <string name="update_hide">Hide</string>
