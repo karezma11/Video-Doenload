@@ -1,0 +1,14 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+*.iml
+.idea/
+*.apk
+*.aab
+# The signing key and its password
+signing/
+*.jks
+*.keystore
+*.p12
+.DS_Store

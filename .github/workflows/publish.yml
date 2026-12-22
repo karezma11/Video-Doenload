@@ -1,0 +1,91 @@
+# The publish button: Actions > نشر نسخة جديدة > Run workflow.
+# It publishes the version in app/build.gradle.kts with its notes from whats-new.md.
+# Needs two repository secrets: SIGNING_KEY (video-hook.p12 in base64) and SIGNING_PASSWORD.
+name: نشر نسخة جديدة
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: publish
+
+env:
+  # The permanent key's fingerprint. Phones refuse an update that is signed with any other key.
+  CERTIFICATE: 395e9b203613c5598b681f6af6e9a2973ee75a4ebe8d0d5a72e376307d6628ad
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: مراجعة رقم النسخة
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -nE 's/^ *versionName = "([0-9.]+)"$/\1/p' app/build.gradle.kts)
+          if [ -z "$version" ]; then
+            echo "::error::مفيش versionName واضح في app/build.gradle.kts"
+            exit 1
+          fi
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name')
+          if grep -qxF "v$version" <<< "$published"; then
+            echo "::error::النسخة $version منشورة قبل كده. لازم رقم جديد في app/build.gradle.kts"
+            exit 1
+          fi
+          awk -v heading="## $version" '$0 == heading { on = 1; next } /^## / { on = 0 } on' whats-new.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::مفيش كلام عن النسخة $version في whats-new.md"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: تجهيز مفتاح التوقيع
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_PASSWORD" ]; then
+            echo "::error::SIGNING_KEY أو SIGNING_PASSWORD مش موجود في Settings > Secrets and variables > Actions"
+            exit 1
+          fi
+          umask 077
+          mkdir signing
+          SIGNING_PASSWORD=$(tr -d '[:space:]' <<< "$SIGNING_PASSWORD")
+          if ! base64 -d <<< "$SIGNING_KEY" > signing/video-hook.p12 2> /dev/null ||
+            ! details=$(keytool -J-Duser.language=en -list -v -keystore signing/video-hook.p12 -storepass:env SIGNING_PASSWORD 2> /dev/null) ||
+            ! grep -qiF "$CERTIFICATE" <<< "${details//:/}"; then
+            echo "::error::SIGNING_KEY أو SIGNING_PASSWORD مش مطابق للمفتاح الثابت"
+            exit 1
+          fi
+          printf 'storeFile=video-hook.p12\nstorePassword=%s\nkeyAlias=video-hook\n' "$SIGNING_PASSWORD" > signing/signing.properties
+
+      - name: الاختبارات والبناء
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+
+      - name: مراجعة التوقيع
+        run: |
+          mkdir "$RUNNER_TEMP/files"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            file="$RUNNER_TEMP/files/video-hook-$VERSION-$abi.apk"
+            cp "app/build/outputs/apk/release/app-$abi-release.apk" "$file"
+            certificates=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$file")
+            if ! grep -qF "certificate SHA-256 digest: $CERTIFICATE" <<< "$certificates"; then
+              echo "::error::ملف $abi مش متوقّع بالمفتاح الثابت"
+              exit 1
+            fi
+          done
+
+      - name: النشر
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" "$RUNNER_TEMP"/files/*.apk --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"

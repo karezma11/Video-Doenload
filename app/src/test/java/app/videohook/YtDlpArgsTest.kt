@@ -1,0 +1,43 @@
+package app.videohook
+
+import app.videohook.engine.Format
+import app.videohook.engine.YtDlpArgs
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class YtDlpArgsTest {
+    private val folder = File("/work/1")
+
+    private fun List<String>.valueOf(option: String) = this[indexOf(option) + 1]
+
+    @Test
+    fun `video quality limits the resolution`() {
+        assertEquals("res:720,vcodec:h264,acodec:aac", YtDlpArgs.build(Format.VIDEO_720, folder).valueOf("-S"))
+        assertEquals("res,vcodec:h264,acodec:aac", YtDlpArgs.build(Format.VIDEO_BEST, folder).valueOf("-S"))
+    }
+
+    @Test
+    fun `audio is extracted in the chosen format`() {
+        val args = YtDlpArgs.build(Format.AUDIO_MP3, folder)
+        assertTrue("--extract-audio" in args)
+        assertEquals("mp3", args.valueOf("--audio-format"))
+        assertFalse("--merge-output-format" in args)
+    }
+
+    @Test
+    fun `files go to the given folder`() {
+        assertTrue(YtDlpArgs.build(Format.VIDEO_BEST, folder).valueOf("-o").startsWith("/work/1/"))
+    }
+
+    @Test
+    fun `the quick YouTube path is opt-in`() {
+        assertFalse("--extractor-args" in YtDlpArgs.build(Format.VIDEO_BEST, folder))
+        assertEquals(
+            "youtube:player_skip=js",
+            YtDlpArgs.build(Format.VIDEO_BEST, folder, quickYouTube = true).valueOf("--extractor-args"),
+        )
+    }
+}
