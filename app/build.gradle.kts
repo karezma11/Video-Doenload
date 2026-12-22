@@ -1,8 +1,14 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+// The app's permanent key. It stays out of git; README.md says where it goes.
+val signingFile = rootProject.file("signing/signing.properties")
+val hasSigningKey = signingFile.exists()
 
 android {
     namespace = "app.videohook"
@@ -16,12 +22,23 @@ android {
         versionName = "1.0.0"
     }
 
+    signingConfigs {
+        if (hasSigningKey) {
+            create("release") {
+                val key = Properties().apply { signingFile.inputStream().use(::load) }
+                storeFile = signingFile.resolveSibling(key.getProperty("storeFile"))
+                storePassword = key.getProperty("storePassword")
+                keyAlias = key.getProperty("keyAlias")
+                keyPassword = key.getProperty("storePassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             // The downloader library loads classes reflectively, so code shrinking stays off.
             isMinifyEnabled = false
-            // Personal app: signed with this machine's debug key, not a Play Store key.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasSigningKey) "release" else "debug")
         }
     }
 
@@ -62,6 +79,14 @@ android {
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
                 it.systemProperty("roborazzi.test.record", "true")
             }
+        }
+    }
+}
+
+if (!hasSigningKey) {
+    tasks.matching { it.name == "assembleRelease" }.configureEach {
+        doLast {
+            logger.warn("signing/signing.properties is missing, so these APKs are signed with this machine's debug key. They can't update an app signed with the permanent key.")
         }
     }
 }
