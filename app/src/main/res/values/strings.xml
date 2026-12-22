@@ -13,6 +13,11 @@
     <string name="no_link_shared">The shared text has no link in it.</string>
     <string name="no_app_to_open">The file is gone, or no app can open it.</string>
 
+    <string name="share_title">Download from %1$s</string>
+    <string name="share_hint">Tap a quality to start.</string>
+    <string name="share_started">Downloading in the background</string>
+    <string name="share_queued">Added. It starts after the current downloads.</string>
+
     <string name="downloads">Downloads</string>
     <string name="empty_title">No downloads yet</string>
     <string name="empty_hint">Paste a link above, or from any app: Share, then %1$s.</string>

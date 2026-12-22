@@ -31,7 +31,16 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Puts the app in the share menu of every app that shares a link. -->
+        </activity>
+
+        <!-- Puts the app in the share menu of every app that shares a link. The empty affinity keeps
+             this window apart from the main screen, so closing it leads back to the sharing app. -->
+        <activity
+            android:name=".ShareActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.VideoHook.Share">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

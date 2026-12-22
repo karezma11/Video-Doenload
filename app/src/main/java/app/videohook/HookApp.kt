@@ -2,6 +2,7 @@ package app.videohook
 
 import android.app.Application
 import android.util.Log
+import androidx.core.content.edit
 import app.videohook.data.DownloadItem
 import app.videohook.data.DownloadStore
 import app.videohook.data.Status
@@ -20,6 +21,13 @@ class HookApp : Application() {
         private set
     lateinit var engine: DownloadEngine
         private set
+
+    private val prefs by lazy { getSharedPreferences("choices", MODE_PRIVATE) }
+
+    /** The quality picked last, offered first next time. */
+    var lastFormat: Format
+        get() = Format.parse(prefs.getString(LAST_FORMAT, null))
+        set(value) = prefs.edit { putString(LAST_FORMAT, value.name) }
 
     override fun onCreate() {
         super.onCreate()
@@ -64,5 +72,9 @@ class HookApp : Application() {
     fun cancel(id: String) {
         store.change(id) { if (it.isActive) it.copy(status = Status.CANCELED) else it }
         scope.launch(Dispatchers.IO) { engine.cancel(id) }
+    }
+
+    private companion object {
+        const val LAST_FORMAT = "format"
     }
 }

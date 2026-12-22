@@ -11,6 +11,11 @@
     <string name="no_link_shared">النص المشارَك مفيهوش لينك.</string>
     <string name="no_app_to_open">الملف مش موجود، أو مفيش تطبيق يفتحه.</string>
 
+    <string name="share_title">تنزيل من %1$s</string>
+    <string name="share_hint">التنزيل بيبدأ بضغطة على الجودة.</string>
+    <string name="share_started">التنزيل بدأ في الخلفية</string>
+    <string name="share_queued">اتضاف، وهينزل بعد التنزيلات الحالية.</string>
+
     <string name="downloads">التنزيلات</string>
     <string name="empty_title">مفيش تنزيلات لسه</string>
     <string name="empty_hint">لصق لينك في الخانة فوق، أو من أي تطبيق: مشاركة ثم %1$s.</string>
