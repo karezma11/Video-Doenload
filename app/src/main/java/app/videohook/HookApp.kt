@@ -1,0 +1,68 @@
+package app.videohook
+
+import android.app.Application
+import android.util.Log
+import app.videohook.data.DownloadItem
+import app.videohook.data.DownloadStore
+import app.videohook.data.Status
+import app.videohook.engine.DownloadEngine
+import app.videohook.engine.Format
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class HookApp : Application() {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    lateinit var store: DownloadStore
+        private set
+    lateinit var engine: DownloadEngine
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        store = DownloadStore(File(filesDir, "downloads.json"), scope)
+        engine = DownloadEngine(this)
+        Notifications.createChannels(this)
+    }
+
+    /** Gets the engine ready ahead of the first download. Failures show up again when downloading. */
+    fun warmUp() {
+        scope.launch {
+            try {
+                engine.prepare()
+            } catch (e: Exception) {
+                Log.e("HookApp", "Could not prepare the engine", e)
+            }
+        }
+    }
+
+    fun updateEngine() {
+        scope.launch {
+            try {
+                engine.updateNow()
+            } catch (e: Exception) {
+                Log.e("HookApp", "Could not update the engine", e)
+            }
+        }
+    }
+
+    fun download(url: String, format: Format) {
+        store.add(DownloadItem(id = UUID.randomUUID().toString(), url = url, format = format))
+        DownloadService.start(this)
+    }
+
+    fun retry(id: String) {
+        store.change(id) {
+            DownloadItem(id = it.id, url = it.url, format = it.format, title = it.title)
+        }
+        DownloadService.start(this)
+    }
+
+    fun cancel(id: String) {
+        store.change(id) { if (it.isActive) it.copy(status = Status.CANCELED) else it }
+        scope.launch(Dispatchers.IO) { engine.cancel(id) }
+    }
+}

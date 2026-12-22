@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name" translatable="false">video 🪝 hook</string>
+
+    <string name="link_label">Video link</string>
+    <string name="link_invalid">There is no link here.</string>
+    <string name="paste">Paste</string>
+    <string name="clear">Clear</string>
+    <string name="kind_video">Video</string>
+    <string name="kind_audio">Audio only</string>
+    <string name="quality_best">Best</string>
+    <string name="download">Download</string>
+    <string name="no_link_shared">The shared text has no link in it.</string>
+    <string name="no_app_to_open">The file is gone, or no app can open it.</string>
+
+    <string name="downloads">Downloads</string>
+    <string name="empty_title">No downloads yet</string>
+    <string name="empty_hint">Paste a link above, or from any app: Share, then %1$s.</string>
+    <string name="item_meta" translatable="false">%1$s · %2$s</string>
+    <string name="open">Open</string>
+    <string name="share">Share</string>
+    <string name="cancel">Cancel</string>
+    <string name="retry">Try again</string>
+    <string name="remove">Remove from list</string>
+
+    <string name="state_queued">Waiting</string>
+    <string name="state_preparing">Getting ready…</string>
+    <string name="state_processing">Finishing the file…</string>
+    <string name="state_done">Downloaded</string>
+    <string name="state_failed">Download failed</string>
+    <string name="state_canceled">Canceled</string>
+    <plurals name="state_saved">
+        <item quantity="one">Saved in Download/Video Hook</item>
+        <item quantity="other">%d files saved in Download/Video Hook</item>
+    </plurals>
+    <string name="percent">%1$s%%</string>
+    <string name="speed">%1$s MB/s</string>
+
+    <string name="engine_preparing">Getting the downloader ready…</string>
+    <string name="engine_updating">Updating the downloader…</string>
+    <string name="engine_version">Downloader version %1$s</string>
+    <string name="engine_update_failed">The downloader could not be updated.</string>
+    <string name="engine_update">Update</string>
+
+    <string name="error_login">The site wants a login, or the post is private.</string>
+    <string name="error_drm">This video is copy-protected (DRM) and can\'t be downloaded.</string>
+    <string name="error_unsupported">This site isn\'t supported.</string>
+    <string name="error_no_video">There is no video at this link.</string>
+    <string name="error_blocked">The site refused the request for now. Waiting a while or using another network may help.</string>
+    <string name="error_browser_only">This site only accepts real browsers, so the app can\'t download from it.</string>
+    <string name="error_network">Couldn\'t reach the site. Check the internet connection and try again.</string>
+    <string name="error_unavailable">The video was removed or isn\'t available.</string>
+    <string name="error_no_space">There isn\'t enough space on the phone.</string>
+    <string name="error_storage_permission">The app needs permission to save files.</string>
+    <string name="error_interrupted">The download stopped before it finished.</string>
+    <string name="error_unknown">The download failed.</string>
+
+    <string name="channel_progress">Downloads in progress</string>
+    <string name="channel_result">Finished downloads</string>
+</resources>

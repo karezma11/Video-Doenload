@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="link_label">لينك الفيديو</string>
+    <string name="link_invalid">مفيش لينك هنا.</string>
+    <string name="paste">لصق</string>
+    <string name="clear">مسح</string>
+    <string name="kind_video">فيديو</string>
+    <string name="kind_audio">صوت بس</string>
+    <string name="quality_best">أعلى جودة</string>
+    <string name="download">تنزيل</string>
+    <string name="no_link_shared">النص المشارَك مفيهوش لينك.</string>
+    <string name="no_app_to_open">الملف مش موجود، أو مفيش تطبيق يفتحه.</string>
+
+    <string name="downloads">التنزيلات</string>
+    <string name="empty_title">مفيش تنزيلات لسه</string>
+    <string name="empty_hint">لصق لينك في الخانة فوق، أو من أي تطبيق: مشاركة ثم %1$s.</string>
+    <string name="open">فتح</string>
+    <string name="share">مشاركة</string>
+    <string name="cancel">إلغاء</string>
+    <string name="retry">إعادة المحاولة</string>
+    <string name="remove">إزالة من القائمة</string>
+
+    <string name="state_queued">في الانتظار</string>
+    <string name="state_preparing">بيجهّز…</string>
+    <string name="state_processing">بيجهّز الملف النهائي…</string>
+    <string name="state_done">التنزيل خلص</string>
+    <string name="state_failed">التنزيل فشل</string>
+    <string name="state_canceled">اتلغى</string>
+    <plurals name="state_saved">
+        <item quantity="zero">اتحفظ في Download/Video Hook</item>
+        <item quantity="one">اتحفظ في Download/Video Hook</item>
+        <item quantity="two">ملفين اتحفظوا في Download/Video Hook</item>
+        <item quantity="few">%d ملفات اتحفظوا في Download/Video Hook</item>
+        <item quantity="many">%d ملف اتحفظوا في Download/Video Hook</item>
+        <item quantity="other">%d ملف اتحفظوا في Download/Video Hook</item>
+    </plurals>
+    <string name="percent">%1$s%%</string>
+    <string name="speed">%1$s ميجا/ث</string>
+
+    <string name="engine_preparing">بيجهّز محرك التنزيل…</string>
+    <string name="engine_updating">بيحدّث محرك التنزيل…</string>
+    <string name="engine_version">إصدار محرك التنزيل %1$s</string>
+    <string name="engine_update_failed">تحديث محرك التنزيل ماكملش.</string>
+    <string name="engine_update">تحديث</string>
+
+    <string name="error_login">الموقع طالب تسجيل دخول، أو المنشور خاص.</string>
+    <string name="error_drm">الفيديو محمي من النسخ (DRM) ومش بينزل.</string>
+    <string name="error_unsupported">الموقع ده مش مدعوم.</string>
+    <string name="error_no_video">مفيش فيديو في اللينك ده.</string>
+    <string name="error_blocked">الموقع رفض الطلب مؤقتًا. ممكن ينجح بعد شوية أو من شبكة تانية.</string>
+    <string name="error_browser_only">الموقع بيقبل المتصفحات بس، فالتنزيل منه مش شغال في التطبيق.</string>
+    <string name="error_network">الوصول للموقع ماكملش. الأفضل مراجعة الإنترنت وإعادة المحاولة.</string>
+    <string name="error_unavailable">الفيديو اتمسح أو مش متاح.</string>
+    <string name="error_no_space">مفيش مساحة كفاية على الموبايل.</string>
+    <string name="error_storage_permission">التطبيق محتاج إذن لحفظ الملفات.</string>
+    <string name="error_interrupted">التنزيل وقف قبل ما يكمل.</string>
+    <string name="error_unknown">التنزيل فشل.</string>
+
+    <string name="channel_progress">التنزيلات الجارية</string>
+    <string name="channel_result">التنزيلات المنتهية</string>
+</resources>
