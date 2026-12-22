@@ -228,11 +228,11 @@ private fun About(now: NowPlaying, favorite: Boolean, actions: PlayerActions, on
     Timeline(now, actions, Modifier.column().padding(top = 10.dp))
     Controls(now, actions, MaterialTheme.colorScheme.onSurface, Modifier.column().padding(top = 8.dp))
     Row(Modifier.column().padding(top = 8.dp, bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Toggle(R.drawable.ic_shuffle, R.string.shuffle, now.shuffle, if (now.shuffle) R.string.state_on else R.string.state_off) { actions.onShuffle(!now.shuffle) }
+        Toggle(R.drawable.ic_shuffle, R.string.shuffle, now.shuffle, if (now.shuffle) R.string.toggle_on else R.string.toggle_off) { actions.onShuffle(!now.shuffle) }
         Toggle(
             if (now.repeat == Repeat.ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat, R.string.repeat, now.repeat != Repeat.OFF,
             when (now.repeat) {
-                Repeat.OFF -> R.string.state_off
+                Repeat.OFF -> R.string.toggle_off
                 Repeat.ALL -> R.string.repeat_all
                 Repeat.ONE -> R.string.repeat_one
             },
@@ -284,8 +284,8 @@ fun QueueList(queue: List<Queued>, now: NowPlaying, actions: PlayerActions) {
                 val row = rows[key] ?: return@items
                 TrackLine(
                     row.track, playing = row.index == now.index,
-                    Modifier.clickable(onClickLabel = stringResource(R.string.play)) { actions.onJump(row.index) },
-                    if (reorder.dragged == key) Modifier.reordered(reorder) else Modifier.animateItem(),
+                    (if (reorder.dragged == key) Modifier.reordered(reorder) else Modifier.animateItem()).row()
+                        .clickable(onClickLabel = stringResource(R.string.play)) { actions.onJump(row.index) },
                 ) {
                     if (row.index != now.index) {
                         Action(R.drawable.ic_close, R.string.queue_remove, tint = MaterialTheme.colorScheme.onSurfaceVariant) { actions.onRemove(row.index) }

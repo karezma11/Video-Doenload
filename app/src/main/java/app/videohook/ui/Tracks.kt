@@ -88,7 +88,6 @@ fun TrackRow(
     marks: Marks,
     actions: TrackActions,
     onPlay: () -> Unit,
-    /** For the whole row, before it gets its shape. */
     modifier: Modifier = Modifier,
     more: List<Pair<Int, () -> Unit>> = emptyList(),
     end: @Composable RowScope.() -> Unit = {},
@@ -96,10 +95,9 @@ fun TrackRow(
     var menu by remember { mutableStateOf(false) }
     TrackLine(
         track, marks.playing == track.key,
-        Modifier.combinedClickable(
+        modifier.row().combinedClickable(
             onClickLabel = stringResource(R.string.play), onLongClickLabel = stringResource(R.string.more), onLongClick = { menu = true }, onClick = onPlay,
         ),
-        modifier,
     ) {
         end()
         Box {
@@ -109,11 +107,14 @@ fun TrackRow(
     }
 }
 
+/** The shape of a row that can be touched. */
+fun Modifier.row() = column().clip(RoundedCornerShape(12.dp))
+
 /** How a song looks in every list. */
 @Composable
-fun TrackLine(track: Track, playing: Boolean, touch: Modifier, modifier: Modifier = Modifier, end: @Composable RowScope.() -> Unit = {}) {
+fun TrackLine(track: Track, playing: Boolean, modifier: Modifier, end: @Composable RowScope.() -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
-    Row(modifier.column().clip(RoundedCornerShape(12.dp)).then(touch).heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
         Picture(track.picture, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), icon = if (track.stream) R.drawable.ic_library else R.drawable.ic_note)
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -176,7 +177,8 @@ fun TrackCard(track: Track, marks: Marks, actions: TrackActions, width: Dp, shap
                 )
             }
             Box {
-                Action(R.drawable.ic_more, R.string.more, Modifier.size(36.dp, 40.dp), tint = colors.onSurfaceVariant) { menu = true }
+                // On a narrow card it would leave no room for the title. Holding the card opens the menu too.
+                if (shape > 1) Action(R.drawable.ic_more, R.string.more, Modifier.size(36.dp, 40.dp), tint = colors.onSurfaceVariant) { menu = true }
                 TrackMenu(menu, { menu = false }, track, marks, actions)
             }
         }

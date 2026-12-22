@@ -186,8 +186,8 @@
     <string name="move_down">Move down</string>
     <string name="shuffle">Shuffle</string>
     <string name="repeat">Repeat</string>
-    <string name="state_on">On</string>
-    <string name="state_off">Off</string>
+    <string name="toggle_on">On</string>
+    <string name="toggle_off">Off</string>
     <string name="repeat_all">Repeat all</string>
     <string name="repeat_one">Repeat one</string>
     <string name="recent">Recently played</string>

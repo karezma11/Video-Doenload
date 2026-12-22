@@ -110,7 +110,7 @@ fun PictureRow(picture: String?, icon: Int, name: String, about: String?, round:
 @Composable
 private fun LineRow(name: String, about: String?, onClick: () -> Unit, start: @Composable () -> Unit) {
     Row(
-        Modifier.column().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).heightIn(min = 64.dp),
+        Modifier.row().clickable(onClick = onClick).heightIn(min = 64.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         start()

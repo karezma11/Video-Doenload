@@ -37,8 +37,8 @@ import app.videohook.R
  * Lets the rows of a list be dragged into another order. While that happens, the order is only [keys]
  * here. The keys are also those of the rows in the lazy list.
  */
-class Reorder(val list: LazyListState) {
-    var keys by mutableStateOf(emptyList<String>())
+class Reorder(val list: LazyListState, before: List<String>) {
+    var keys by mutableStateOf(before)
         internal set
 
     var dragged by mutableStateOf<String?>(null)
@@ -88,10 +88,9 @@ class Reorder(val list: LazyListState) {
 
 @Composable
 fun rememberReorder(list: LazyListState, keys: List<String>): Reorder {
-    val reorder = remember(list) { Reorder(list) }
-    // The new order comes back from where it is kept, which can also change it by itself.
-    remember(keys) { reorder.keys = keys }
-    LaunchedEffect(reorder.dragged) {
+    // Starts over with the new order once that comes back from where it is kept.
+    val reorder = remember(list, keys) { Reorder(list, keys) }
+    LaunchedEffect(reorder, reorder.dragged) {
         while (reorder.dragged != null) {
             withFrameNanos { }
             val pull = reorder.pull()

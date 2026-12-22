@@ -95,6 +95,10 @@ class SuggestionsTest {
             assertEquals(3, shelves[0].tracks.size)
             assertTrue(shelves.flatMap { s -> s.tracks }.none { t -> t.title in listOf("last", "live", "long", "short") })
         }
+        with {
+            it.refresh()
+            assertEquals(4, asked.size)
+        }
     }
 
     @Test

@@ -287,7 +287,7 @@ private fun LazyListScope.shelf(
 @Composable
 private fun Blank() {
     val color = MaterialTheme.colorScheme.secondaryContainer
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState(), enabled = false), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.bleed().fillMaxWidth().horizontalScroll(rememberScrollState(), enabled = false).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         repeat(3) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.width(212.dp).aspectRatio(16f / 9f).background(color, RoundedCornerShape(12.dp)))

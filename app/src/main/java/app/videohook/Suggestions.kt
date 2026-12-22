@@ -68,6 +68,9 @@ class Suggestions(
 
     private val storage = JsonFile(file, scope)
     private var madeAt = 0L
+
+    /** Whether the kept ones were made knowing anything about the person. */
+    private var isPersonal = false
     private val _state = MutableStateFlow(State(kept()))
     val state: StateFlow<State> = _state.asStateFlow()
     private var job: Job? = null
@@ -75,6 +78,7 @@ class Suggestions(
     private fun kept(): List<Shelf> = storage.read { text ->
         val json = JSONObject(text)
         madeAt = json.optLong("at")
+        isPersonal = json.optBoolean("personal")
         json.optJSONArray("shelves").mapObjects(Shelf::fromJson)
     }.orEmpty()
 
@@ -82,9 +86,8 @@ class Suggestions(
     fun refresh(always: Boolean = false) {
         if (job?.isActive == true) return
         val wishes = wishes()
-        val shelves = _state.value.shelves
-        val isNews = wishes.any { it.reason.isPersonal } && shelves.none { it.reason.isPersonal }
-        if (!always && shelves.isNotEmpty() && !isNews && clock() - madeAt in 0..KEEP_MS) return
+        val isNews = !isPersonal && wishes.any { it.reason.isPersonal }
+        if (!always && _state.value.shelves.isNotEmpty() && !isNews && clock() - madeAt in 0..KEEP_MS) return
         job = scope.launch { load(wishes) }
     }
 
@@ -104,9 +107,9 @@ class Suggestions(
             _state.update { old -> State(shelves = found.ifEmpty { old.shelves }, failed = found.isEmpty()) }
         }
         if (found.isEmpty()) return
-        val at = clock()
-        madeAt = at
-        storage.write { JSONObject().put("at", at).put("shelves", found.toJsonArray(Shelf::toJson)).toString() }
+        madeAt = clock()
+        isPersonal = wishes.any { it.reason.isPersonal }
+        storage.write { JSONObject().put("at", madeAt).put("personal", isPersonal).put("shelves", found.toJsonArray(Shelf::toJson)).toString() }
     }
 
     private suspend fun ask(wish: Wish): List<Track> = try {

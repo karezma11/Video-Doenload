@@ -60,5 +60,8 @@ abstract class ScreenTest {
         compose.waitForIdle()
     }
 
-    protected fun capture(name: String) = captureScreenRoboImage("build/screens/$name.png")
+    protected fun capture(name: String) {
+        compose.waitForIdle()
+        captureScreenRoboImage("build/screens/$name.png")
+    }
 }

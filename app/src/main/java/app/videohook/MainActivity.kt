@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
         val playerActions = remember { playerActions() }
 
         Box {
-            Pages(page, onPage = { page = it }, now = now, player = playerActions) { shown, padding ->
+            Pages(page, onPage = ::go, now = now, player = playerActions) { shown, padding ->
                 Content(shown, padding, items, lists, marks)
             }
             // Keeps showing the last one while it slides away.
@@ -219,6 +219,8 @@ class MainActivity : ComponentActivity() {
                 val find by finder.find.collectAsStateWithLifecycle()
                 val recent by app.history.tracks.collectAsStateWithLifecycle()
                 val suggestions by app.suggestions.state.collectAsStateWithLifecycle()
+                // The first song that was played makes better ones possible.
+                LaunchedEffect(Unit) { app.suggestions.refresh() }
                 HomePage(text, find, choices.format, HomeStart(recent, suggestions), marks, padding, remember { homeActions() })
             }
 
@@ -292,6 +294,15 @@ class MainActivity : ComponentActivity() {
         onMusic = { openMusic(null) },
         tracks = trackActions(),
     )
+
+    /** The button of the page that is open leads back to its start. */
+    private fun go(to: Page) {
+        if (to == page) {
+            if (to == Page.MUSIC) place = null
+            if (to == Page.HOME) finder.type("")
+        }
+        page = to
+    }
 
     private fun openMusic(at: MusicPlace?) {
         place = at

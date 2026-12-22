@@ -195,8 +195,8 @@
     <string name="move_down">نقل إلى أسفل</string>
     <string name="shuffle">تشغيل عشوائي</string>
     <string name="repeat">التكرار</string>
-    <string name="state_on">مفعّل</string>
-    <string name="state_off">متوقف</string>
+    <string name="toggle_on">مفعّل</string>
+    <string name="toggle_off">متوقف</string>
     <string name="repeat_all">تكرار الكل</string>
     <string name="repeat_one">تكرار أغنية واحدة</string>
     <string name="recent">آخر ما جرى تشغيله</string>
@@ -213,7 +213,7 @@
     <string name="suggest_calm_words">موسيقى هادئة للاسترخاء والتركيز</string>
     <string name="suggest_classic_words">أغاني الزمن الجميل</string>
     <plurals name="songs_count">
-        <item quantity="zero">لا أغانٍ</item>
+        <item quantity="zero">لا توجد أغانٍ</item>
         <item quantity="one">أغنية واحدة</item>
         <item quantity="two">أغنيتان</item>
         <item quantity="few">%1$s أغانٍ</item>

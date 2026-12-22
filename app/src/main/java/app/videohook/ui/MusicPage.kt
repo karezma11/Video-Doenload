@@ -385,7 +385,7 @@ private fun PickSongs(playlist: Playlist, phone: PhoneMusic, recent: List<Track>
         val on = there || track.key in picked
         TrackLine(
             track, playing = false,
-            Modifier.alpha(if (there) 0.5f else 1f).toggleable(on, enabled = !there, role = Role.Checkbox) { picked = if (it) picked + track.key else picked - track.key },
+            Modifier.row().alpha(if (there) 0.5f else 1f).toggleable(on, enabled = !there, role = Role.Checkbox) { picked = if (it) picked + track.key else picked - track.key },
         ) { Box(Modifier.padding(horizontal = 12.dp)) { RadioMark(on) } }
     }
 
@@ -397,7 +397,11 @@ private fun PickSongs(playlist: Playlist, phone: PhoneMusic, recent: List<Track>
             ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            item(key = "back") { Action(R.drawable.ic_back, R.string.back, Modifier.column().offset(x = (-12).dp)) { actions.onOpen(MusicPlace(MusicPlace.Kind.LIST, playlist.id)) } }
+            item(key = "back") {
+                Box(Modifier.column()) {
+                    Action(R.drawable.ic_back, R.string.back, Modifier.offset(x = (-12).dp)) { actions.onOpen(MusicPlace(MusicPlace.Kind.LIST, playlist.id)) }
+                }
+            }
             item(key = "title") { PageTitle(stringResource(R.string.list_add_songs), R.string.music_search, words, onWords = { words = it }) }
             if (others.isNotEmpty()) {
                 item(key = "recent") { SectionTitle(stringResource(R.string.recent), Modifier.column().padding(vertical = 8.dp)) }
