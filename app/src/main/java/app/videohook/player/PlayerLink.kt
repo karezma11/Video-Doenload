@@ -15,6 +15,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What the screen shows about the player. */
 data class NowPlaying(
@@ -77,7 +79,13 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
     private val changes = MutableStateFlow(0)
 
     /** What was and will be played, in the order it comes. Only made while someone looks at it. */
-    val queue: Flow<List<Queued>> = changes.map { readQueue() }
+    val queue: Flow<List<Queued>> = changes.map {
+        val player = _player.value ?: return@map emptyList()
+        val timeline = player.currentTimeline
+        val shuffle = player.shuffleModeEnabled
+        // With thousands of songs this takes long enough to be seen.
+        withContext(Dispatchers.Default) { readQueue(timeline, shuffle) }
+    }
 
     private var connecting: ListenableFuture<MediaController>? = null
     private var clock: Job? = null
@@ -215,15 +223,13 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
         }
     }
 
-    private fun readQueue(): List<Queued> {
-        val player = _player.value ?: return emptyList()
-        val timeline = player.currentTimeline
+    private fun readQueue(timeline: Timeline, shuffle: Boolean): List<Queued> {
         val window = Timeline.Window()
         return buildList {
-            var index = timeline.getFirstWindowIndex(player.shuffleModeEnabled)
+            var index = timeline.getFirstWindowIndex(shuffle)
             while (index != C.INDEX_UNSET && size < timeline.windowCount) {
                 Track.of(timeline.getWindow(index, window).mediaItem)?.let { add(Queued(index, it)) }
-                index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+                index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, shuffle)
             }
         }
     }

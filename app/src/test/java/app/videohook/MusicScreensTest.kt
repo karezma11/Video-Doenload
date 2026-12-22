@@ -17,7 +17,9 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import app.videohook.data.PhoneMusic
@@ -165,6 +167,22 @@ class MusicScreensTest : ScreenTest() {
         compose.onNodeWithContentDescription("البحث في الموسيقى").performTextInput("اغنيه")
         compose.onNodeWithText("أغنية المطر").assertIsDisplayed()
         compose.onNodeWithText("Slow Train").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a search goes through everything, and going back ends it`() {
+        music()
+        compose.onNodeWithText("الألبومات").performClick()
+        compose.onNodeWithContentDescription("البحث في الموسيقى").performClick()
+        compose.onNodeWithContentDescription("البحث في الموسيقى").performTextInput("quiet")
+        compose.onNodeWithText("The Quiet Hours").assertIsDisplayed()
+        compose.onNodeWithText("Slow Train").assertIsDisplayed()
+        capture("music-search")
+        compose.onNodeWithContentDescription("البحث في الموسيقى").performTextClearance()
+        compose.onNodeWithContentDescription("البحث في الموسيقى").performTextInput("طريق")
+        compose.onNodeWithText("أغاني الطريق").assertIsDisplayed()
+        Espresso.pressBack()
+        compose.onNodeWithText("الألبومات").assertIsDisplayed()
     }
 
     @Test

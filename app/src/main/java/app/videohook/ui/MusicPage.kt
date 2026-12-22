@@ -96,6 +96,9 @@ class MusicActions(
     val tracks: TrackActions = TrackActions(),
 )
 
+/** How many artists, albums and playlists a search shows. */
+private const val FEW = 3
+
 private enum class MusicTab(val title: Int) {
     SONGS(R.string.tab_songs), LISTS(R.string.tab_lists), ARTISTS(R.string.tab_artists), ALBUMS(R.string.tab_albums)
 }
@@ -135,58 +138,79 @@ private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, marks: Marks, pa
     var words by rememberSaveable { mutableStateOf<String?>(null) }
     var order by rememberSaveable { mutableStateOf(SongOrder.NAME) }
     var naming by rememberSaveable { mutableStateOf(false) }
-    val query = words.orEmpty()
+    val query = plain(words.orEmpty()).trim()
     val songs = remember(phone, query, order) { phone.songs.matching(query).ordered(order) }
-    val groups = remember(phone, query, tab) {
-        when (tab) {
-            MusicTab.ARTISTS -> phone.songs.artists()
-            MusicTab.ALBUMS -> phone.songs.albums()
-            else -> emptyList()
-        }.filter { plain(query).trim() in plain("${it.name.orEmpty()} ${it.about.orEmpty()}") }
+    val artists = remember(phone) { phone.songs.artists() }
+    val albums = remember(phone) { phone.songs.albums() }
+
+    fun LazyListScope.songRows() = itemsIndexed(songs, key = { _, song -> song.id }, contentType = { _, _ -> "song" }) { index, song ->
+        TrackRow(remember(song) { song.track }, marks, actions.tracks, onPlay = { actions.tracks.onPlay(songs.map { it.track }, index, null) })
     }
+
+    fun LazyListScope.groupRows(kind: MusicPlace.Kind, groups: List<SongGroup>) = items(groups, key = { "$kind ${it.key}" }, contentType = { "group" }) { group ->
+        val artist = kind == MusicPlace.Kind.ARTIST
+        PictureRow(
+            group.songs.first().address, if (artist) R.drawable.ic_person else R.drawable.ic_album,
+            group.name ?: stringResource(if (artist) R.string.unknown_artist else R.string.unknown_album),
+            facts(group.about, songsText(group.songs.size)), round = artist,
+        ) { actions.onOpen(MusicPlace(kind, group.key)) }
+    }
+
+    fun LazyListScope.listRows(shown: List<Playlist>) = items(shown, key = { "list ${it.id}" }, contentType = { "group" }) { list ->
+        ListRow(list) { actions.onOpen(MusicPlace(MusicPlace.Kind.LIST, list.id)) }
+    }
+
+    /** A search goes through everything, whichever tab is open. The few that carry the name come before the songs. */
+    fun LazyListScope.found(lists: List<Playlist>) {
+        fun named(groups: List<SongGroup>) = groups.filter { query in plain(it.name.orEmpty()) }.take(FEW)
+        fun part(title: Int, size: Int, rows: () -> Unit) {
+            if (size == 0) return
+            item(key = "part $title") { SectionTitle(stringResource(title), Modifier.column().padding(top = 16.dp, bottom = 8.dp)) }
+            rows()
+        }
+        val people = named(artists)
+        val records = named(albums)
+        part(R.string.tab_lists, lists.size) { listRows(lists) }
+        part(R.string.tab_artists, people.size) { groupRows(MusicPlace.Kind.ARTIST, people) }
+        part(R.string.tab_albums, records.size) { groupRows(MusicPlace.Kind.ALBUM, records) }
+        part(R.string.tab_songs, songs.size) { songRows() }
+        when {
+            phone !is PhoneMusic.Ready -> item(key = "phone") { NotReady(phone, actions.onAllow) }
+            lists.isEmpty() && people.isEmpty() && records.isEmpty() && songs.isEmpty() -> item(key = "none") { EmptyText(stringResource(R.string.library_nothing)) }
+        }
+    }
+
+    val foundLists = if (query.isEmpty()) emptyList() else lists.filter { query in plain(nameOf(it)) }.take(FEW)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, horizontalAlignment = Alignment.CenterHorizontally) {
         item(key = "title") { PageTitle(stringResource(R.string.page_music), R.string.music_search, words, onWords = { words = it }) }
+        if (query.isNotEmpty()) {
+            found(foundLists)
+            return@LazyColumn
+        }
         item(key = "tabs") {
             Box(Modifier.padding(top = 4.dp, bottom = 12.dp)) { Tabs(MusicTab.entries.map { it.title }, tab.ordinal) { tab = MusicTab.entries[it] } }
         }
         when {
             tab == MusicTab.LISTS -> {
                 item(key = "new") { NewListRow { naming = true } }
-                items(lists.filter { query.isBlank() || plain(query).trim() in plain(it.name) }, key = { "list ${it.id}" }) { list ->
-                    ListRow(list) { actions.onOpen(MusicPlace(MusicPlace.Kind.LIST, list.id)) }
-                }
+                listRows(lists)
             }
 
             phone !is PhoneMusic.Ready -> item(key = "phone") { NotReady(phone, actions.onAllow) }
             phone.songs.isEmpty() -> item(key = "empty") { EmptyText(stringResource(R.string.music_empty)) }
             tab == MusicTab.SONGS -> {
-                if (songs.isEmpty()) {
-                    item(key = "none") { EmptyText(stringResource(R.string.library_nothing)) }
-                } else {
-                    item(key = "play") {
-                        PlayButtons(
-                            onAll = { actions.tracks.onPlay(songs.map { it.track }, 0, false) },
-                            onShuffled = { actions.tracks.onPlay(songs.map { it.track }, songs.indices.random(), true) },
-                        )
-                    }
-                    item(key = "sort") { CountAndOrder(songs.size, order) { order = it } }
-                    itemsIndexed(songs, key = { _, song -> song.id }, contentType = { _, _ -> "song" }) { index, song ->
-                        TrackRow(remember(song) { song.track }, marks, actions.tracks, onPlay = { actions.tracks.onPlay(songs.map { it.track }, index, null) })
-                    }
+                item(key = "play") {
+                    PlayButtons(
+                        onAll = { actions.tracks.onPlay(songs.map { it.track }, 0, false) },
+                        onShuffled = { actions.tracks.onPlay(songs.map { it.track }, songs.indices.random(), true) },
+                    )
                 }
+                item(key = "sort") { CountAndOrder(songs.size, order) { order = it } }
+                songRows()
             }
 
-            groups.isEmpty() -> item(key = "none") { EmptyText(stringResource(R.string.library_nothing)) }
-            else -> {
-                val artists = tab == MusicTab.ARTISTS
-                items(groups, key = { "$tab ${it.key}" }, contentType = { "group" }) { group ->
-                    PictureRow(
-                        group.songs.first().address, if (artists) R.drawable.ic_person else R.drawable.ic_album,
-                        group.name ?: stringResource(if (artists) R.string.unknown_artist else R.string.unknown_album),
-                        facts(group.about, songsText(group.songs.size)), round = artists,
-                    ) { actions.onOpen(MusicPlace(if (artists) MusicPlace.Kind.ARTIST else MusicPlace.Kind.ALBUM, group.key)) }
-                }
-            }
+            tab == MusicTab.ARTISTS -> groupRows(MusicPlace.Kind.ARTIST, artists)
+            else -> groupRows(MusicPlace.Kind.ALBUM, albums)
         }
     }
     if (naming) NameDialog(R.string.list_new, "", onDone = actions.onCreate, onClose = { naming = false })

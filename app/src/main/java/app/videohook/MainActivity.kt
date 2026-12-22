@@ -20,6 +20,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +53,7 @@ import app.videohook.ui.HomeActions
 import app.videohook.ui.HomePage
 import app.videohook.ui.HomeStart
 import app.videohook.ui.HookTheme
+import app.videohook.ui.LocalInFront
 import app.videohook.ui.Marks
 import app.videohook.ui.MusicActions
 import app.videohook.ui.MusicPage
@@ -158,13 +160,15 @@ class MainActivity : ComponentActivity() {
         val playerActions = remember { playerActions() }
 
         Box {
-            Pages(page, onPage = ::go, now = now, player = playerActions) { shown, padding ->
-                Content(shown, padding, items, lists, marks)
+            val open = playerOpen && now != null
+            CompositionLocalProvider(LocalInFront provides !open) {
+                Pages(page, onPage = ::go, now = now, player = playerActions) { shown, padding ->
+                    Content(shown, padding, items, lists, marks)
+                }
             }
             // Keeps showing the last one while it slides away.
             var last by remember { mutableStateOf<NowPlaying?>(null) }
             now?.let { last = it }
-            val open = playerOpen && now != null
             BackHandler(!open && (page != Page.HOME || finder.find.collectAsStateWithLifecycle().value != Find.Nothing)) {
                 when {
                     page == Page.MUSIC && place != null -> place = place?.parent()

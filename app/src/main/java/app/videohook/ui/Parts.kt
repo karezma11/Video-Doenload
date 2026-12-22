@@ -3,6 +3,7 @@ package app.videohook.ui
 import android.content.Context
 import android.util.Log
 import android.util.LruCache
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -198,9 +200,13 @@ fun Modifier.bleed(margin: Dp = 20.dp) = layout { measurable, constraints ->
 }
 
 /** With [words], the title gives way to a search field. */
+/** Whether the pages are what the person sees, and not under the player. */
+val LocalInFront = compositionLocalOf { true }
+
 @Composable
 fun PageTitle(title: String, searchLabel: Int, words: String?, onWords: (String?) -> Unit, more: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.column().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        BackHandler(words != null && LocalInFront.current) { onWords(null) }
         if (words == null) {
             Text(
                 title,
