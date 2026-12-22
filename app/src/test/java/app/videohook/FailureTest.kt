@@ -1,7 +1,10 @@
 package app.videohook
 
+import app.videohook.engine.Effort
 import app.videohook.engine.Failure
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The messages are ones yt-dlp really prints. */
@@ -44,5 +47,14 @@ class FailureTest {
             "Unsupported URL: https://example.com/",
             Failure.detail("ERROR: first\nWARNING: x\nERROR: Unsupported URL: https://example.com/\n"),
         )
+    }
+
+    @Test
+    fun `asks YouTube for more only when that can help`() {
+        val bot = "WARNING: x\nERROR: [youtube] aqz: Sign in to confirm you’re not a bot. Use --cookies"
+        assertTrue(Failure.isWorthMore(Effort.LEAST, bot))
+        assertFalse(Failure.isWorthMore(Effort.LESS, bot))
+        assertTrue(Failure.isWorthMore(Effort.LESS, "ERROR: unable to download video data: HTTP Error 403: Forbidden"))
+        assertFalse(Failure.isWorthMore(Effort.LEAST, "ERROR: [youtube] aqz: Unable to download API page: timed out"))
     }
 }

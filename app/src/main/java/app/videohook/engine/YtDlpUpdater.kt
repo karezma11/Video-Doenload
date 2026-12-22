@@ -21,7 +21,7 @@ import java.util.zip.ZipInputStream
 class YtDlpUpdater(context: Context, private val open: (file: String) -> InputStream = ::openReleased) {
     // The library starts Python with this path. It comes as one packed file, and Python would have to
     // compile that anew for every run, which takes a phone seconds. In a folder it compiles once.
-    private val installed = File(context.noBackupFilesDir, "youtubedl-android/yt-dlp/$FILE")
+    val installed = File(context.noBackupFilesDir, "youtubedl-android/yt-dlp/$FILE")
     private val fresh = File(installed.parentFile, "$FILE.new")
     private val old = File(installed.parentFile, "$FILE.old")
 
@@ -31,22 +31,22 @@ class YtDlpUpdater(context: Context, private val open: (file: String) -> InputSt
         null
     }
 
-    /** False until a run has left the compiled files behind. */
-    fun isCompiled(): Boolean = File(installed, "yt_dlp/extractor/youtube/__pycache__").exists()
+    /** True when there is something to [install]. */
+    fun isWaiting(): Boolean = checksumOf(fresh) != null
 
     /** Unpacks the file that came with the app. */
     @Throws(IOException::class)
     fun unpack() {
         if (!installed.isFile) return
         // An update that was cut short can leave a newer one waiting.
-        if (checksumOf(fresh) == null) unpack(installed)
+        if (!isWaiting()) unpack(installed)
         install()
     }
 
     /** Downloads a newer version, if there is one, for [install]. Nothing that runs notices. */
     @Throws(IOException::class)
     fun fetch() {
-        if (checksumOf(fresh) != null) return // The last one still waits for its turn.
+        if (isWaiting()) return // The last one still waits for its turn.
         val expected = open("SHA2-256SUMS").use { checksum(it.reader().readText(), FILE) }
             ?: throw IOException("No checksum published for $FILE")
         if (expected == checksumOf(installed)) return
@@ -61,10 +61,10 @@ class YtDlpUpdater(context: Context, private val open: (file: String) -> InputSt
         }
     }
 
-    /** Puts what was unpacked last in place, and returns false if there is nothing. Only for when yt-dlp isn't running. */
+    /** Puts what was unpacked last in place. Only for when yt-dlp isn't running. */
     @Throws(IOException::class)
-    fun install(): Boolean {
-        if (checksumOf(fresh) == null) return false
+    fun install() {
+        if (!isWaiting()) return
         old.deleteRecursively()
         if (installed.exists() && !installed.renameTo(old)) throw IOException("Could not replace $FILE")
         if (!fresh.renameTo(installed)) {
@@ -72,7 +72,6 @@ class YtDlpUpdater(context: Context, private val open: (file: String) -> InputSt
             throw IOException("Could not install $FILE")
         }
         old.deleteRecursively()
-        return true
     }
 
     private fun unpack(file: File) {

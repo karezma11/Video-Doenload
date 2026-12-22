@@ -49,7 +49,7 @@
     <string name="error_drm">هذا الفيديو محمي من النسخ (DRM) ولا يمكن تنزيله.</string>
     <string name="error_unsupported">هذا الموقع غير مدعوم.</string>
     <string name="error_no_video">لا يوجد فيديو في هذا الرابط.</string>
-    <string name="error_blocked">رفض الموقع الطلب مؤقتًا. قد تنجح المحاولة لاحقًا أو عبر شبكة أخرى.</string>
+    <string name="error_blocked">رفض الموقع الطلب مؤقتًا. إذا كانت شبكة VPN مفعّلة فقد يفيد إيقافها، وقد تنجح المحاولة لاحقًا أو عبر شبكة أخرى.</string>
     <string name="error_browser_only">لا يقبل هذا الموقع سوى المتصفحات، لذا يتعذر التنزيل منه.</string>
     <string name="error_network">تعذّر الوصول إلى الموقع. يُرجى التحقق من الاتصال بالإنترنت وإعادة المحاولة.</string>
     <string name="error_unavailable">حُذف الفيديو أو أنه غير متاح.</string>
