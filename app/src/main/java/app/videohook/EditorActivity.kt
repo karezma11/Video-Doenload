@@ -154,9 +154,10 @@ class EditorActivity : ComponentActivity() {
     private fun Screen() {
         val shown = state ?: return
         val styles by app.projects.styles.collectAsStateWithLifecycle()
+        val favorites by app.projects.favorites.collectAsStateWithLifecycle()
         val actions = remember { actions() }
         BackHandler(saving?.isActive == true && shown.saving != null) {}
-        EditorScreen(shown, styles, { position }, actions) { modifier -> player?.let { PlayerSurface(it, modifier.clipToBounds()) } }
+        EditorScreen(shown, styles, { position }, actions, favorites) { modifier -> player?.let { PlayerSurface(it, modifier.clipToBounds()) } }
         if (choosingSong) {
             val music by app.songs.music.collectAsStateWithLifecycle()
             val items by app.store.items.collectAsStateWithLifecycle()

@@ -1,10 +1,14 @@
 package app.videohook.edit
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -12,6 +16,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ProjectTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private val video = Clip.video("content://a", 10_000)
     private val photo = Clip.photo("content://b", 2_000)
 
@@ -85,12 +92,12 @@ class ProjectTest {
     @Test
     fun `a single video gives a template all the moments it needs`() {
         val long = Clip.video("content://long", 60_000)
-        val project = Template.BEATS.on(Project("p", clips = listOf(long)), { "" })
-        assertEquals(Template.BEATS.best.first, project.clips.size)
+        val project = Template.named("BEATS")!!.on(Project("p", clips = listOf(long)), { "" })
+        assertEquals(Template.named("BEATS")!!.best.first, project.clips.size)
         assertEquals(List(8) { it * 7_500L }, project.clips.map { it.fromMs })
-        assertEquals("the next template starts from the video again", Template.TRIP.on(Project("p", clips = listOf(long)), { "" }).clips, Template.TRIP.on(project, { "" }).clips)
+        assertEquals("the next template starts from the video again", Template.named("TRIP")!!.on(Project("p", clips = listOf(long)), { "" }).clips, Template.named("TRIP")!!.on(project, { "" }).clips)
         val edited = project.remove(3)
-        assertEquals("what was changed by hand stays", 7, Template.QUOTE.on(edited, { "" }).clips.size)
+        assertEquals("what was changed by hand stays", 7, Template.named("QUOTE")!!.on(edited, { "" }).clips.size)
 
         val mixed = Project("p", clips = listOf(photo, Clip.video("content://short", 2_000), long)).spread(6)
         assertEquals(listOf("content://b", "content://short") + List(4) { "content://long" }, mixed.clips.map { it.address })
@@ -120,5 +127,19 @@ class ProjectTest {
         assertEquals(Shape.TALL to Look.MONO, project!!.shape to project.look)
         assertEquals(listOf(Clip.video("content://a", 5_000)), project.clips)
         assertEquals(listOf(Words("a")), project.words)
+    }
+
+    @Test
+    fun `templates someone likes best are remembered, along with their own`() {
+        fun projects(work: (Projects) -> Unit) = runBlocking { coroutineScope { work(Projects(folder.root, this)) } }
+        projects { projects ->
+            assertEquals(emptyList<String>(), projects.favorites.value)
+            projects.keep("Mine", project(photo))
+            listOf("RAMADAN", "VELOCITY", "QUOTE", "VELOCITY").forEach { projects.toggleFavorite(Template.named(it)!!) }
+        }
+        projects { projects ->
+            assertEquals(listOf("QUOTE", "RAMADAN"), projects.favorites.value)
+            assertEquals(listOf("Mine"), projects.styles.value.map { it.name })
+        }
     }
 }

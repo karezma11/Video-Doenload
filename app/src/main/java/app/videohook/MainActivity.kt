@@ -387,7 +387,8 @@ class MainActivity : ComponentActivity() {
             Page.EDITOR -> {
                 val projects by app.projects.all.collectAsStateWithLifecycle()
                 val styles by app.projects.styles.collectAsStateWithLifecycle()
-                EditorPage(projects, styles, padding, remember { editorActions() })
+                val favorites by app.projects.favorites.collectAsStateWithLifecycle()
+                EditorPage(projects, styles, padding, remember { editorActions() }, favorites)
             }
 
             Page.DOWNLOADS -> {
@@ -508,6 +509,7 @@ class MainActivity : ComponentActivity() {
         onProject = { startActivity(EditorActivity.open(this, it)) },
         onRemove = app.projects::remove,
         onForget = app.projects::forget,
+        onFavorite = app.projects::toggleFavorite,
     )
 
     private fun cut(track: Track) {

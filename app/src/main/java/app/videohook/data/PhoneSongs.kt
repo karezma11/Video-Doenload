@@ -92,11 +92,19 @@ fun List<Song>.matching(words: String): List<Song> {
     return filter { song -> parts.all { it in song.words } }
 }
 
-private val marks = Regex("[\\p{Mn}\u0640]")
-
 /** Drops the differences people don't type: capitals, accents, Arabic vowels, and the kinds of alef, ya and ta. */
-fun plain(text: String): String = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD).replace(marks, "")
-    .map { if (it in "أإآٱ") 'ا' else if (it == 'ى') 'ي' else if (it == 'ة') 'ه' else it }.joinToString("")
+fun plain(text: String): String = buildString(text.length) {
+    for (letter in java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)) when (letter) {
+        'أ', 'إ', 'آ', 'ٱ' -> append('ا')
+        'ى' -> append('ي')
+        'ة' -> append('ه')
+        STRETCH -> Unit
+        else -> if (letter.category != CharCategory.NON_SPACING_MARK) append(letter)
+    }
+}
+
+/** Makes an Arabic word longer, and means nothing. */
+private const val STRETCH = '\u0640'
 
 /** Reads the songs on the phone, and again whenever they change. */
 class PhoneSongs(private val context: Context, private val scope: CoroutineScope) {

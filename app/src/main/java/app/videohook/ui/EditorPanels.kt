@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -75,6 +76,8 @@ import androidx.compose.ui.unit.sp
 import app.videohook.R
 import app.videohook.edit.Clip
 import app.videohook.edit.Cut
+import app.videohook.edit.Effect
+import app.videohook.edit.EFFECT_TINT
 import app.videohook.edit.Entry
 import app.videohook.edit.Face
 import app.videohook.edit.Fill
@@ -97,45 +100,12 @@ import app.videohook.edit.grade
 import app.videohook.edit.matrix
 import kotlin.math.roundToInt
 
-private val Pace.title get() = listOf(R.string.pace_even, R.string.pace_wave, R.string.pace_land, R.string.pace_launch)[ordinal]
-private val Motion.title
-    get() = listOf(
-        R.string.motion_none, R.string.motion_zoom_in, R.string.motion_zoom_out, R.string.motion_pan, R.string.motion_rise, R.string.motion_punch,
-        R.string.motion_pulse, R.string.motion_shake, R.string.motion_float,
-    )[ordinal]
-private val Cut.title
-    get() = listOf(
-        R.string.cut_none, R.string.cut_dissolve, R.string.cut_black, R.string.cut_flash, R.string.cut_push, R.string.cut_whip, R.string.cut_zoom,
-        R.string.cut_spin, R.string.cut_glitch, R.string.cut_wipe, R.string.cut_circle,
-    )[ordinal]
-private val Look.title
-    get() = listOf(
-        R.string.look_none, R.string.look_warm, R.string.look_cool, R.string.look_cinema, R.string.look_vivid, R.string.look_soft, R.string.look_gold,
-        R.string.look_night, R.string.look_faded, R.string.look_vintage, R.string.look_mono, R.string.look_noir, R.string.look_tape,
-    )[ordinal]
-private val Frame.title
-    get() = listOf(
-        R.string.frame_none, R.string.frame_bars, R.string.frame_line, R.string.frame_card, R.string.frame_polaroid, R.string.frame_film,
-        R.string.frame_finder, R.string.frame_paper, R.string.frame_arch, R.string.frame_lanterns,
-    )[ordinal]
-private val Sparks.title
-    get() = listOf(
-        R.string.sparks_none, R.string.sparks_glitter, R.string.sparks_confetti, R.string.sparks_hearts, R.string.sparks_petals, R.string.sparks_snow,
-        R.string.sparks_bokeh, R.string.sparks_light,
-    )[ordinal]
-private val Shape.title get() = listOf(R.string.shape_tall, R.string.shape_portrait, R.string.shape_square, R.string.shape_wide)[ordinal]
-private val Layout.title get() = listOf(R.string.layout_full, R.string.layout_pile, R.string.layout_grid)[ordinal]
-private val Fill.title get() = listOf(R.string.fill_crop, R.string.fill_blur)[ordinal]
-private val Ink.title get() = listOf(R.string.ink_plain, R.string.ink_box, R.string.ink_tag, R.string.ink_outline, R.string.ink_glow)[ordinal]
-private val Entry.title
-    get() = listOf(R.string.entry_none, R.string.entry_fade, R.string.entry_rise, R.string.entry_pop, R.string.entry_slide, R.string.entry_words, R.string.entry_lines)[ordinal]
-
 /** What the chosen tool offers. */
 @Composable
-internal fun Panel(state: EditorState, styles: List<Style>, actions: EditorScreenActions) {
+internal fun Panel(state: EditorState, styles: List<Style>, favorites: List<String>, actions: EditorScreenActions) {
     val clip = state.project.clips.getOrNull(state.clip) ?: return
     when (state.tool) {
-        Tool.TEMPLATES -> Templates(state, clip, styles, actions)
+        Tool.TEMPLATES -> Templates(state, clip, styles, favorites, actions)
         Tool.CLIP -> Page { ClipTools(state, clip, actions) }
         Tool.WORDS -> Page { WordTools(state, actions) }
         Tool.SOUND -> Page { SoundTools(state, clip, actions) }
@@ -143,9 +113,18 @@ internal fun Panel(state: EditorState, styles: List<Style>, actions: EditorScree
             if (state.clip == 0) {
                 About(R.string.first_clip)
             } else {
-                Chips(Cut.entries, clip.cut, { it.title }) { cut -> actions.changeClip(state) { it.copy(cut = cut) }; actions.onShow() }
+                Chips(Cut.entries, clip.cut, { it.title }, wrapped = true) { cut -> actions.changeClip(state) { it.copy(cut = cut) }; actions.onShow() }
                 ForAll { actions.onChange(null) { project -> project.copy(clips = project.clips.mapIndexed { index, other -> if (index == 0) other else other.copy(cut = clip.cut) }) } }
             }
+        }
+
+        Tool.EFFECT -> Page {
+            Chips(Effect.entries, clip.effect, { it.title }, wrapped = true) { effect -> actions.changeClip(state) { it.copy(effect = effect) }; actions.onShow() }
+            if (clip.effect in COLORED) {
+                Heading(R.string.tint_title)
+                Tints(state.project, actions)
+            }
+            ForAll { actions.onChange(null) { project -> project.copy(clips = project.clips.map { it.copy(effect = clip.effect) }) } }
         }
 
         Tool.LOOK -> Looks(state, clip, actions)
@@ -153,8 +132,11 @@ internal fun Panel(state: EditorState, styles: List<Style>, actions: EditorScree
             actions.onChange(null) { it.copy(sparks = sparks) }
         }
 
-        Tool.FRAME -> Sketches(Frame.entries, state.project.frame, { it.title }, { state.project.copy(frame = it, sparks = Sparks.NONE) }, clip) { frame ->
-            actions.onChange(null) { it.copy(frame = frame) }
+        Tool.FRAME -> Column {
+            Sketches(Frame.entries, state.project.frame, { it.title }, { state.project.copy(frame = it, sparks = Sparks.NONE) }, clip, Modifier.weight(1f)) { frame ->
+                actions.onChange(null) { it.copy(frame = frame) }
+            }
+            if (state.project.frame.tint != 0) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { Tints(state.project, actions) }
         }
 
         Tool.SPEED -> Page {
@@ -170,7 +152,7 @@ internal fun Panel(state: EditorState, styles: List<Style>, actions: EditorScree
         }
 
         Tool.MOTION -> Page {
-            Chips(Motion.entries, clip.motion, { it.title }) { motion -> actions.changeClip(state) { it.copy(motion = motion) }; actions.onShow() }
+            Chips(Motion.entries, clip.motion, { it.title }, wrapped = true) { motion -> actions.changeClip(state) { it.copy(motion = motion) }; actions.onShow() }
             ForAll { actions.onChange(null) { project -> project.copy(clips = project.clips.map { it.copy(motion = clip.motion) }) } }
         }
 
@@ -209,7 +191,13 @@ internal fun Choice(text: String, chosen: Boolean, family: FontFamily? = null, o
 }
 
 @Composable
-private fun <T> Chips(options: List<T>, chosen: T?, title: (T) -> Int, onPick: (T) -> Unit) {
+private fun <T> Chips(options: List<T>, chosen: T?, title: (T) -> Int, wrapped: Boolean = false, onPick: (T) -> Unit) {
+    if (wrapped) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { option -> Choice(stringResource(title(option)), option == chosen) { onPick(option) } }
+        }
+        return
+    }
     Row(Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { option -> Choice(stringResource(title(option)), option == chosen) { onPick(option) } }
     }
@@ -227,6 +215,33 @@ private fun Level(name: Int, value: String, at: Float, range: ClosedFloatingPoin
             Slider(at.coerceIn(range), onChange, Modifier.height(36.dp), valueRange = range, onValueChangeFinished = onSettle)
         }
     }
+}
+
+@Composable
+private fun Colors(name: Int, options: List<Int>, chosen: Int, own: Int = 0, onPick: (Int) -> Unit) {
+    Row(Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val title = stringResource(name)
+        val original = stringResource(R.string.tint_own)
+        options.forEachIndexed { at, color ->
+            val picked = color == chosen
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.RadioButton) { onPick(color) }.padding(if (picked) 0.dp else 4.dp)
+                    .border(if (picked) 3.dp else 1.dp, if (picked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .padding(if (picked) 5.dp else 1.dp).background(Color(if (color == 0) own else color), CircleShape)
+                    .semantics {
+                        contentDescription = if (color == 0) original else "$title ${at + 1}"
+                        selected = picked
+                    },
+            )
+        }
+    }
+}
+
+/** The color of the frame, of what is behind the pictures, and of some effects. */
+@Composable
+private fun Tints(project: Project, actions: EditorScreenActions) {
+    val own = if (project.layout == Layout.FULL && project.frame.tint != 0) project.frame.tint else EFFECT_TINT
+    Colors(R.string.tint_title, listOf(0) + INKS + TINTS, project.tint, own) { tint -> actions.onChange(null) { it.copy(tint = tint) } }
 }
 
 private fun percent(part: Float) = "${(part * 100).roundToInt()}%"
@@ -250,15 +265,14 @@ private fun Card(title: String, chosen: Boolean, shape: Float, onClick: () -> Un
 }
 
 @Composable
-private fun Templates(state: EditorState, clip: Clip, styles: List<Style>, actions: EditorScreenActions) {
-    var kind by rememberSaveable { mutableIntStateOf((Template.named(state.project.template)?.kind?.ordinal ?: 0) + 1) }
+private fun Templates(state: EditorState, clip: Clip, styles: List<Style>, favorites: List<String>, actions: EditorScreenActions) {
+    var chosen by rememberSaveable { mutableStateOf(Template.named(state.project.template)?.kind?.name ?: Group.ALL) }
     var naming by remember { mutableStateOf(false) }
-    val own = kind == Kind.entries.size + 1
+    val own = chosen == Group.OWN
+    val group = if (chosen == Group.FAVORITES && favorites.isEmpty()) Group.ALL else chosen
     Column(Modifier.fillMaxSize().padding(vertical = 10.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Choice(stringResource(R.string.editor_all), kind == 0) { kind = 0 }
-            Kind.entries.forEach { Choice(stringResource(it.title), kind == it.ordinal + 1) { kind = it.ordinal + 1 } }
-            Choice(stringResource(R.string.editor_styles), own) { kind = Kind.entries.size + 1 }
+            Groups(group, favorites.isNotEmpty(), own = true) { chosen = it }
         }
         LazyRow(Modifier.weight(1f).padding(top = 10.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (own) {
@@ -272,7 +286,7 @@ private fun Templates(state: EditorState, clip: Clip, styles: List<Style>, actio
                 item(key = "none") {
                     Card(stringResource(R.string.template_none), state.project.template == null, 9 / 16f, { actions.onTemplate(null) }) { ClipPicture(clip, Modifier.fillMaxSize()) }
                 }
-                items(Template.entries.filter { kind == 0 || it.kind.ordinal + 1 == kind }, key = { it.name }) { template ->
+                items(Group.templates(group, favorites), key = { it.name }) { template ->
                     Card(stringResource(template.title), state.project.template == template.name, 9 / 16f, { actions.onTemplate(template) }) {
                         // The video itself plays above, and that is enough to do for a phone.
                         TemplatePicture(template, Modifier.fillMaxSize(), moving = false)
@@ -363,6 +377,12 @@ private val INKS = listOf(
     0xFFFFFFFF, 0xFF11181A, 0xFFF6D27A, 0xFFE9B44C, 0xFFDB7440, 0xFFE5392F, 0xFFC8506A, 0xFFF3B9C9, 0xFF9B7BD0, 0xFF3F6FB5, 0xFF7FD6F0, 0xFF4FA3A5, 0xFF6BAF6B, 0xFFF7F3EA,
 ).map { it.toInt() }
 
+/** More of them for larger areas. */
+private val TINTS = listOf(0xFFF3EBDD, 0xFFF6DCE0, 0xFFD9E3E1, 0xFFBFDDEE, 0xFF12403C, 0xFF0D1C33, 0xFF2B2436, 0xFF5B2333).map { it.toInt() }
+
+/** What [Project.tint] gives its color to. */
+private val COLORED = setOf(Effect.QUAD, Effect.EDGES, Effect.BLOOM, Effect.DREAM, Effect.DUOTONE)
+
 @Composable
 private fun WordTools(state: EditorState, actions: EditorScreenActions) {
     val project = state.project
@@ -404,21 +424,7 @@ private fun WordTools(state: EditorState, actions: EditorScreenActions) {
     }
     Heading(R.string.words_style)
     Chips(Ink.entries, words.ink, { it.title }) { ink -> change { it.copy(ink = ink) } }
-    Row(Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        val name = stringResource(R.string.words_color)
-        INKS.forEachIndexed { at, color ->
-            val chosen = color == words.color
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.RadioButton) { change { it.copy(color = color) } }.padding(if (chosen) 0.dp else 4.dp)
-                    .border(if (chosen) 3.dp else 1.dp, if (chosen) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    .padding(if (chosen) 5.dp else 1.dp).background(Color(color), CircleShape)
-                    .semantics {
-                        contentDescription = "$name ${at + 1}"
-                        selected = chosen
-                    },
-            )
-        }
-    }
+    Colors(R.string.words_color, INKS, words.color) { color -> change { it.copy(color = color) } }
     Level(R.string.words_size, percent(words.size / 0.1f), words.size, 0.03f..0.32f, actions.onSettle) { size -> change("size") { it.copy(size = size) } }
     Heading(R.string.words_entry)
     Chips(Entry.entries, words.entry, { it.title }) { entry ->
@@ -491,8 +497,8 @@ private fun Looks(state: EditorState, clip: Clip, actions: EditorScreenActions) 
 }
 
 @Composable
-private fun <T> Sketches(options: List<T>, chosen: T, title: (T) -> Int, project: (T) -> Project, clip: Clip, onPick: (T) -> Unit) {
-    LazyRow(Modifier.fillMaxSize().padding(vertical = 12.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun <T> Sketches(options: List<T>, chosen: T, title: (T) -> Int, project: (T) -> Project, clip: Clip, modifier: Modifier = Modifier, onPick: (T) -> Unit) {
+    LazyRow(modifier.fillMaxSize().padding(vertical = 12.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(options) { option ->
             val sketch = project(option)
             Card(stringResource(title(option)), option == chosen, sketch.shape.ratio.coerceAtMost(1f), { onPick(option) }) { ProjectPicture(sketch, clip, Modifier.fillMaxSize(), words = false) }
@@ -512,5 +518,9 @@ private fun ShapeTools(state: EditorState, clip: Clip, actions: EditorScreenActi
         }
     }
     Heading(R.string.layout_title)
-    Chips(Layout.entries, project.layout, { it.title }) { layout -> actions.onChange(null) { it.copy(layout = layout) } }
+    Chips(Layout.entries, project.layout, { it.title }, wrapped = true) { layout -> actions.onChange(null) { it.copy(layout = layout) } }
+    if (project.layout != Layout.FULL) {
+        Heading(R.string.tint_back)
+        Tints(project, actions)
+    }
 }

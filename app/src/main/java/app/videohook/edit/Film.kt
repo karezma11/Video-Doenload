@@ -89,14 +89,10 @@ class Projector(private val context: Context) {
         return buildMap {
             project.clips.forEachIndexed { index, clip ->
                 val whole = photo(clip, (short * 0.9f).roundToInt()) ?: return@forEachIndexed
-                val pile = project.layout == Layout.PILE
-                val shape = if (pile) {
-                    (whole.width.toFloat() / whole.height).coerceIn(0.8f, 1.25f)
-                } else {
-                    project.layout.place(index, project.clips.size, 10_000, project.shape.ratio, 1f).run { width / height * project.shape.ratio }
-                }
+                val shape = project.layout.shape(whole.width.toFloat() / whole.height)
+                    ?: project.layout.place(index, project.clips.size, 10_000, project.shape.ratio, 1f).run { width / height * project.shape.ratio }
                 val photo = crop(whole, shape, project.look.grade, project.strength)
-                put(index, if (pile) painter.card(photo, 0.05f, 0.17f) else photo)
+                put(index, if (project.layout.isPrint) painter.card(photo, 0.05f, 0.17f) else painter.rounded(photo, project.layout.round))
             }
         }
     }
