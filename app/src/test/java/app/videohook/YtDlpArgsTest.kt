@@ -48,4 +48,18 @@ class YtDlpArgsTest {
         assertFalse("--ignore-no-formats-error" in YtDlpArgs.info())
         assertFalse("--ignore-no-formats-error" in YtDlpArgs.info(Effort.LESS))
     }
+
+    @Test
+    fun `asking for subtitles never saves a file`() {
+        val args = YtDlpArgs.captions(listOf("ar", "en"))
+        assertTrue("--write-subs" in args)
+        assertFalse("--no-simulate" in args)
+        assertEquals(3, args.count { it == "--print" })
+    }
+
+    @Test
+    fun `a list only gets as long as it was asked to`() {
+        assertEquals("1:200", YtDlpArgs.list(YtDlpArgs.MOST_LISTED).valueOf("--playlist-items"))
+        assertEquals("1:25", YtDlpArgs.list().valueOf("--playlist-items"))
+    }
 }

@@ -281,7 +281,7 @@
     <string name="cut_later">%1$s: تأخير نصف ثانية</string>
     <string name="cut_length">مدة المقطع: %1$s</string>
     <string name="cut_save">حفظ المقطع</string>
-    <string name="cut_ringtone">حفظ كنغمة رنين</string>
+    <string name="cut_ringtone">نغمة رنين</string>
     <string name="cut_saving">جارٍ حفظ المقطع…</string>
     <string name="cut_saved">حُفظ المقطع.</string>
     <string name="cut_failed">تعذّر قص هذا الملف.</string>

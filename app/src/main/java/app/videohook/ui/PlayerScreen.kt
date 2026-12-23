@@ -378,8 +378,6 @@ private fun FullscreenPlayer(now: NowPlaying, actions: PlayerActions, extras: Pl
         } else {
             video(Modifier.aspectRatio(now.shape ?: (16f / 9f)))
         }
-        // Above the line of time while that is there.
-        CaptionLine(extras.subtitles.cues, actions.position, 20.sp, Modifier.padding(start = 40.dp, end = 40.dp, bottom = if (controls) 92.dp else 24.dp))
         if (now.waiting) Waiting(Color.White)
         AnimatedVisibility(controls, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             Column(
@@ -402,6 +400,8 @@ private fun FullscreenPlayer(now: NowPlaying, actions: PlayerActions, extras: Pl
                 Timeline(now, actions, Modifier.fillMaxWidth(), Color.White)
             }
         }
+        // Above the line of time while that is there.
+        CaptionLine(extras.subtitles.cues, actions.position, 20.sp, Modifier.padding(start = 40.dp, end = 40.dp, bottom = if (controls) 92.dp else 24.dp))
         NoticeLine(actions.notices, Modifier.padding(top = 40.dp))
     }
 }

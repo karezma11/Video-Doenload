@@ -1,6 +1,7 @@
 package app.videohook
 
 import app.videohook.engine.Failure
+import app.videohook.engine.Listing
 import app.videohook.engine.MediaInfo
 import app.videohook.engine.Streams
 import com.yausername.youtubedl_android.YoutubeDLException
@@ -39,7 +40,29 @@ class FinderTest {
             asked += words
             results
         },
+        list = { url ->
+            asked += url
+            Listing("Sea", results, 5)
+        },
     )
+
+    @Test
+    fun `a playlist shows all of its videos, but a video in one only shows itself`() {
+        finder.type("https://www.youtube.com/playlist?list=PLabc")
+        finder.go()
+        val listed = finder.find.value as Find.Listed
+        assertEquals(5, listed.listing.count)
+        finder.open(results[0])
+        assertTrue(finder.back())
+        assertEquals(listed, finder.find.value)
+
+        val inside = "https://www.youtube.com/watch?v=aaaaaaaaaa1&list=PLabc"
+        finder.type(inside)
+        finder.go()
+        assertEquals(inside, (finder.find.value as Find.Found).info.url)
+        finder.openPlaylist("https://www.youtube.com/playlist?list=PLabc")
+        assertTrue(finder.find.value is Find.Listed)
+    }
 
     @Test
     fun `a link shows its video, words show results`() {

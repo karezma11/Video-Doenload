@@ -268,7 +268,7 @@
     <string name="cut_later">%1$s: half a second later</string>
     <string name="cut_length">Length of the clip: %1$s</string>
     <string name="cut_save">Save clip</string>
-    <string name="cut_ringtone">Save as ringtone</string>
+    <string name="cut_ringtone">Ringtone</string>
     <string name="cut_saving">Saving the clip…</string>
     <string name="cut_saved">The clip was saved.</string>
     <string name="cut_failed">This file could not be cut.</string>

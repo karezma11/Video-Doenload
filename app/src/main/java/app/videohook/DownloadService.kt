@@ -11,9 +11,13 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.videohook.data.DownloadItem
 import app.videohook.data.Settings
+import app.videohook.data.SongCovers
 import app.videohook.data.Status
+import app.videohook.data.Web
 import app.videohook.engine.EngineEvent
 import app.videohook.engine.Failure
+import app.videohook.engine.Format
+import app.videohook.engine.Id3
 import app.videohook.engine.MediaSaver
 import com.yausername.youtubedl_android.YoutubeDLException
 import java.io.File
@@ -132,12 +136,18 @@ class DownloadService : Service() {
             store.change(id) { if (it.status == Status.RUNNING) it.copy(status = Status.QUEUED) else it }
             withContext(Dispatchers.IO) { app.engine.cancel(id) }
         }
+        var picture: String? = null
         try {
             val isRunning = { store[id]?.status == Status.RUNNING }
             val files = app.engine.download(id, item.url, item.format, folder, isWanted = isRunning) { event ->
                 // Catches a cancel that came just as yt-dlp was starting.
                 if (isRunning()) {
-                    if (event is EngineEvent.Picture) savePicture(id, event.url) else store.report(id) { it.with(event) }
+                    if (event is EngineEvent.Picture) {
+                        picture = event.url
+                        savePicture(id, event.url)
+                    } else {
+                        store.report(id) { it.with(event) }
+                    }
                 } else {
                     app.engine.cancel(id)
                 }
@@ -149,6 +159,8 @@ class DownloadService : Service() {
                     store.report(id) { it.copy(processing = true) }
                     val saver = MediaSaver(this, app.settings.choices.value.place)
                     val saved = withContext(Dispatchers.IO) {
+                        // The parts of a post have different pictures, and this is the first one's.
+                        if (item.format == Format.AUDIO_MP3 && files.size == 1) picture?.let { addCover(files.single(), it) }
                         if (!app.thumbs.file(id).exists()) app.thumbs.saveFrom(files.first(), id)
                         files.map(saver::save)
                     }
@@ -167,6 +179,15 @@ class DownloadService : Service() {
         }
         store[id]?.takeIf { it.status == Status.DONE || it.status == Status.FAILED }
             ?.let { Notifications.showResult(this, it) }
+    }
+
+    /** Other players and cars show it. The song is fine without. */
+    private fun addCover(song: File, address: String) {
+        try {
+            SongCovers.square(Web.read(address))?.let { Id3.addCover(song, it) }
+        } catch (e: Exception) {
+            Log.w("DownloadService", "No cover for ${song.name}", e)
+        }
     }
 
     private fun savePicture(id: String, address: String) {

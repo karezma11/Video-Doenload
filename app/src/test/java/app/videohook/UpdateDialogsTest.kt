@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import app.videohook.data.Choices
 import app.videohook.engine.EngineStatus
@@ -75,7 +76,7 @@ class UpdateDialogsTest {
     @Test
     fun `the settings say which version is installed`() {
         show(UpdateState(step = Step.CURRENT))
-        compose.onNodeWithText("${BuildConfig.VERSION_NAME}، وهو الأحدث").assertIsDisplayed()
-        compose.onNodeWithText("الإصدار 2026.12.12").assertIsDisplayed()
+        compose.onNodeWithText("${BuildConfig.VERSION_NAME}، وهو الأحدث").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("الإصدار 2026.12.12").performScrollTo().assertIsDisplayed()
     }
 }

@@ -91,7 +91,7 @@ class MusicScreensTest : ScreenTest() {
     )
 
     private fun music(place: MusicPlace? = null, dark: Boolean = false, phone: PhoneMusic = this.phone, actions: MusicActions = MusicActions(tracks = tracks)) =
-        show(Page.MUSIC, dark, now) { MusicPage(phone, lists, recent, marks, place, it, actions) }
+        show(Page.MUSIC, dark, now) { MusicPage(phone, lists, recent, listOf(songs[2].track, videos[2], songs[0].track), marks, place, it, actions) }
 
     private fun home(start: HomeStart, dark: Boolean = false, actions: HomeActions = HomeActions(tracks = tracks), now: NowPlaying? = null) =
         show(Page.HOME, dark, now) { HomePage("", Find.Nothing, Format.VIDEO_BEST, start, marks, it, actions) }

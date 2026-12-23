@@ -69,7 +69,8 @@ class ShareTest {
 
     @Test
     fun `a second link says that it waits`() {
-        app.download("https://youtu.be/1", Format.VIDEO_BEST)
+        app.settings.change(Choices(atOnce = 1))
+        app.download(listOf(Wanted("https://youtu.be/1")), Format.VIDEO_BEST)
         share(link)
         compose.onNodeWithText("720p").performClick()
         compose.waitForIdle()

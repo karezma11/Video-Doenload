@@ -1,5 +1,6 @@
 package app.videohook.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -43,6 +44,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
@@ -111,7 +115,7 @@ fun More(now: NowPlaying, extras: PlayerExtras, actions: PlayerActions, onClose:
                 Choice(R.drawable.ic_equalizer, R.string.sound, soundText(extras.sound)) { part = Part.SOUND }
                 Choice(R.drawable.ic_speed, R.string.speed_label, speedText(now.speed)) { part = Part.SPEED }
                 if (extras.subtitles.page != null) {
-                    Choice(R.drawable.ic_captions, R.string.captions, extras.subtitles.chosen?.let { captionText(it) } ?: stringResource(R.string.toggle_off)) {
+                    Choice(R.drawable.ic_captions, R.string.captions, extras.subtitles.chosen?.let { captionText(it) } ?: stringResource(R.string.captions_off)) {
                         actions.onLookForCaptions()
                         part = Part.CAPTIONS
                     }
@@ -293,9 +297,14 @@ private fun Level(name: String, value: String, level: Float, range: ClosedFloati
                 valueRange = range,
                 thumb = { Box(Modifier.size(16.dp).background(colors.primary, CircleShape)) },
                 track = { state ->
-                    val share = (state.value - range.start) / (range.endInclusive - range.start)
-                    Box(Modifier.fillMaxWidth().height(3.dp).background(colors.outlineVariant, CircleShape)) {
-                        Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).height(3.dp).background(colors.primary, CircleShape))
+                    fun share(value: Float) = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+                    // Starts where nothing is changed, which can be in the middle.
+                    val from = share(minOf(0f, state.value))
+                    val to = share(maxOf(0f, state.value))
+                    Canvas(Modifier.fillMaxWidth().height(3.dp)) {
+                        val round = CornerRadius(size.height / 2)
+                        drawRoundRect(colors.outlineVariant, cornerRadius = round)
+                        drawRoundRect(colors.primary, Offset(size.width * from, 0f), Size(size.width * (to - from), size.height), round)
                     }
                 },
             )

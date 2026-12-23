@@ -62,4 +62,14 @@ class LinksTest {
         ).forEach { assertEquals(it, "dQw4w9WgXcQ", Links.videoId(it)) }
         listOf("https://vimeo.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/@channel", "https://youtu.be/short").forEach { assertNull(it, Links.videoId(it)) }
     }
+
+    @Test
+    fun `knows playlists, except the endless and the private ones`() {
+        val address = "https://www.youtube.com/playlist?list=PLabc-1_2"
+        listOf("https://youtube.com/playlist?list=PLabc-1_2&si=x", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabc-1_2&index=3").forEach { assertEquals(it, address, Links.playlist(it)) }
+        listOf(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ", "https://www.youtube.com/playlist?list=WL",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://example.com/playlist?list=PLabc",
+        ).forEach { assertNull(it, Links.playlist(it)) }
+    }
 }

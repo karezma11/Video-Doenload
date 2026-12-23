@@ -1,0 +1,183 @@
+package app.videohook
+
+import app.videohook.data.Lyrics
+import app.videohook.data.LyricsFinder
+import app.videohook.data.LyricsLine
+import app.videohook.data.SongNames
+import app.videohook.data.Web
+import app.videohook.engine.CaptionTrack
+import app.videohook.engine.Captions
+import app.videohook.engine.Cue
+import app.videohook.player.Part
+import app.videohook.player.Similar
+import app.videohook.player.Sponsors
+import app.videohook.player.Track
+import app.videohook.engine.MediaInfo
+import java.io.IOException
+import java.net.URLDecoder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Lyrics, subtitles, and what else other services know about a video. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
+class WordsTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    @Test
+    fun `reads timed lyrics`() {
+        val lyrics = Lyrics.timed("[ar: Someone]\n[00:12.5] First\n[00:15.25][01:10.00] <00:15.30>Again\n[00:20.00]\n[00:21.00]\nno time\n[00:30.123] Last")
+        assertEquals(
+            listOf(LyricsLine(12_500, "First"), LyricsLine(15_250, "Again"), LyricsLine(20_000, ""), LyricsLine(30_123, "Last"), LyricsLine(70_000, "Again")),
+            lyrics.lines,
+        )
+        assertTrue(lyrics.isTimed)
+        assertEquals(-1, lyrics.at(5_000))
+        assertEquals(1, lyrics.at(16_000))
+        assertEquals(4, lyrics.at(99_000))
+        assertFalse(Lyrics.plain("a\n\n\nb").isTimed)
+        assertEquals(listOf("a", "", "b"), Lyrics.plain("a\n\n\nb\n").lines.map { it.text })
+    }
+
+    @Test
+    fun `finds the name of the song in a title`() {
+        assertEquals("Amr Diab Tamally Maak", SongNames.questions("Amr Diab - Tamally Maak (Official Video) [HD]", "Amr Diab").first())
+        assertEquals("عمرو دياب تملي معاك", SongNames.questions("عمرو دياب - تملي معاك | فيديو كليب", "Rotana").let { it[1] })
+        assertEquals("Blue Morning The Quiet Hours", SongNames.questions("Blue Morning", "The Quiet Hours - Topic").first())
+        assertTrue(SongNames.fits("تملّي معاك", "عمرو دياب - تملي معاك"))
+        assertFalse(SongNames.fits("Another Day in Paradise", "Blue Morning"))
+    }
+
+    @Test
+    fun `asks for lyrics once, and prefers timed ones of the same length`() = runBlocking {
+        val asked = mutableListOf<String>()
+        val answer = """[
+            {"trackName":"Something Else","duration":200,"syncedLyrics":"[00:01.00] wrong","plainLyrics":"wrong"},
+            {"trackName":"Blue Morning","duration":260,"syncedLyrics":"[00:01.00] too long","plainLyrics":"long"},
+            {"trackName":"Blue Morning","duration":202,"syncedLyrics":"[00:01.00] right","plainLyrics":"plain"}]"""
+        val finder = LyricsFinder(folder.root) { asked += URLDecoder.decode(it, "UTF-8"); if ("Blue" in it) answer else "[]" }
+        val track = Track("1", "content://1", false, "Blue Morning", "The Quiet Hours", seconds = 200)
+        assertEquals("right", finder.of(track)!!.lines.single().text)
+        assertEquals("right", finder.of(track)!!.lines.single().text)
+        assertEquals(listOf("https://lrclib.net/api/search?q=Blue Morning The Quiet Hours"), asked)
+        assertEquals("plain", LyricsFinder.choose(answer, "Blue Morning", 230)!!.lines.single().text)
+
+        val unknown = Track("2", "content://2", false, "Slow Train", "Nobody", seconds = 200)
+        assertNull(finder.of(unknown))
+        val before = asked.size
+        assertNull(finder.of(unknown))
+        assertEquals(before, asked.size)
+        try {
+            LyricsFinder(folder.newFolder()) { throw IOException("offline") }.of(track)
+            assertTrue("should fail", false)
+        } catch (_: IOException) {
+        }
+    }
+
+    @Test
+    fun `reads every kind of subtitles`() {
+        val vtt = "WEBVTT\n\n1\n00:01.000 --> 00:03.000 align:start\n<c>Hello</c> &amp; welcome\nto the sea\n\n00:00:02.500 --> 00:00:04.000\nNext\n"
+        assertEquals(listOf(Cue(1_000, 2_500, "Hello & welcome\nto the sea"), Cue(2_500, 4_000, "Next")), Captions.read(vtt))
+        val srt = "1\n00:00:01,000 --> 00:00:02,000\n{\\an8}مرحبًا\n\n2\n01:00:00,000 --> 01:00:01,000\nBye"
+        assertEquals(listOf(Cue(1_000, 2_000, "مرحبًا"), Cue(3_600_000, 3_601_000, "Bye")), Captions.read(srt))
+        val youtube = """<?xml version="1.0"?><transcript><text start="1.5" dur="2">It&amp;#39;s</text><text start="9">late</text></transcript>"""
+        assertEquals(listOf(Cue(1_500, 3_500, "It's"), Cue(9_000, 12_000, "late")), Captions.read(youtube))
+        val cues = Captions.read(srt)
+        assertNull(Captions.at(cues, 500))
+        assertEquals("مرحبًا", Captions.at(cues, 1_500))
+        assertNull(Captions.at(cues, 2_000))
+        assertEquals("Bye", Captions.at(cues, 3_600_500))
+        assertNull(Captions.at(emptyList(), 5))
+    }
+
+    @Test
+    fun `written subtitles come before made ones, and known languages before others`() {
+        fun form(address: String) = """[{"ext":"json3","url":"https://a/json"},{"ext":"vtt","url":"$address"}]"""
+        val output = """
+            VHCAPTIONS{"fr":${form("https://a/fr")},"en-GB":${form("https://a/en")},"live_chat":[{"ext":"json","url":"https://a/chat"}]}
+            VHMACHINEar ${form("https://a/ar")}
+            VHMACHINEen ${form("https://a/en-auto")}
+        """.trimIndent().replace("VHCAPTIONS", app.videohook.engine.YtDlpArgs.CAPTIONS).replace("VHMACHINE", app.videohook.engine.YtDlpArgs.MACHINE_CAPTIONS)
+        assertEquals(
+            listOf(CaptionTrack("ar", true, "https://a/ar"), CaptionTrack("en-GB", false, "https://a/en"), CaptionTrack("fr", false, "https://a/fr")),
+            Captions.tracks(output, listOf("ar", "en")),
+        )
+        assertEquals(emptyList<CaptionTrack>(), Captions.tracks("nothing", listOf("ar")))
+        assertEquals(listOf("https://a/x/1.vtt", "https://b/2.vtt"), Captions.pieces("https://a/x/list.m3u8", "#EXTM3U\n1.vtt\n#EXTINF\nhttps://b/2.vtt\n"))
+    }
+
+    @Test
+    fun `a chosen language goes on with the next video`() {
+        val asked = mutableListOf<String>()
+        val ar = CaptionTrack("ar", false, "https://a/ar")
+        var broken = false
+        val subtitles = Subtitles(
+            CoroutineScope(Job() + Dispatchers.Unconfined),
+            ask = { asked += it; listOf(ar, CaptionTrack("en", true, "https://a/en")) },
+            read = { if (broken) throw IOException("x") else "1\n00:00:01,000 --> 00:00:02,000\n$it" },
+        )
+        subtitles.follow("one")
+        assertEquals(emptyList<String>(), asked)
+        subtitles.look()
+        assertEquals(2, subtitles.state.value.tracks!!.size)
+        assertNull(subtitles.state.value.chosen)
+        subtitles.choose(ar)
+        assertEquals("https://a/ar", subtitles.state.value.cues.single().text)
+        subtitles.follow("two")
+        assertEquals(listOf("one", "two"), asked)
+        assertEquals(ar, subtitles.state.value.chosen)
+        broken = true
+        subtitles.choose(ar)
+        assertTrue(subtitles.state.value.failed)
+        assertNull(subtitles.state.value.chosen)
+        subtitles.choose(null)
+        assertFalse(subtitles.state.value.failed)
+        subtitles.follow(null)
+        assertEquals(Subtitles.State(), subtitles.state.value)
+        assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun `knows the ads of one video among those with a similar hash`() = runBlocking {
+        val answer = """[{"videoID":"other","segments":[{"segment":[0,99],"actionType":"skip"}]},
+            {"videoID":"mine","segments":[{"segment":[60.5,80],"actionType":"skip"},{"segment":[10,20.25],"actionType":"skip"},{"segment":[20.5,30],"actionType":"skip"},{"segment":[40,40.2],"actionType":"skip"},{"segment":[90,99],"actionType":"mute"}]}]"""
+        assertEquals(listOf(Part(10_000, 30_000), Part(60_500, 80_000)), Sponsors.parse(answer, "mine"))
+        assertEquals(emptyList<Part>(), Sponsors.parse(answer, "third"))
+        var address = ""
+        Sponsors { address = it; answer }.of("mine")
+        assertTrue(address, "mine" !in address && "/skipSegments/" + Web.hash("mine").take(4) + "?" in address)
+        assertEquals(emptyList<Part>(), Sponsors { throw Web.Refused(404) }.of("mine"))
+    }
+
+    @Test
+    fun `goes on with similar songs that weren't there yet`() = runBlocking {
+        fun video(id: String, seconds: Int? = 200, live: Boolean = false) = MediaInfo("https://www.youtube.com/watch?v=$id", id, seconds, live = live)
+        val words = mutableListOf<String>()
+        val similar = Similar(
+            related = { listOf(video(it), video("bbbbbbbbbbb"), video("ccccccccccc"), video("ddddddddddd", 9_000), video("eeeeeeeeeee", live = true), video("fffffffffff")) },
+            search = { words += it; listOf(video("aaaaaaaaaaa")) },
+            source = { if (it.id == "7/0") "https://youtu.be/aaaaaaaaaaa" else null },
+        )
+        val saved = Track("7/0", "content://a", false, "t", "x")
+        assertEquals(listOf("ccccccccccc", "fffffffffff"), similar.to(saved, setOf("bbbbbbbbbbb")).map { it.key })
+        assertEquals(emptyList<String>(), words)
+        val song = Track("song/1", "content://media/external/audio/media/1", false, "Blue Morning", "The Quiet Hours")
+        assertTrue(similar.has(song))
+        assertEquals(3, similar.to(song, emptySet()).size)
+        assertEquals(listOf("Blue Morning The Quiet Hours"), words)
+        assertFalse(similar.has(Track("9/0", "content://b", false, "t", "x")))
+    }
+}

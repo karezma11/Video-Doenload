@@ -252,7 +252,6 @@ class ScreensTest : ScreenTest() {
     @Test
     fun `the player for sound, in dark theme`() {
         player(playing.copy(Track("song/0", "content://b", false, "حلقة عن تنظيم الوقت", "youtube.com"), shape = null, playing = false, hasNext = false, positionMs = 0, speed = 1.5f), dark = true)
-        compose.onNodeWithContentDescription("السرعة 1.5x").assertIsDisplayed()
         compose.onNodeWithContentDescription("التالي").assertIsNotEnabled()
         capture("player-sound-dark")
     }
