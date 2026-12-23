@@ -258,7 +258,6 @@
     <string name="playlist_part">Showing the first %1$s of %2$s.</string>
     <string name="playlist_all">Select all</string>
     <string name="playlist_none">Select none</string>
-    <string name="playlist_keep">Save to my playlists</string>
     <string name="download_count">Download (%1$s)</string>
     <string name="pause_all">Pause all</string>
     <string name="cut_start">Start</string>
@@ -277,7 +276,6 @@
     <string name="ringtone_set">Use it</string>
     <string name="ringtone_done">The new ringtone is set.</string>
     <string name="ringtone_failed">Could not set the ringtone. It can be chosen in the sound settings of the phone.</string>
-    <string name="close">Close</string>
     <string name="widget_about">Controls what is playing from the home screen</string>
     <string name="widget_empty">Nothing is playing</string>
     <plurals name="videos_count">

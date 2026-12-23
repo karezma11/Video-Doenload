@@ -1,5 +1,6 @@
 package app.videohook
 
+import app.videohook.data.JsonFile
 import app.videohook.data.LastQueue
 import app.videohook.data.PlayCounts
 import app.videohook.data.Preset
@@ -48,14 +49,25 @@ class MemoryTest {
         LastQueue(folder.root, scope).run {
             keep { tracks to listOf(2, 0, 1) }
             keepPlace(tracks[1], 1, 42_000, shuffle = true, Repeat.ALL)
+            eventually(42_000L) { read()?.positionMs }
         }
-        eventually(42_000L) { LastQueue(folder.root, scope).read()?.positionMs }
         val back = LastQueue(folder.root, scope).read()!!
         assertEquals(tracks, back.tracks)
         assertEquals(1, back.index)
         assertEquals(listOf(2, 0, 1), back.order)
         assertTrue(back.shuffle)
         assertEquals(Repeat.ALL, back.repeat)
+    }
+
+    @Test
+    fun `reading while something is written loses nothing`() {
+        val file = JsonFile(File(folder.root, "file.json"), scope)
+        repeat(200) { number ->
+            file.write { "$number" }
+            val until = System.currentTimeMillis() + 1_000
+            while (file.read { it } != "$number" && System.currentTimeMillis() < until) Unit
+            assertEquals("$number", file.read { it })
+        }
     }
 
     @Test
@@ -84,7 +96,8 @@ class MemoryTest {
         spots.stopped("film", 60_000, 3_600_000, video = true)
         assertEquals(60_000L, spots["film"])
         spots.stopped("talk", 600_000, 3_600_000, video = false)
-        eventually(600_000L) { Spots(file, scope)["talk"] }
+        eventually(true) { file.exists() && "600000" in file.readText() }
+        assertEquals(600_000L, Spots(file, scope)["talk"])
         // Watched to the end, so the next time starts over.
         spots.stopped("film", 3_590_000, 3_600_000, video = true)
         assertNull(spots["film"])
@@ -101,7 +114,8 @@ class MemoryTest {
         assertEquals(listOf("b" to 2, "c" to 1, "a" to 1), counts.all.value.map { it.track.title to it.times })
         counts.restore(listOf(counts.all.value[2].copy(times = 5), counts.all.value[0].copy(times = 1)))
         assertEquals(listOf("a" to 5, "b" to 2, "c" to 1), counts.all.value.map { it.track.title to it.times })
-        eventually(3) { PlayCounts(file, scope).all.value.size }
+        eventually(true) { file.exists() && "\"times\":5" in file.readText() }
+        assertEquals(listOf("a" to 5, "b" to 2, "c" to 1), PlayCounts(file, scope).all.value.map { it.track.title to it.times })
     }
 
     @Test

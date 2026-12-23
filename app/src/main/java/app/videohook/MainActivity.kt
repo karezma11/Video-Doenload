@@ -7,10 +7,12 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.util.Rational
@@ -40,8 +42,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.PlayerSurface
@@ -89,6 +91,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -126,6 +129,9 @@ class MainActivity : ComponentActivity() {
     /** Whether the app is only a small window over others now. */
     private var floating by mutableStateOf(false)
 
+    /** Whether it was one since the whole app was last seen. */
+    private var wasFloating = false
+
     /** What the small window needs, while leaving the app should open it. */
     private var floatShape: Float? = null
     private val canFloat by lazy { Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
@@ -161,7 +167,34 @@ class MainActivity : ComponentActivity() {
         app.checkForAppUpdate(always = false)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Android 11 still speaks of a small window when the app is opened again after closing it.
+        if (!isInPictureInPictureMode || fillsScreen()) {
+            floating = false
+            wasFloating = false
+        }
+    }
+
+    /**
+     * Closing the small window ends the video. Some versions of Android only say so much later, and slow phones also
+     * stop the app for a moment while the window opens. When the screen goes off, the sound goes on like it does without it.
+     */
+    private fun endWithWindow() {
+        if (!getSystemService(PowerManager::class.java).isInteractive) return
+        app.scope.launch {
+            delay(1_000)
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) app.player?.pause()
+        }
+    }
+
+    private fun fillsScreen(): Boolean {
+        val screen = Resources.getSystem().displayMetrics
+        return resources.configuration.run { screenWidthDp * screen.density > screen.widthPixels * 0.9f && screenHeightDp * screen.density > screen.heightPixels * 0.6f }
+    }
+
     override fun onStop() {
+        if (isInPictureInPictureMode || wasFloating) endWithWindow()
         link.disconnect()
         super.onStop()
     }
@@ -175,8 +208,11 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         floating = isInPictureInPictureMode
-        // Closing the window ends the video. Opening the whole app from it comes through here too.
-        if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) app.player?.pause()
+        when {
+            isInPictureInPictureMode -> wasFloating = true
+            // The whole app was opened from it.
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) -> wasFloating = false
+        }
     }
 
     private fun floatParams(shape: Float, auto: Boolean): PictureInPictureParams? {

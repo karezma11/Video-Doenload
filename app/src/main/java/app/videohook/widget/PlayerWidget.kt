@@ -12,6 +12,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
+import android.os.Build
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
@@ -186,7 +187,7 @@ class PlayerWidget : AppWidgetProvider() {
 
         /** Small and square, since a widget may only be so large, with the corners that Android's older widgets can't draw. */
         fun rounded(picture: Bitmap): Bitmap {
-            val source = if (picture.config == Bitmap.Config.HARDWARE) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
+            val source = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && picture.config == Bitmap.Config.HARDWARE) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
             val scale = PIXELS / minOf(source.width, source.height).toFloat()
             val place = Matrix().apply {
                 setScale(scale, scale)

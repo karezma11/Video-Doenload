@@ -271,7 +271,6 @@
     <string name="playlist_part">تظهر أول %1$s من أصل %2$s.</string>
     <string name="playlist_all">تحديد الكل</string>
     <string name="playlist_none">إلغاء تحديد الكل</string>
-    <string name="playlist_keep">حفظ ضمن قوائم التشغيل</string>
     <string name="download_count">تنزيل (%1$s)</string>
     <string name="pause_all">إيقاف الكل مؤقتًا</string>
     <string name="cut_start">البداية</string>
@@ -290,7 +289,6 @@
     <string name="ringtone_set">تعيين</string>
     <string name="ringtone_done">عُيّنت نغمة الرنين الجديدة.</string>
     <string name="ringtone_failed">تعذّر تعيين النغمة. يمكن اختيارها من إعدادات الصوت في الهاتف.</string>
-    <string name="close">إغلاق</string>
     <string name="widget_about">التحكم في التشغيل من الشاشة الرئيسية</string>
     <string name="widget_empty">لا يوجد مقطع قيد التشغيل</string>
     <plurals name="videos_count">
