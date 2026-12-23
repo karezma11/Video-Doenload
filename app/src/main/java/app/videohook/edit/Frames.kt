@@ -20,6 +20,7 @@ import androidx.core.graphics.withClip
 import androidx.core.graphics.withRotation
 import androidx.core.graphics.withTranslation
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -87,6 +88,8 @@ internal class Frames(private val live: String, private val face: (Face) -> Type
                 Frame.WAVES -> waves()
                 Frame.MAGAZINE -> magazine()
                 Frame.DIPLOMA -> diploma()
+                Frame.NURSERY -> nursery()
+                Frame.CANDLES -> candles()
             }
         }
 
@@ -899,6 +902,79 @@ internal class Frames(private val live: String, private val face: (Face) -> Type
             canvas.drawPath(star(x, y, side * 0.085f, 20, 0.88f), filled(0xFFD2A544.toInt()).apply { setShadowLayer(side * 0.012f, 0f, side * 0.005f, 0x55000000) })
             canvas.drawCircle(x, y, side * 0.06f, stroked(0xFFF6E3AE.toInt(), side * 0.004f))
             canvas.drawPath(star(x, y, side * 0.038f, 5, 0.46f), filled(0xFFF6E3AE.toInt()))
+        }
+
+        /** Stars, clouds and hearts on strings, like above a cot, and soft clouds along the lower edge. */
+        private fun nursery() {
+            val soft = blend(tint, Color.WHITE, 0.5f)
+            val scallops = if (tall) 9 else 17
+            for (i in 0..scallops) canvas.drawCircle(i * w / scallops, 0f, w / scallops * 0.62f, filled(if (i % 2 == 0) tint else soft).apply { setShadowLayer(side * 0.01f, 0f, side * 0.004f, 0x30000000) })
+            val cream = filled(0xFFFFE9AE.toInt()).apply { setShadowLayer(side * 0.018f, 0f, 0f, 0x80FFE9AE.toInt()) }
+            listOf(0.09f to 0.36f, 0.22f to 0.2f, 0.36f to 0.29f, 0.5f to 0.17f, 0.64f to 0.29f, 0.78f to 0.2f, 0.91f to 0.36f).forEachIndexed { i, (across, down) ->
+                val x = across * w
+                val y = down * side
+                canvas.drawLine(x, 0f, x, y, stroked(0xE0FFFFFF.toInt(), side * 0.0035f))
+                when (i) {
+                    0, 6 -> canvas.drawPath(star(x, y + side * 0.036f, side * 0.046f, 5, 0.52f), cream)
+                    1, 5 -> cloud(x, y + side * 0.03f, side * 0.034f, Color.WHITE)
+                    2, 4 -> canvas.withTranslation(x - side * 0.036f, y) { drawPath(heart(side * 0.072f), filled(tint).apply { setShadowLayer(side * 0.012f, 0f, side * 0.004f, 0x40000000) }) }
+                    else -> canvas.drawPath(crescent(x, y + side * 0.042f, side * 0.046f), cream)
+                }
+            }
+            // How high each row of clouds is. The nearest one is light enough for dark words.
+            listOf(0.34f to tint, 0.29f to soft, 0.23f to 0xFFFBFDFF.toInt()).forEachIndexed { index, (high, color) ->
+                val puffs = if (tall) 6 else 11
+                val hill = Path().apply { addRect(0f, h - side * (high - 0.05f), w, h, Path.Direction.CW) }
+                for (i in 0..puffs) {
+                    val size = w / puffs * (0.5f + 0.22f * chance(i * 7 + index * 31))
+                    hill.op(Path().apply { addCircle((i + 0.33f * index - 0.3f) * w / puffs, h - side * (high - 0.06f), size, Path.Direction.CW) }, Path.Op.UNION)
+                }
+                canvas.drawPath(hill, filled(color).apply { setShadowLayer(side * 0.02f, 0f, -side * 0.004f, 0x26000000) })
+            }
+        }
+
+        private fun cloud(x: Float, y: Float, size: Float, color: Int) {
+            val shape = Path().apply { addRoundRect(RectF(x - size * 1.7f, y - size * 0.1f, x + size * 1.7f, y + size * 0.95f), size * 0.5f, size * 0.5f, Path.Direction.CW) }
+            for ((dx, dy, part) in listOf(Triple(-0.75f, 0f, 0.72f), Triple(0.15f, -0.3f, 0.95f), Triple(0.95f, 0.15f, 0.6f))) shape.op(Path().apply { addCircle(x + dx * size, y + dy * size, size * part, Path.Direction.CW) }, Path.Op.UNION)
+            canvas.drawPath(shape, filled(color).apply { setShadowLayer(size * 0.35f, 0f, size * 0.12f, 0x38000000) })
+        }
+
+        /** Seven lit candles on a lace cloth, one for each day of the first week. */
+        private fun candles() {
+            val cloth = h - side * 0.27f
+            val stripe = blend(tint, Color.WHITE, 0.62f)
+            for (i in 0 until 7) {
+                val x = w / 2 + (i - 3) * side * 0.132f
+                val high = side * (0.2f + 0.018f * (3 - abs(i - 3)) + 0.01f * (i % 2))
+                val wide = side * 0.022f
+                val body = RectF(x - wide, cloth - high, x + wide, cloth + side * 0.03f)
+                canvas.drawCircle(x, body.top - side * 0.05f, side * 0.13f, filled(0).apply { shader = RadialGradient(x, body.top - side * 0.05f, side * 0.13f, 0x90FFD98A.toInt(), 0x00FFD98A, Shader.TileMode.CLAMP) })
+                canvas.withClip(Path().apply { addRoundRect(body, wide * 0.4f, wide * 0.4f, Path.Direction.CW) }) {
+                    drawColor(tint)
+                    var y = body.top - wide * 2
+                    while (y < body.bottom) {
+                        drawPath(Path().apply { moveTo(body.left, y + wide * 1.6f); lineTo(body.right, y); lineTo(body.right, y + wide * 1.1f); lineTo(body.left, y + wide * 2.7f); close() }, filled(stripe))
+                        y += wide * 2.7f
+                    }
+                    drawRect(body.left, body.top, body.left + wide * 0.5f, body.bottom, filled(0x40FFFFFF))
+                }
+                canvas.drawLine(x, body.top, x, body.top - side * 0.016f, stroked(0xFF5A4636.toInt(), side * 0.005f))
+                for ((size, color) in listOf(0.03f to 0xFFFF9F3C.toInt(), 0.019f to 0xFFFFF3C2.toInt())) {
+                    val foot = body.top - side * 0.01f
+                    val flame = size * side
+                    canvas.drawPath(Path().apply { moveTo(x, foot - flame * 2.3f); cubicTo(x + flame * 0.95f, foot - flame, x + flame * 0.62f, foot, x, foot); cubicTo(x - flame * 0.62f, foot, x - flame * 0.95f, foot - flame, x, foot - flame * 2.3f) }, filled(color).apply { setShadowLayer(flame * 0.8f, 0f, 0f, 0xA0FFB84D.toInt()) })
+                }
+            }
+            val teeth = if (tall) 13 else 25
+            val step = w / teeth
+            val lace = Path().apply { addRect(0f, cloth, w, h, Path.Direction.CW) }
+            for (i in 0..teeth) lace.op(Path().apply { addCircle(i * step, cloth, step * 0.52f, Path.Direction.CW) }, Path.Op.UNION)
+            canvas.drawPath(lace, filled(0xFFFFFBF5.toInt()).apply { setShadowLayer(side * 0.02f, 0f, -side * 0.005f, 0x40000000) })
+            for (i in 0..teeth) {
+                canvas.drawCircle(i * step, cloth - step * 0.12f, step * 0.17f, filled(stripe))
+                canvas.drawCircle((i + 0.5f) * step, cloth + step * 0.36f, step * 0.08f, filled(tint))
+            }
+            canvas.drawLine(0f, cloth + step * 0.72f, w, cloth + step * 0.72f, stroked(tint, side * 0.004f))
         }
 
         private fun paper(color: Int) {

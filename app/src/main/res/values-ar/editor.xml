@@ -258,6 +258,8 @@
     <string name="frame_cloud">سحابة</string>
     <string name="frame_magazine">مجلة</string>
     <string name="frame_diploma">شهادة</string>
+    <string name="frame_nursery">مهد</string>
+    <string name="frame_candles">سبع شمعات</string>
     <string name="effect_none">بلا مؤثر</string>
     <string name="effect_split">انفصال الألوان</string>
     <string name="effect_mirror">مرآة</string>

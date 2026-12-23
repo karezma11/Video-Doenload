@@ -2,6 +2,7 @@ package app.videohook.edit
 
 import androidx.annotation.StringRes
 import app.videohook.R
+import app.videohook.edit.templates.baby
 import app.videohook.edit.templates.beat
 import app.videohook.edit.templates.cinema
 import app.videohook.edit.templates.days
@@ -50,7 +51,7 @@ class Line(@param:StringRes val text: Int, val during: During, val style: Words)
 
 enum class Kind(@param:StringRes val title: Int) {
     BEAT(R.string.kind_beat), CINEMA(R.string.kind_cinema), EFFECTS(R.string.kind_effects), PHOTOS(R.string.kind_photos), OCCASIONS(R.string.kind_occasions),
-    FAITH(R.string.kind_faith), LOVE(R.string.kind_love), FAMILY(R.string.kind_family), TRAVEL(R.string.kind_travel), DAYS(R.string.kind_days), FOOD(R.string.kind_food),
+    FAITH(R.string.kind_faith), LOVE(R.string.kind_love), BABY(R.string.kind_baby), FAMILY(R.string.kind_family), TRAVEL(R.string.kind_travel), DAYS(R.string.kind_days), FOOD(R.string.kind_food),
     SPORT(R.string.kind_sport), STYLE(R.string.kind_style), RETRO(R.string.kind_retro), WORDS(R.string.kind_words), SHOP(R.string.kind_shop), INTROS(R.string.kind_intros),
 }
 
@@ -121,7 +122,7 @@ class Template(
     companion object {
         /** All of them, kind by kind. */
         val entries: List<Template> by lazy {
-            beat() + cinema() + effects() + photos() + occasions() + faith() + love() + family() + travel() + days() + food() + sport() + style() + retro() + words() + shop() + intros()
+            beat() + cinema() + effects() + photos() + occasions() + faith() + love() + baby() + family() + travel() + days() + food() + sport() + style() + retro() + words() + shop() + intros()
         }
 
         private val byName by lazy { entries.associateBy(Template::name) }

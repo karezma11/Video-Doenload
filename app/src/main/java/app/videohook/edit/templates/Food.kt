@@ -88,14 +88,14 @@ internal fun food(): List<Template> = listOf(
         "INGREDIENTS", R.string.t_ingredients, R.string.t_ingredients_about, Kind.FOOD,
         listOf(Slot(4_000, Cut.DISSOLVE, Motion.ZOOM_IN), Slot(3_000, Cut.DISSOLVE, Motion.PAN)), 1..6,
         Look.CREAM,
-        lines = listOf(Line(R.string.w_ingredients, During.Whole, Words("", Face.TAJAWAL, Ink.GLASS, size = 0.062f, y = 0.5f, entry = Entry.LINES))),
+        lines = listOf(Line(R.string.w_ingredients, During.Whole, Words("", Face.TAJAWAL, Ink.TAG, 0xFF4B3A2F.toInt(), size = 0.066f, y = 0.76f, entry = Entry.WORDS))),
     ),
     Template(
         "RESTAURANT", R.string.t_restaurant, R.string.t_restaurant_about, Kind.FOOD,
         listOf(Slot(2_400, Cut.BLACK, Motion.DOLLY), Slot(2_400, Cut.DISSOLVE, Motion.ZOOM_IN)), 3..10,
         Look.MOODY, frame = Frame.GOLD,
         lines = listOf(
-            Line(R.string.w_restaurant, During.Start(5_000), Words("", Face.KATIBEH, Ink.GOLD, size = 0.16f, y = 0.42f, entry = Entry.FADE)),
+            Line(R.string.w_restaurant, During.Start(5_000), Words("", Face.KATIBEH, Ink.GOLD, size = 0.17f, y = 0.14f, entry = Entry.FADE)),
             Line(R.string.w_restaurant_2, During.End(4_000), Words("", Face.TAJAWAL, Ink.BOX, size = 0.06f, y = 0.78f, entry = Entry.RISE)),
         ),
     ),

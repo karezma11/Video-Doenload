@@ -102,7 +102,7 @@ internal fun sport(): List<Template> = listOf(
     Template(
         "HORSES", R.string.t_horses, R.string.t_horses_about, Kind.SPORT, listOf(Slot(2_600, Cut.DISSOLVE, Motion.DOLLY, Pace.WAVE), Slot(2_600, Cut.COVER, Motion.PAN)), 2..8,
         Look.GOLD, frame = Frame.BARS, sparks = Sparks.DUST,
-        lines = listOf(Line(R.string.w_horses, During.Start(4_500), Words("", Face.RUQAA, Ink.GOLD, size = 0.2f, y = 0.5f, entry = Entry.WIPE))),
+        lines = listOf(Line(R.string.w_horses, During.Start(4_500), Words("", Face.RUQAA, Ink.GOLD, size = 0.14f, y = 0.935f, entry = Entry.WIPE))),
     ),
     Template(
         "CHAMPIONS", R.string.t_champions, R.string.t_champions_about, Kind.SPORT, listOf(Slot(1_500, Cut.FLARE, Motion.ZOOM_IN), Slot(1_500, Cut.FLASH, Motion.PUNCH)), 3..12,

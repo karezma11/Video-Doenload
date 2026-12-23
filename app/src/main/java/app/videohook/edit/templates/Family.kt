@@ -19,30 +19,10 @@ import app.videohook.edit.Words
 
 internal fun family(): List<Template> = listOf(
     Template(
-        "NEWBORN", R.string.t_newborn, R.string.t_newborn_about, Kind.FAMILY, listOf(Slot(2_600, Cut.DISSOLVE, Motion.ZOOM_IN), Slot(2_600, Cut.DISSOLVE, Motion.FLOAT)), 2..10,
-        Look.PASTEL, frame = Frame.CLOUD,
-        lines = listOf(
-            Line(R.string.w_newborn, During.Whole, Words("", Face.MARHEY, Ink.PLAIN, 0xFF2F5D7C.toInt(), size = 0.14f, y = 0.78f, entry = Entry.DROP)),
-            Line(R.string.w_newborn_2, During.Whole, Words("", Face.TAJAWAL, Ink.PLAIN, 0xFF4A6E86.toInt(), size = 0.055f, y = 0.87f, entry = Entry.FADE)),
-        ),
-    ),
-    Template(
-        "BABY_GIRL", R.string.t_baby_girl, R.string.t_baby_girl_about, Kind.FAMILY,
-        listOf(Slot(2_400, Cut.HEART, Motion.ZOOM_IN), Slot(2_400, Cut.DISSOLVE, Motion.SWING)), 2..10,
-        Look.ROSE, 0.6f, frame = Frame.CLOUD, tint = 0xFFF6CEDB.toInt(), sparks = Sparks.BALLOONS,
-        lines = listOf(Line(R.string.w_baby_girl, During.Whole, Words("", Face.LEMONADA, Ink.PLAIN, 0xFFA83E67.toInt(), size = 0.095f, y = 0.8f, entry = Entry.POP))),
-    ),
-    Template(
-        "MONTH_BY_MONTH", R.string.t_month_by_month, R.string.t_month_by_month_about, Kind.FAMILY,
-        listOf(Slot(1_500, Cut.LIFT, Motion.ZOOM_IN), Slot(1_500, Cut.LIFT, Motion.ZOOM_OUT)), 6..12,
-        Look.CREAM, frame = Frame.ROUND, tint = 0xFFF8E3C8.toInt(),
-        lines = listOf(Line(R.string.w_month_by_month, During.Each(), Words("", Face.LEMONADA, Ink.PLAIN, 0xFFB5652B.toInt(), size = 0.13f, y = 0.83f, entry = Entry.DROP))),
-    ),
-    Template(
         "KIDS_DRAWING", R.string.t_kids_drawing, R.string.t_kids_drawing_about, Kind.FAMILY,
         listOf(Slot(1_600, Cut.PIXELS, Motion.SWING), Slot(1_600, Cut.SLICES, Motion.TIP)), 3..12,
         Look.VIVID, frame = Frame.DOODLES,
-        lines = listOf(Line(R.string.w_kids_drawing, During.Start(4_000), Words("", Face.MARHEY, size = 0.13f, y = 0.76f, entry = Entry.SWING))),
+        lines = listOf(Line(R.string.w_kids_drawing, During.Start(4_000), Words("", Face.MARHEY, Ink.OUTLINE, 0xFFE2673F.toInt(), size = 0.13f, y = 0.76f, entry = Entry.SWING))),
     ),
     Template(
         "PLAYTIME", R.string.t_playtime, R.string.t_playtime_about, Kind.FAMILY, listOf(Slot(1_400, Cut.CIRCLE, Motion.SWING), Slot(1_400, Cut.LIFT, Motion.DROP)), 4..14,

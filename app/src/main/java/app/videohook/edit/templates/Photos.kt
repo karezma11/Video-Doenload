@@ -63,7 +63,7 @@ internal fun photos(): List<Template> = listOf(
     Template(
         "SCRAPBOOK", R.string.t_scrapbook, R.string.t_scrapbook_about, Kind.PHOTOS, listOf(Slot(1_200), Slot(1_200)), 5..10,
         Look.CREAM, layout = Layout.SCRAPBOOK, tint = 0xFFE9DCC3.toInt(),
-        lines = listOf(Line(R.string.w_scrapbook, During.Whole, Words("", Face.MARHEY, Ink.PLAIN, 0xFF4B3F35.toInt(), size = 0.085f, y = 0.94f, entry = Entry.TYPE))),
+        lines = listOf(Line(R.string.w_scrapbook, During.Whole, Words("", Face.MARHEY, Ink.TAG, 0xFF6B5B4B.toInt(), size = 0.075f, y = 0.94f, entry = Entry.FADE))),
     ),
     Template(
         "RING", R.string.t_ring, R.string.t_ring_about, Kind.PHOTOS, listOf(Slot(1_300), Slot(1_300)), 6..9,

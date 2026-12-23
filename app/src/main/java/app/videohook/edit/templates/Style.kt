@@ -113,6 +113,6 @@ internal fun style(): List<Template> = listOf(
         "DUO_COLOR", R.string.t_duo_color, R.string.t_duo_color_about, Kind.STYLE,
         listOf(Slot(1_400, Cut.BLINDS, Motion.PUNCH, effect = Effect.DUOTONE), Slot(1_400, Cut.SLANT, Motion.PUNCH, effect = Effect.DUOTONE)), 2..8,
         Look.BLEACH, tint = 0xFF3F6FFF.toInt(),
-        lines = listOf(Line(R.string.w_duo_color, During.Each(lines = true), Words("", Face.ALEXANDRIA, Ink.HOLLOW, size = 0.2f, y = 0.5f, entry = Entry.SPIN))),
+        lines = listOf(Line(R.string.w_duo_color, During.Each(lines = true), Words("", Face.ALEXANDRIA, Ink.OUTLINE, 0xFF2A4FD0.toInt(), size = 0.2f, y = 0.82f, entry = Entry.SPIN))),
     ),
 )

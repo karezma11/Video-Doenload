@@ -98,13 +98,13 @@ internal fun intros(): List<Template> = listOf(
         "PODCAST", R.string.t_podcast, R.string.t_podcast_about, Kind.INTROS, listOf(Slot(4_000, Cut.DISSOLVE, Motion.ZOOM_IN), Slot(4_000, Cut.DISSOLVE, Motion.FLOAT)), 1..4,
         Look.MOODY, frame = Frame.ROUND, tint = 0xFF2B2436.toInt(), sparks = Sparks.BARS, sound = true,
         lines = listOf(
-            Line(R.string.w_podcast, During.Whole, Words("", Face.MESSIRI, size = 0.095f, y = 0.775f, entry = Entry.FADE)),
-            Line(R.string.w_podcast_2, During.Whole, Words("", Face.TAJAWAL, Ink.PLAIN, 0xFFC9B8F5.toInt(), size = 0.052f, y = 0.83f, entry = Entry.FADE)),
+            Line(R.string.w_podcast, During.Whole, Words("", Face.MESSIRI, size = 0.1f, y = 0.1f, entry = Entry.FADE)),
+            Line(R.string.w_podcast_2, During.Whole, Words("", Face.TAJAWAL, Ink.PLAIN, 0xFFC9B8F5.toInt(), size = 0.055f, y = 0.165f, entry = Entry.FADE)),
         ),
     ),
     Template(
         "CREDITS", R.string.t_credits, R.string.t_credits_about, Kind.INTROS, listOf(Slot(5_000, Cut.BLACK, Motion.SINK), Slot(5_000, Cut.BLACK, Motion.DOLLY)), 1..5,
         Look.MONO, frame = Frame.BAND, tint = 0xFF0A0C0D.toInt(),
-        lines = listOf(Line(R.string.w_credits, During.Whole, Words("", Face.AMIRI, size = 0.075f, y = 0.5f, entry = Entry.LINES))),
+        lines = listOf(Line(R.string.w_credits, During.Whole, Words("", Face.AMIRI, size = 0.08f, y = 0.9f, entry = Entry.LINES))),
     ),
 )

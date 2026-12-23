@@ -436,8 +436,10 @@ fun Layout.place(index: Int, count: Int, sinceMs: Long, ratio: Float, shape: Flo
         // The newest is in the middle, and the others go around it.
         Layout.RING -> {
             val gone = ease(at - index)
-            val turn = index * 2.399f + sinceMs / 9000f
-            val place = sized(0.5f + 0.35f * gone * sin(turn), 0.5f - 0.35f * gone * cos(turn) * (if (tall) ratio * 1.65f else 1f), 0.56f - 0.27f * gone, alpha = ease(sinceMs / 200f))
+            // The last one stays in the middle, and the others share the ring evenly. It turns a little with each that comes.
+            val places = (count - 1).coerceIn(1, 8)
+            val turn = index % places * 2 * PI.toFloat() / places + at * 0.12f
+            val place = sized(0.5f + 0.35f * gone * sin(turn), 0.5f - 0.35f * gone * cos(turn) * (if (tall) ratio * 1.65f else 1f), 0.54f - 0.26f * gone, alpha = ease(sinceMs / 200f))
             place.copy(turn = 8 * (1 - came))
         }
     }

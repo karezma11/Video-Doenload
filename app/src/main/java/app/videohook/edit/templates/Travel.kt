@@ -90,7 +90,7 @@ internal fun travel(): List<Template> = listOf(
     Template(
         "TRAVEL_BOOK", R.string.t_travel_book, R.string.t_travel_book_about, Kind.TRAVEL, listOf(Slot(1_200), Slot(1_200)), 5..10,
         Look.VINTAGE, layout = Layout.SCRAPBOOK, tint = 0xFFD8C6A4.toInt(),
-        lines = listOf(Line(R.string.w_travel_book, During.Whole, Words("", Face.MARHEY, Ink.PLAIN, 0xFF4B3F35.toInt(), size = 0.085f, y = 0.94f, entry = Entry.TYPE))),
+        lines = listOf(Line(R.string.w_travel_book, During.Whole, Words("", Face.MARHEY, Ink.TAG, 0xFF7A5A36.toInt(), size = 0.08f, y = 0.94f, entry = Entry.TYPE))),
     ),
     Template(
         "CAMPING", R.string.t_camping, R.string.t_camping_about, Kind.TRAVEL, listOf(Slot(2_200, Cut.DISSOLVE, Motion.HANDHELD), Slot(2_200, Cut.BURN, Motion.ZOOM_IN)), 3..12,

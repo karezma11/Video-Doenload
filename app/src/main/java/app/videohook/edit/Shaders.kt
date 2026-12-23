@@ -55,6 +55,25 @@ void main() {
   gl_FragColor = texture2D(uPicture, vAt) * uAlpha * (1.0 - smoothstep(uShown.x - 0.1, uShown.x, far));
 }"""
 
+    /** Many small pictures at once, whose corners are already where they belong. */
+    const val SWARM_POINTS = """
+attribute vec4 aCorner;
+attribute float aAlpha;
+varying vec2 vAt;
+varying float vAlpha;
+void main() {
+  gl_Position = vec4(aCorner.xy, 0.0, 1.0);
+  vAt = aCorner.zw;
+  vAlpha = aAlpha;
+}"""
+
+    const val SWARM = PRECISION + """
+uniform sampler2D uPicture;
+varying float vAlpha;
+void main() {
+  gl_FragColor = texture2D(uPicture, vAt) * vAlpha;
+}"""
+
     /**
      * The clip in its window with its colors, and the change from the last picture of the clip before. There is
      * one program for each [cut] and [effect], since phones are slow with one that knows all of them.

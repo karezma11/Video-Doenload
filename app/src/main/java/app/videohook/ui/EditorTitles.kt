@@ -56,6 +56,7 @@ internal val Frame.title
         R.string.frame_notebook, R.string.frame_newspaper, R.string.frame_comic, R.string.frame_neon, R.string.frame_doodles, R.string.frame_torn,
         R.string.frame_corners, R.string.frame_window, R.string.frame_game, R.string.frame_calendar, R.string.frame_chalk, R.string.frame_brush,
         R.string.frame_story, R.string.frame_geometry, R.string.frame_waves, R.string.frame_cloud, R.string.frame_magazine, R.string.frame_diploma,
+        R.string.frame_nursery, R.string.frame_candles,
     )[ordinal]
 internal val Sparks.title
     get() = listOf(

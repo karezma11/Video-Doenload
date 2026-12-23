@@ -53,8 +53,8 @@ internal fun love(): List<Template> = listOf(
         "SAVE_DATE", R.string.t_save_date, R.string.t_save_date_about, Kind.LOVE, listOf(Slot(2_200, Cut.BLUR, Motion.ZOOM_IN), Slot(2_200, Cut.DISSOLVE, Motion.DOLLY)), 2..8,
         Look.FADED, frame = Frame.LINE,
         lines = listOf(
-            Line(R.string.w_save_date, During.Start(2_400), Words("", Face.TAJAWAL, size = 0.06f, y = 0.4f, entry = Entry.FADE)),
-            Line(R.string.w_save_date_2, During.Whole, Words("", Face.ALEXANDRIA, size = 0.2f, y = 0.5f, entry = Entry.WIPE)),
+            Line(R.string.w_save_date, During.Start(2_400), Words("", Face.TAJAWAL, size = 0.065f, y = 0.17f, entry = Entry.FADE)),
+            Line(R.string.w_save_date_2, During.Whole, Words("", Face.ALEXANDRIA, size = 0.2f, y = 0.25f, entry = Entry.WIPE)),
         ),
     ),
     Template(
@@ -89,7 +89,7 @@ internal fun love(): List<Template> = listOf(
     Template(
         "APART", R.string.t_apart, R.string.t_apart_about, Kind.LOVE, listOf(Slot(1_900), Slot(1_900)), 4..10,
         Look.COOL, layout = Layout.HALVES,
-        lines = listOf(Line(R.string.w_apart, During.Whole, Words("", Face.KATIBEH, Ink.GLASS, size = 0.12f, y = 0.5f, entry = Entry.FADE))),
+        lines = listOf(Line(R.string.w_apart, During.Whole, Words("", Face.KATIBEH, Ink.TAG, 0xFF22324A.toInt(), size = 0.12f, y = 0.5f, entry = Entry.FADE))),
     ),
     Template(
         "BRIDE", R.string.t_bride, R.string.t_bride_about, Kind.LOVE,

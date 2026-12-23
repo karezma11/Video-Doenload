@@ -46,6 +46,19 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
     private val painter = Painter(context)
     private val soften = GlProgram(Shaders.POINTS, Shaders.SOFTEN)
     private val lay = GlProgram(Shaders.LAY_POINTS, Shaders.LAY)
+    private val swarm = GlProgram(Shaders.SWARM_POINTS, Shaders.SWARM)
+    private val swarmCorner = swarm.getAttributeArrayLocationAndEnable("aCorner")
+    private val swarmPicture = swarm.getUniformLocation("uPicture")
+    private val swarmAlpha = swarm.getAttributeArrayLocationAndEnable("aAlpha")
+
+    init {
+        // Asking where they are turns them on, and some phones fail when another program draws while they are on and empty.
+        GLES20.glDisableVertexAttribArray(swarmCorner)
+        GLES20.glDisableVertexAttribArray(swarmAlpha)
+    }
+
+    /** The corners of a swarm, while it is drawn. */
+    private var corners = GlUtil.createBuffer(FloatArray(0))
 
     /** One program for every change and effect that has been seen. */
     private val scenes = HashMap<Pair<Cut, Effect>, GlProgram>()
@@ -209,18 +222,22 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
     /** How many seconds ago the last beat was. Without a song, one comes every half a second. */
     private fun beat(project: Project, ms: Long, since: Long): Float = project.beats.lastOrNull { it <= ms }?.let { (ms - it) / 1000f } ?: (since % NO_SONG_BEAT_MS / 1000f)
 
+    private fun sparks(project: Project, ms: Long, beat: Float) {
+        val kind = project.sparks.kind ?: return
+        kind.colors.forEachIndexed { at, color ->
+            val tint = if (kind == Spark.BAR && project.tint != 0 && project.frame.tint == 0) project.tint else color
+            val sheet = sheet(kind to tint) { painter.spark(kind, tint, if (kind in LARGE) 192 else 72) }
+            draw(sheet, (at until kind.count step kind.colors.size).map { kind.place(it, ms / 1000f, ratio, beat) })
+        }
+    }
+
     private fun overlays(project: Project, index: Int, ms: Long) {
         val beat = beat(project, ms, ms)
         // What is drawn can stay see-through, but the video can't.
         GLES20.glColorMask(true, true, true, false)
         if (project.layout != Layout.FULL) cards(project, index, ms)
-        project.sparks.kind?.let { kind ->
-            for (i in 0 until kind.count) {
-                val tint = if (kind == Spark.BAR && project.tint != 0 && project.frame.tint == 0) project.tint else kind.colors[i % kind.colors.size]
-                val sheet = sheet(kind to tint) { painter.spark(kind, tint, if (kind in LARGE) 192 else 72) }
-                draw(sheet, kind.place(i, ms / 1000f, ratio, beat))
-            }
-        }
+        // Bars belong to the sound and not to the picture, so no frame may hide them.
+        if (project.sparks != Sparks.BARS) sparks(project, ms, beat)
         // Pictures that share the screen have no window, so only what lies along the edges goes with them.
         if (project.layout == Layout.FULL || project.frame.window(ratio) === Window.WHOLE) {
             draw(sheet(project.frame to project.tint) { painter.frame(project.frame, width, height, project.tint) }, Place(0.5f, 0.5f, 1f, 1f))
@@ -231,6 +248,7 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
             if (project.frame == Frame.STORY) story(project, index, ms)
             if (project.frame == Frame.PLAYER) played(project, ms)
         }
+        if (project.sparks == Sparks.BARS) sparks(project, ms, beat)
         project.words.forEach { words ->
             val time = project.time(words)
             if (ms !in time) return@forEach
@@ -304,6 +322,38 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 
+    /** Draws one picture in many [places] at once. One after the other would take most of the time of a frame. */
+    private fun draw(sheet: Sheet, places: List<Place>) {
+        val seen = places.filter { it.alpha > 0.004f }
+        if (sheet.texture == null || seen.isEmpty()) return
+        if (corners.capacity() < seen.size * CORNERS.size * CORNER_FLOATS) corners = GlUtil.createBuffer(FloatArray(seen.size * CORNERS.size * CORNER_FLOATS))
+        corners.clear()
+        seen.forEach { place ->
+            val turn = place.turn * PI.toFloat() / 180
+            CORNERS.forEach { (x, y) ->
+                val wide = x * place.width * ratio
+                val high = y * place.height
+                corners.put(place.x * 2 - 1 + (wide * cos(turn) + high * sin(turn)) / ratio).put(1 - place.y * 2 + high * cos(turn) - wide * sin(turn))
+                    .put(x * 0.5f + 0.5f).put(0.5f - y * 0.5f).put(place.alpha.coerceAtMost(1f))
+            }
+        }
+        GLES20.glBlendFunc(GLES20.GL_ONE, if (seen.first().shines) GLES20.GL_ONE else GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        swarm.use()
+        GLES20.glUniform1i(swarmPicture, 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, sheet.texture)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        listOf(Triple(swarmCorner, 4, 0), Triple(swarmAlpha, 1, 4)).forEach { (attribute, size, from) ->
+            corners.position(from)
+            GLES20.glEnableVertexAttribArray(attribute)
+            GLES20.glVertexAttribPointer(attribute, size, GLES20.GL_FLOAT, false, CORNER_FLOATS * Float.SIZE_BYTES, corners)
+        }
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, seen.size * CORNERS.size)
+        GLES20.glDisableVertexAttribArray(swarmCorner)
+        GLES20.glDisableVertexAttribArray(swarmAlpha)
+        GlUtil.checkGlError()
+    }
+
     private fun sheet(key: Any, paint: () -> Bitmap?): Sheet = sheets.getOrPut(key) {
         val bitmap = paint()
         Sheet(bitmap?.let(GlUtil::createTexture), bitmap?.width ?: 0, bitmap?.height ?: 0)
@@ -318,7 +368,7 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
     override fun release() {
         super.release()
         try {
-            (scenes.values + soften + lay).forEach(GlProgram::delete)
+            (scenes.values + soften + lay + swarm).forEach(GlProgram::delete)
             (soft + kept).forEach(Canvas::delete)
             sheets.values.forEach { sheet -> sheet.texture?.let(GlUtil::deleteTexture) }
             sheets.clear()
@@ -329,6 +379,12 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
 
     private companion object {
         val WHOLE = floatArrayOf(1f, 1f)
+
+        /** The two triangles that a picture is made of. */
+        val CORNERS = listOf(-1f to -1f, 1f to -1f, -1f to 1f, -1f to 1f, 1f to -1f, 1f to 1f)
+
+        /** Where a corner is, what part of the picture belongs there, and how much of it can be seen. */
+        const val CORNER_FLOATS = 5
 
         /** Long enough for videos with few pictures a second. */
         const val KEEP_US = 260_000L

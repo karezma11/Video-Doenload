@@ -258,6 +258,8 @@
     <string name="frame_cloud">Cloud</string>
     <string name="frame_magazine">Magazine</string>
     <string name="frame_diploma">Certificate</string>
+    <string name="frame_nursery">Nursery</string>
+    <string name="frame_candles">Seven candles</string>
     <string name="effect_none">No effect</string>
     <string name="effect_split">Color split</string>
     <string name="effect_mirror">Mirror</string>

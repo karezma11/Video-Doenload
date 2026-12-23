@@ -74,7 +74,7 @@ internal fun occasions(): List<Template> = listOf(
         "GOLDEN_BIRTHDAY", R.string.t_golden_birthday, R.string.t_golden_birthday_about, Kind.OCCASIONS,
         listOf(Slot(2_200, Cut.FLARE, Motion.ZOOM_IN), Slot(2_200, Cut.DISSOLVE, Motion.DOLLY)), 3..10,
         Look.MOODY, frame = Frame.GOLD, sparks = Sparks.GLITTER,
-        lines = listOf(Line(R.string.w_golden_birthday, During.Whole, Words("", Face.RUQAA, Ink.GOLD, size = 0.15f, y = 0.78f, entry = Entry.WIPE))),
+        lines = listOf(Line(R.string.w_golden_birthday, During.Whole, Words("", Face.RUQAA, Ink.GOLD, size = 0.125f, y = 0.87f, entry = Entry.WIPE))),
     ),
     Template(
         "YEARS_OLD", R.string.t_years_old, R.string.t_years_old_about, Kind.OCCASIONS,
@@ -85,7 +85,7 @@ internal fun occasions(): List<Template> = listOf(
     Template(
         "MOTHER", R.string.t_mother, R.string.t_mother_about, Kind.OCCASIONS, listOf(Slot(2_800, Cut.DISSOLVE, Motion.ZOOM_IN), Slot(2_800, Cut.HEART, Motion.FLOAT)), 3..12,
         Look.ROSE, frame = Frame.FLOWERS, sparks = Sparks.PETALS,
-        lines = listOf(Line(R.string.w_mother, During.Whole, Words("", Face.RUQAA, size = 0.12f, y = 0.6f, entry = Entry.WORDS))),
+        lines = listOf(Line(R.string.w_mother, During.Whole, Words("", Face.RUQAA, Ink.OUTLINE, 0xFFB5425F.toInt(), size = 0.115f, x = 0.36f, y = 0.8f, entry = Entry.WORDS))),
     ),
     Template(
         "FATHER", R.string.t_father, R.string.t_father_about, Kind.OCCASIONS, listOf(Slot(2_800, Cut.DISSOLVE, Motion.DOLLY), Slot(2_800, Cut.COVER, Motion.ZOOM_IN)), 3..12,
