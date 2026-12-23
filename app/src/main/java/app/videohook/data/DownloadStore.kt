@@ -1,27 +1,17 @@
 package app.videohook.data
 
-import android.util.AtomicFile
-import android.util.Log
 import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 
 /** The list of downloads, newest first. Kept in a small JSON file. */
-class DownloadStore(file: File, private val scope: CoroutineScope) {
-    private val storage = AtomicFile(file)
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val writer = Dispatchers.IO.limitedParallelism(1)
-
-    private val _items = MutableStateFlow(load())
+class DownloadStore(file: File, scope: CoroutineScope) {
+    private val storage = JsonFile(file, scope)
+    private val _items = MutableStateFlow(storage.read { JSONArray(it).mapObjects(DownloadItem::fromJson) }.orEmpty())
     val items: StateFlow<List<DownloadItem>> = _items.asStateFlow()
 
     operator fun get(id: String): DownloadItem? = _items.value.firstOrNull { it.id == id }
@@ -49,38 +39,9 @@ class DownloadStore(file: File, private val scope: CoroutineScope) {
         _items.update { items -> items.map { if (it.id == id) transform(it) else it } }
     }
 
-    private fun save() {
-        scope.launch(writer) {
-            val json = JSONArray().also { array -> _items.value.take(MAX_KEPT).forEach { array.put(it.toJson()) } }
-            val stream = try {
-                storage.startWrite()
-            } catch (e: IOException) {
-                Log.w(TAG, "Could not save the list", e)
-                return@launch
-            }
-            try {
-                stream.write(json.toString().toByteArray())
-                storage.finishWrite(stream)
-            } catch (e: IOException) {
-                Log.w(TAG, "Could not save the list", e)
-                storage.failWrite(stream)
-            }
-        }
-    }
-
-    private fun load(): List<DownloadItem> {
-        if (!storage.baseFile.exists()) return emptyList()
-        return try {
-            val array = JSONArray(storage.readFully().decodeToString())
-            List(array.length()) { DownloadItem.fromJson(array.getJSONObject(it)) }
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not read the list", e)
-            emptyList()
-        }
-    }
+    private fun save() = storage.write { _items.value.take(MAX_KEPT).toJsonArray(DownloadItem::toJson).toString() }
 
     private companion object {
-        const val TAG = "DownloadStore"
         const val MAX_KEPT = 200
     }
 }

@@ -6,6 +6,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -14,21 +15,22 @@ import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What the screen shows about the player. */
 data class NowPlaying(
-    val id: String,
-    val title: String,
-    val author: String,
-    val picture: String? = null,
-    /** The page of a streamed video, or null for a saved file. */
-    val page: String? = null,
+    val track: Track,
+    /** Where it is in the queue. */
+    val index: Int = 0,
     val playing: Boolean = false,
     val waiting: Boolean = false,
     val positionMs: Long = 0,
@@ -37,10 +39,27 @@ data class NowPlaying(
     val hasPrevious: Boolean = false,
     val hasNext: Boolean = false,
     val speed: Float = 1f,
+    val shuffle: Boolean = false,
+    val repeat: Repeat = Repeat.OFF,
     /** Width divided by height, or null when there is only sound. */
     val shape: Float? = null,
     val failure: PlayFailure? = null,
-)
+) {
+    val id get() = track.id
+
+    /** The page of a streamed video, or null for a saved file. */
+    val page get() = track.address.takeIf { track.stream }
+}
+
+enum class Repeat(val mode: Int) {
+    OFF(Player.REPEAT_MODE_OFF), ALL(Player.REPEAT_MODE_ALL), ONE(Player.REPEAT_MODE_ONE);
+
+    /** The one that the button changes to. */
+    fun next() = entries[(ordinal + 1) % entries.size]
+}
+
+/** A [track] of the queue. [index] is its place without shuffling. */
+data class Queued(val index: Int, val track: Track)
 
 /** Either the site's reason, or null when the file itself can't be played. */
 data class PlayFailure(val site: Failure?)
@@ -55,6 +74,18 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
 
     /** For drawing the video. */
     val player: StateFlow<Player?> = _player.asStateFlow()
+
+    // Goes up with every change of the queue or its order.
+    private val changes = MutableStateFlow(0)
+
+    /** What was and will be played, in the order it comes. Only made while someone looks at it. */
+    val queue: Flow<List<Queued>> = changes.map {
+        val player = _player.value ?: return@map emptyList()
+        val timeline = player.currentTimeline
+        val shuffle = player.shuffleModeEnabled
+        // With thousands of songs this takes long enough to be seen.
+        withContext(Dispatchers.Default) { readQueue(timeline, shuffle) }
+    }
 
     private var connecting: ListenableFuture<MediaController>? = null
     private var clock: Job? = null
@@ -76,6 +107,7 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
             }
             controller.addListener(listener)
             _player.value = controller
+            changes.value++
             showPicture(controller, true)
             waitingOrder?.invoke(controller)
             waitingOrder = null
@@ -100,7 +132,9 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
         connecting = null
     }
 
-    fun play(tracks: List<Track>, start: Int = 0) = order { player ->
+    /** With [shuffle], the others follow in any order. Null leaves that as it was. */
+    fun play(tracks: List<Track>, start: Int = 0, shuffle: Boolean? = null) = order { player ->
+        shuffle?.let { player.shuffleModeEnabled = it }
         player.setMediaItems(tracks.map { it.toMediaItem() }, start, C.TIME_UNSET)
         player.prepare()
         player.play()
@@ -127,6 +161,34 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
     }
 
     fun speed(value: Float) = order { it.setPlaybackSpeed(value) }
+    fun shuffle(on: Boolean) = order { it.shuffleModeEnabled = on }
+    fun repeat(value: Repeat) = order { it.repeatMode = value.mode }
+
+    /** Plays [tracks] after the current one, or right away when there is none. */
+    fun playNext(tracks: List<Track>) = add(tracks) { it.currentMediaItemIndex + 1 }
+
+    /** Plays [tracks] after all others, or right away when there are none. */
+    fun playLast(tracks: List<Track>) = add(tracks) { it.mediaItemCount }
+
+    private fun add(tracks: List<Track>, place: (Player) -> Int) = order { player ->
+        if (player.mediaItemCount == 0) {
+            player.setMediaItems(tracks.map { it.toMediaItem() })
+            player.prepare()
+            player.play()
+        } else {
+            player.addMediaItems(place(player), tracks.map { it.toMediaItem() })
+        }
+    }
+
+    fun jump(index: Int) = order { player ->
+        if (index >= player.mediaItemCount) return@order
+        player.seekToDefaultPosition(index)
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        player.play()
+    }
+
+    fun remove(index: Int) = order { if (index < it.mediaItemCount) it.removeMediaItem(index) }
+    fun move(from: Int, to: Int) = order { if (maxOf(from, to) < it.mediaItemCount) it.moveMediaItem(from, to) }
 
     fun stop() = order { player ->
         player.stop()
@@ -155,24 +217,35 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
     }
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = refresh()
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) changes.value++
+            refresh()
+        }
+    }
+
+    private fun readQueue(timeline: Timeline, shuffle: Boolean): List<Queued> {
+        val window = Timeline.Window()
+        return buildList {
+            var index = timeline.getFirstWindowIndex(shuffle)
+            while (index != C.INDEX_UNSET && size < timeline.windowCount) {
+                Track.of(timeline.getWindow(index, window).mediaItem)?.let { add(Queued(index, it)) }
+                index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, shuffle)
+            }
+        }
     }
 
     private fun refresh() {
         val player = _player.value ?: return
-        val item = player.currentMediaItem
-        if (item == null) {
+        val track = player.currentMediaItem?.let(Track::of)
+        if (track == null) {
             _now.value = null
             return
         }
         val size = player.videoSize
         val error = player.playerError
         _now.value = NowPlaying(
-            id = item.mediaId,
-            title = item.mediaMetadata.title?.toString().orEmpty(),
-            author = item.mediaMetadata.artist?.toString().orEmpty(),
-            picture = item.mediaMetadata.artworkUri?.toString(),
-            page = Track.page(item),
+            track = track,
+            index = player.currentMediaItemIndex,
             playing = player.playWhenReady && error == null && player.playbackState != Player.STATE_ENDED,
             waiting = player.playbackState == Player.STATE_BUFFERING && error == null,
             positionMs = player.currentPosition.coerceAtLeast(0),
@@ -180,6 +253,8 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
             hasPrevious = player.hasPreviousMediaItem(),
             hasNext = player.hasNextMediaItem(),
             speed = player.playbackParameters.speed,
+            shuffle = player.shuffleModeEnabled,
+            repeat = Repeat.entries.first { it.mode == player.repeatMode },
             shape = if (size.width > 0 && size.height > 0) size.width * size.pixelWidthHeightRatio / size.height else null,
             failure = error?.let(::failure),
         )

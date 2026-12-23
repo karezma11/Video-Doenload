@@ -6,6 +6,9 @@ import android.util.Log
 import androidx.core.net.toUri
 import app.videohook.data.DownloadItem
 import app.videohook.data.DownloadStore
+import app.videohook.data.History
+import app.videohook.data.PhoneSongs
+import app.videohook.data.Playlists
 import app.videohook.data.Settings
 import app.videohook.data.Status
 import app.videohook.data.Thumbs
@@ -40,6 +43,14 @@ class HookApp : Application() {
     private var updateDownload: Job? = null
     private var filled = false
 
+    lateinit var songs: PhoneSongs
+        private set
+    lateinit var playlists: Playlists
+        private set
+    lateinit var history: History
+        private set
+    lateinit var suggestions: Suggestions
+        private set
     lateinit var settings: Settings
         private set
     lateinit var thumbs: Thumbs
@@ -64,8 +75,26 @@ class HookApp : Application() {
         engine = DownloadEngine(this)
         streams = Streams(scope, look = engine::look)
         finder = Finder(scope, look = streams::find, search = engine::search)
+        songs = PhoneSongs(this, scope)
+        playlists = Playlists(File(filesDir, "playlists.json"), scope)
+        history = History(File(filesDir, "history.json"), scope)
+        suggestions = Suggestions(
+            File(filesDir, "suggestions.json"), scope,
+            related = engine::relatedQuietly, search = engine::searchQuietly, words = ::suggestionWords,
+            played = { history.tracks.value }, liked = { playlists[Playlists.FAVORITES]!!.tracks },
+        )
         updater = AppUpdater(this)
         Notifications.createChannels(this)
+    }
+
+    /** Read again each time, since the language can change while the app runs. */
+    private fun suggestionWords(reason: Reason, about: String?): String = Settings.applied(this).run {
+        when (reason) {
+            Reason.ARTIST -> getString(R.string.suggest_artist_words, about)
+            Reason.CALM -> getString(R.string.suggest_calm_words)
+            Reason.CLASSIC -> getString(R.string.suggest_classic_words)
+            else -> getString(R.string.suggest_new_words)
+        }
     }
 
     /** Gives the names in Android's own settings the language that was just chosen. */
@@ -152,6 +181,10 @@ class HookApp : Application() {
     fun remove(id: String, withFiles: Boolean = false) {
         val item = store[id] ?: return
         store.remove(id)
+        if (withFiles) {
+            playlists.forget(id)
+            history.forget(id)
+        }
         scope.launch(Dispatchers.IO) {
             thumbs.remove(id)
             workFolder(id).deleteRecursively()

@@ -3,12 +3,14 @@ package app.videohook.ui
 import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,7 +22,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,15 +65,19 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.videohook.Find
 import app.videohook.R
+import app.videohook.Reason
+import app.videohook.Shelf
+import app.videohook.Suggestions
 import app.videohook.engine.Failure
 import app.videohook.engine.Format
-import app.videohook.engine.Kind
 import app.videohook.engine.Links
 import app.videohook.engine.MediaInfo
 import app.videohook.engine.Quality
+import app.videohook.player.Track
 
 class HomeActions(
     val onType: (String) -> Unit = {},
@@ -75,8 +85,14 @@ class HomeActions(
     val onOpenResult: (MediaInfo) -> Unit = {},
     val onDownload: (MediaInfo, Format) -> Unit = { _, _ -> },
     val onPlay: (MediaInfo) -> Unit = {},
-    val onPlayResults: (List<MediaInfo>, Int) -> Unit = { _, _ -> },
+    val onRefresh: () -> Unit = {},
+    val onFavorites: () -> Unit = {},
+    val onMusic: () -> Unit = {},
+    val tracks: TrackActions = TrackActions(),
 )
+
+/** What the page offers before anything is typed. */
+data class HomeStart(val recent: List<Track> = emptyList(), val suggestions: Suggestions.State = Suggestions.State())
 
 /** The quality to offer first: the usual one, or the best this video has when it doesn't reach that. */
 fun firstChoice(qualities: List<Quality>, usual: Format): Format =
@@ -85,7 +101,7 @@ fun firstChoice(qualities: List<Quality>, usual: Format): Format =
         ?: qualities.first().format
 
 @Composable
-fun HomePage(text: String, find: Find, usual: Format, padding: PaddingValues, actions: HomeActions) {
+fun HomePage(text: String, find: Find, usual: Format, start: HomeStart, marks: Marks, padding: PaddingValues, actions: HomeActions) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = padding,
@@ -101,10 +117,10 @@ fun HomePage(text: String, find: Find, usual: Format, padding: PaddingValues, ac
         }
         item(key = "field") { Field(text, actions) }
         when (find) {
-            Find.Nothing -> item(key = "start") { if (text.isEmpty()) Start() }
+            Find.Nothing -> if (text.isEmpty()) start(start, marks, actions)
             Find.Looking -> item(key = "looking") { Looking() }
             is Find.Found -> item(key = find.info.url) { Preview(find.info, usual, actions) }
-            is Find.Results -> results(find.list, actions)
+            is Find.Results -> results(find.list, marks, actions)
             is Find.Failed -> item(key = "failed") { Failed(find, actions) }
         }
     }
@@ -166,26 +182,118 @@ private fun Field(text: String, actions: HomeActions) {
     }
 }
 
+private fun LazyListScope.start(start: HomeStart, marks: Marks, actions: HomeActions) {
+    item(key = "shortcuts") {
+        Row(Modifier.column(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Shortcut(R.drawable.ic_heart_filled, R.string.favorites, actions.onFavorites)
+            Shortcut(R.drawable.ic_note, R.string.music_allow_title, actions.onMusic)
+        }
+    }
+    if (start.recent.isNotEmpty()) {
+        shelf("recent", start.recent.take(RECENT), marks, actions, 116.dp, 1f) { Heading(stringResource(R.string.recent)) }
+    } else {
+        item(key = "hint") {
+            Text(
+                stringResource(R.string.start_hint, stringResource(R.string.app_name)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.column(),
+            )
+        }
+    }
+    val (shelves, loading, failed) = start.suggestions
+    item(key = "suggest") {
+        Heading(stringResource(R.string.suggest)) {
+            if (loading) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+            } else {
+                Action(R.drawable.ic_refresh, R.string.suggest_refresh, tint = MaterialTheme.colorScheme.onSurfaceVariant, onClick = actions.onRefresh)
+            }
+        }
+    }
+    shelves.forEachIndexed { index, shelf ->
+        shelf("shelf $index", shelf.tracks, marks, actions, 212.dp, 16f / 9f) {
+            Text(
+                shelfText(shelf),
+                style = MaterialTheme.typography.labelLarge.anyScript(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.column(),
+            )
+        }
+    }
+    when {
+        shelves.isNotEmpty() -> Unit
+        loading -> items(2, key = { "loading $it" }) { Blank() }
+        failed -> item(key = "failed") {
+            Column(Modifier.column().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    stringResource(R.string.suggest_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                TextButton(onClick = actions.onRefresh) { Text(stringResource(R.string.retry)) }
+            }
+        }
+    }
+}
+
+private const val RECENT = 15
+
 @Composable
-private fun Start() {
-    Column(
-        Modifier.column().padding(horizontal = 20.dp, vertical = 72.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(
-            painterResource(R.drawable.ic_stat_hook),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(36.dp),
-        )
-        Text(stringResource(R.string.start_title), style = MaterialTheme.typography.titleMedium)
-        Text(
-            stringResource(R.string.start_hint, stringResource(R.string.app_name)),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
+private fun shelfText(shelf: Shelf): String = when (shelf.reason) {
+    Reason.SONG -> stringResource(R.string.suggest_song, "\u2068${shelf.about}\u2069")
+    Reason.ARTIST -> stringResource(R.string.suggest_artist, "\u2068${shelf.about}\u2069")
+    Reason.NEW -> stringResource(R.string.suggest_new)
+    Reason.CALM -> stringResource(R.string.suggest_calm)
+    Reason.CLASSIC -> stringResource(R.string.suggest_classic)
+}
+
+@Composable
+private fun RowScope.Shortcut(icon: Int, name: Int, onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+        Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(painterResource(icon), contentDescription = null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(stringResource(name), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun Heading(text: String, end: @Composable () -> Unit = {}) {
+    Row(Modifier.column().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
+        end()
+    }
+}
+
+/** Songs side by side. The last one that fits is cut off, which shows that there are more. */
+private fun LazyListScope.shelf(
+    key: String, tracks: List<Track>, marks: Marks, actions: HomeActions, width: Dp, shape: Float, title: @Composable () -> Unit,
+) = item(key = key) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        title()
+        LazyRow(Modifier.bleed(), contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            itemsIndexed(tracks, key = { _, track -> track.key }) { index, track ->
+                TrackCard(track, marks, actions.tracks, width, shape) { actions.tracks.onPlay(tracks, index, null) }
+            }
+        }
+    }
+}
+
+/** Where a shelf will be. */
+@Composable
+private fun Blank() {
+    val color = MaterialTheme.colorScheme.secondaryContainer
+    Row(Modifier.bleed().fillMaxWidth().horizontalScroll(rememberScrollState(), enabled = false).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        repeat(3) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.width(212.dp).aspectRatio(16f / 9f).background(color, RoundedCornerShape(12.dp)))
+                Box(Modifier.width(150.dp).height(12.dp).background(color, RoundedCornerShape(6.dp)))
+            }
+        }
     }
 }
 
@@ -318,24 +426,16 @@ fun RadioMark(selected: Boolean) {
     }
 }
 
-private fun LazyListScope.results(list: List<MediaInfo>, actions: HomeActions) {
-    if (list.isEmpty()) {
-        item(key = "none") {
-            Text(
-                stringResource(R.string.results_none),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.column().padding(top = 56.dp),
-            )
-        }
-    }
-    items(list, key = { it.url }) { info ->
+private fun LazyListScope.results(list: List<MediaInfo>, marks: Marks, actions: HomeActions) {
+    if (list.isEmpty()) item(key = "none") { EmptyText(stringResource(R.string.results_none)) }
+    itemsIndexed(list, key = { _, info -> info.url }) { index, info ->
+        val track = remember(info) { Track.of(info) }
+        val play = { actions.tracks.onPlay(list.map(Track::of), index, null) }
+        var menu by remember { mutableStateOf(false) }
         Row(
-            Modifier
-                .column()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClickLabel = stringResource(R.string.play)) { actions.onPlayResults(list, list.indexOf(info)) },
+            Modifier.column().clip(RoundedCornerShape(12.dp)).combinedClickable(
+                onClickLabel = stringResource(R.string.play), onLongClickLabel = stringResource(R.string.more), onLongClick = { menu = true }, onClick = play,
+            ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Picture(info.picture, Modifier.width(120.dp).height(68.dp).clip(RoundedCornerShape(10.dp))) {
@@ -345,6 +445,7 @@ private fun LazyListScope.results(list: List<MediaInfo>, actions: HomeActions) {
                 Text(
                     info.title,
                     style = MaterialTheme.typography.titleSmall.anyScript(),
+                    color = if (marks.playing == track.key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth(),
@@ -359,7 +460,11 @@ private fun LazyListScope.results(list: List<MediaInfo>, actions: HomeActions) {
                     )
                 }
             }
-            Action(R.drawable.ic_download, R.string.download, tint = MaterialTheme.colorScheme.onSurfaceVariant) { actions.onOpenResult(info) }
+            Action(R.drawable.ic_download, R.string.download, Modifier.size(44.dp, 48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) { actions.onOpenResult(info) }
+            Box {
+                Action(R.drawable.ic_more, R.string.more, Modifier.size(36.dp, 48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) { menu = true }
+                TrackMenu(menu, { menu = false }, track, marks, actions.tracks)
+            }
         }
     }
 }

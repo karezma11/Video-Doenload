@@ -53,4 +53,13 @@ class LinksTest {
         assertEquals("youtube.com", Links.site("https://www.youtube.com/watch?v=1"))
         assertEquals("facebook.com", Links.site("https://m.facebook.com/watch/?v=1"))
     }
+
+    @Test
+    fun `knows a YouTube video by its name, however it is linked`() {
+        listOf(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ?si=abc", "https://m.youtube.com/watch?app=desktop&v=dQw4w9WgXcQ&t=1",
+            "https://www.youtube.com/shorts/dQw4w9WgXcQ", "https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RD", "https://www.youtube.com/live/dQw4w9WgXcQ",
+        ).forEach { assertEquals(it, "dQw4w9WgXcQ", Links.videoId(it)) }
+        listOf("https://vimeo.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/@channel", "https://youtu.be/short").forEach { assertNull(it, Links.videoId(it)) }
+    }
 }

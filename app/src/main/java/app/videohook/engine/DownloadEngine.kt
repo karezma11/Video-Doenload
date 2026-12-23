@@ -45,7 +45,7 @@ class DownloadEngine(private val context: Context) {
     /** Keeps what yt-dlp works out about YouTube's player script, which takes a phone many seconds. */
     private val cache = File(context.cacheDir, "yt-dlp").path
 
-    private val loaded = LoadedYtDlp.of(context, updater.installed, listOf(YtDlpArgs.info(Effort.LEAST), YtDlpArgs.search()).map(::always))
+    private val loaded = LoadedYtDlp.of(context, updater.installed, listOf(YtDlpArgs.info(Effort.LEAST), YtDlpArgs.list()).map(::always))
 
     // An update replaces yt-dlp, so runs start under this lock and are counted.
     private val lock = Mutex()
@@ -53,6 +53,7 @@ class DownloadEngine(private val context: Context) {
     private var prepared = false
 
     private val updating = Mutex()
+    private val turns = Turns()
 
     private val _status = MutableStateFlow(EngineStatus())
     val status: StateFlow<EngineStatus> = _status.asStateFlow()
@@ -109,7 +110,9 @@ class DownloadEngine(private val context: Context) {
     }
 
     /** Finds out what is at [url]. Canceling the coroutine stops yt-dlp. */
-    suspend fun look(url: String): MediaInfo = running {
+    suspend fun look(url: String): MediaInfo = turns.urgently { lookNow(url) }
+
+    private suspend fun lookNow(url: String): MediaInfo = running {
         val channel = if (Links.isYouTube(url)) scope.async { YouTubeChannel.of(url) } else null
         val output = withEffort(url, Effort.LEAST, { true }, { "" }) { effort -> read(url, YtDlpArgs.info(effort)) }
         val info = InfoParser.info(url, output) ?: throw YoutubeDLException("ERROR: No video formats found")
@@ -117,9 +120,15 @@ class DownloadEngine(private val context: Context) {
         if (info.author != null) info else info.copy(author = withTimeoutOrNull(CHANNEL_WAIT_MS) { channel?.await() })
     }
 
-    suspend fun search(words: String): List<MediaInfo> = running {
-        InfoParser.results(read(YtDlpArgs.searchAddress(words), YtDlpArgs.search()))
-    }
+    suspend fun search(words: String): List<MediaInfo> = turns.urgently { list(YtDlpArgs.searchAddress(words)) }
+
+    /** Like [search], for when nobody is waiting: it gives way to [look] and [search], and starts over after them. */
+    suspend fun searchQuietly(words: String): List<MediaInfo> = turns.quietly { list(YtDlpArgs.searchAddress(words)) }
+
+    /** What YouTube would play after the video called [videoId]. Gives way like [searchQuietly]. */
+    suspend fun relatedQuietly(videoId: String): List<MediaInfo> = turns.quietly { list(YtDlpArgs.relatedAddress(videoId)) }
+
+    private suspend fun list(address: String): List<MediaInfo> = running { InfoParser.results(read(address, YtDlpArgs.list())) }
 
     /** The quick ways to ask YouTube nearly always work. When one doesn't, the next takes over. */
     private suspend fun <T> withEffort(

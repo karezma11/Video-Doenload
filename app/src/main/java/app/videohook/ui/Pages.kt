@@ -27,12 +27,13 @@ import app.videohook.R
 import app.videohook.player.NowPlaying
 
 enum class Page(val icon: Int, val title: Int) {
-    HOME(R.drawable.ic_download, R.string.page_download),
-    LIBRARY(R.drawable.ic_library, R.string.page_library),
+    HOME(R.drawable.ic_home, R.string.page_home),
+    MUSIC(R.drawable.ic_note, R.string.page_music),
+    DOWNLOADS(R.drawable.ic_download, R.string.page_downloads),
     SETTINGS(R.drawable.ic_settings, R.string.page_settings),
 }
 
-/** The three pages, with what is playing and the page buttons under them. */
+/** The pages, with what is playing and the page buttons under them. */
 @Composable
 fun Pages(
     page: Page,

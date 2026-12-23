@@ -25,10 +25,11 @@ data class MediaInfo(
     val qualities: List<Quality> = Format.entries.map { Quality(it) },
 )
 
-/** Reads the lines that [YtDlpArgs.info] and [YtDlpArgs.search] ask yt-dlp to print. */
+/** Reads the lines that [YtDlpArgs.info] and [YtDlpArgs.list] ask yt-dlp to print. */
 object InfoParser {
     // A guess for yt-dlp's best MP3 setting, which adapts to the sound.
     private const val MP3_BITS_PER_SECOND = 230_000L
+    private const val LIST_WIDTH = 320
     private val COOKIE_RULES = setOf("domain", "path", "expires", "version")
 
     fun info(url: String, output: String): MediaInfo? {
@@ -64,11 +65,15 @@ object InfoParser {
             url = entry.text("url") ?: return@mapNotNull null,
             title = entry.text("title") ?: return@mapNotNull null,
             seconds = entry.optDouble("duration").takeIf { it > 0 }?.toInt(),
-            picture = entry.optJSONArray("thumbnails")?.objects()?.minByOrNull { it.optInt("width", Int.MAX_VALUE) }?.text("url"),
+            picture = entry.optJSONArray("thumbnails")?.objects()?.let(::enough)?.text("url"),
             author = entry.text("channel"),
             live = entry.text("live_status") == "is_live",
         )
     }.toList()
+
+    /** The smallest picture that still looks sharp in a list. */
+    private fun enough(pictures: List<JSONObject>): JSONObject? =
+        pictures.filter { it.optInt("width") >= LIST_WIDTH }.minByOrNull { it.optInt("width") } ?: pictures.maxByOrNull { it.optInt("width") }
 
     private fun line(output: String, prefix: String): String? =
         output.lineSequence().map { it.trim() }.firstOrNull { it.startsWith(prefix) }?.removePrefix(prefix)?.takeIf { it != "NA" }
