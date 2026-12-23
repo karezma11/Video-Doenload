@@ -55,8 +55,10 @@ class Playlists(file: File, scope: CoroutineScope) {
         list.copy(tracks = list.tracks.sortedBy { places[it.key] ?: Int.MAX_VALUE })
     }
 
+    fun isFavorite(track: Track) = this[FAVORITES]!!.tracks.any { it.key == track.key }
+
     fun toggleFavorite(track: Track) {
-        if (this[FAVORITES]!!.tracks.any { it.key == track.key }) remove(FAVORITES, track.key) else add(FAVORITES, listOf(track))
+        if (isFavorite(track)) remove(FAVORITES, track.key) else add(FAVORITES, listOf(track))
     }
 
     /** For a download whose files are being deleted. */
@@ -104,4 +106,4 @@ class History(file: File, scope: CoroutineScope) {
     }
 }
 
-private fun Track.isFrom(downloadId: String) = !stream && id.substringBefore('/') == downloadId
+fun Track.isFrom(downloadId: String) = !stream && id.substringBefore('/') == downloadId

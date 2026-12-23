@@ -58,6 +58,7 @@ class DownloadsActions(
     val onAdd: (DownloadItem) -> Unit = {},
     val onOpen: (DownloadItem) -> Unit = {},
     val onShare: (DownloadItem) -> Unit = {},
+    val onCut: (DownloadItem) -> Unit = {},
     val onPause: (id: String) -> Unit = {},
     val onResume: (id: String) -> Unit = {},
     val onCancel: (id: String) -> Unit = {},
@@ -245,6 +246,7 @@ private fun ItemRow(
                     done -> {
                         choice(R.string.play, onPlay)
                         choice(R.string.list_add_to) { actions.onAdd(item) }
+                        if (item.files.size == 1) choice(R.string.cut) { actions.onCut(item) }
                         choice(R.string.share) { actions.onShare(item) }
                         choice(R.string.open_elsewhere) { actions.onOpen(item) }
                         choice(R.string.remove) { actions.onRemove(item.id) }

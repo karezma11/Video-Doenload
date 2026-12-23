@@ -21,6 +21,15 @@ object Links {
     /** What YouTube calls the video at [url], or null for anything else. */
     fun videoId(url: String): String? = if (isYouTube(url)) video.find(url)?.groupValues?.get(1) else null
 
+    private val list = Regex("""[?&]list=([\w-]+)""")
+
+    /**
+     * The address of the YouTube playlist in [url], or null. The endless ones that YouTube makes
+     * itself (RD…), and those only their owner can see (WL, LL), don't count.
+     */
+    fun playlist(url: String): String? = if (!isYouTube(url)) null else list.find(url)?.groupValues?.get(1)
+        ?.takeUnless { it.startsWith("RD") || it == "WL" || it == "LL" }?.let { "https://www.youtube.com/playlist?list=$it" }
+
     /** Short site name for display, such as "tiktok.com". */
     fun site(url: String): String {
         val host = runCatching { URI(url).host }.getOrNull() ?: url.substringAfter("://").substringBefore('/')

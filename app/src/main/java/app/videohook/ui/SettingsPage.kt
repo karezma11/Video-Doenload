@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -22,7 +21,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,9 +53,11 @@ class SettingsActions(
     val onChange: (Choices) -> Unit = {},
     val onUpdateApp: () -> Unit = {},
     val onUpdateEngine: () -> Unit = {},
+    val onBackup: () -> Unit = {},
+    val onRestore: () -> Unit = {},
 )
 
-private enum class Question { QUALITY, PLACE, THEME, LANGUAGE }
+private enum class Question { QUALITY, AT_ONCE, PLACE, THEME, LANGUAGE }
 
 @Composable
 fun SettingsPage(
@@ -83,24 +83,28 @@ fun SettingsPage(
         Group(R.string.settings_download) {
             Setting(R.string.settings_quality, usualText(choices.format)) { question = Question.QUALITY }
             Line()
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .toggleable(choices.wifiOnly, role = Role.Switch) { actions.onChange(choices.copy(wifiOnly = it)) }
-                    .heightIn(min = 54.dp)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(stringResource(R.string.settings_wifi), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(choices.wifiOnly, onCheckedChange = null)
-            }
+            SwitchRow(R.string.settings_wifi, null, choices.wifiOnly, { actions.onChange(choices.copy(wifiOnly = it)) })
+            Line()
+            Setting(R.string.settings_at_once, atOnceText(choices.atOnce)) { question = Question.AT_ONCE }
             Line()
             Setting(R.string.settings_place, stringResource(placeText(choices.place))) { question = Question.PLACE }
+        }
+        Group(R.string.settings_player) {
+            SwitchRow(R.string.endless, R.string.endless_hint, choices.endless, { actions.onChange(choices.copy(endless = it)) })
+            Line()
+            SwitchRow(R.string.settings_skip_ads, R.string.settings_skip_ads_hint, choices.skipAds, { actions.onChange(choices.copy(skipAds = it)) })
+            Line()
+            SwitchRow(R.string.floating, R.string.settings_floating_hint, choices.floating, { actions.onChange(choices.copy(floating = it)) })
         }
         Group(R.string.settings_look) {
             Setting(R.string.settings_theme, stringResource(themeText(choices.theme))) { question = Question.THEME }
             Line()
             Setting(R.string.settings_language, languageText(choices.language)) { question = Question.LANGUAGE }
+        }
+        Group(R.string.settings_backup) {
+            Setting(R.string.backup_save, "", onClick = actions.onBackup)
+            Line()
+            Setting(R.string.backup_restore, "", onClick = actions.onRestore)
         }
         Group(R.string.settings_updates) {
             Setting(R.string.settings_app, appText(update), enabled = update.step != UpdateState.Step.CHECKING, onClick = actions.onUpdateApp)
@@ -113,6 +117,10 @@ fun SettingsPage(
     when (question) {
         Question.QUALITY -> Ask(R.string.settings_quality, Format.entries, choices.format, { usualText(it) }, close) {
             actions.onChange(choices.copy(format = it))
+        }
+
+        Question.AT_ONCE -> Ask(R.string.settings_at_once, listOf(1, 2, 3), choices.atOnce, { atOnceText(it) }, close) {
+            actions.onChange(choices.copy(atOnce = it))
         }
 
         Question.PLACE -> Ask(R.string.settings_place, Place.entries, choices.place, { resources.getString(placeText(it)) }, close) {
@@ -198,6 +206,9 @@ private fun usualText(format: Format): String {
     val name = formatText(LocalResources.current, format)
     return if (format.kind == Kind.AUDIO) stringResource(R.string.quality_sound, name) else name
 }
+
+@Composable
+private fun atOnceText(count: Int): String = LocalResources.current.getQuantityString(R.plurals.downloads_count, count, count.toString())
 
 private fun placeText(place: Place) = when (place) {
     Place.DOWNLOADS -> R.string.place_downloads

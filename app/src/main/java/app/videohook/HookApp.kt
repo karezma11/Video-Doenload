@@ -4,24 +4,43 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import androidx.core.net.toUri
+import androidx.media3.common.Player
 import app.videohook.data.DownloadItem
 import app.videohook.data.DownloadStore
 import app.videohook.data.History
+import app.videohook.data.LastQueue
+import app.videohook.data.LyricsFinder
 import app.videohook.data.PhoneSongs
+import app.videohook.data.PlayCounts
 import app.videohook.data.Playlists
 import app.videohook.data.Settings
+import app.videohook.data.Spots
 import app.videohook.data.Status
 import app.videohook.data.Thumbs
+import app.videohook.data.Web
 import app.videohook.engine.DownloadEngine
 import app.videohook.engine.Format
 import app.videohook.engine.Streams
+import app.videohook.player.OnAir
+import app.videohook.player.Similar
+import app.videohook.player.SleepTimer
+import app.videohook.player.Sponsors
+import app.videohook.player.Track
 import app.videohook.update.AppUpdater
+import app.videohook.widget.PlayerWidget
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -49,6 +68,32 @@ class HookApp : Application() {
         private set
     lateinit var history: History
         private set
+    lateinit var counts: PlayCounts
+        private set
+    lateinit var spots: Spots
+        private set
+    lateinit var lastQueue: LastQueue
+        private set
+    lateinit var similar: Similar
+        private set
+    lateinit var lyrics: LyricsFinder
+        private set
+    lateinit var subtitles: Subtitles
+        private set
+    val sponsors = Sponsors()
+    val sleep = SleepTimer()
+    val sound get() = settings.sound
+
+    /** The player itself, only while its service runs. */
+    var player: Player? = null
+
+    /** Set by the player's service, for everything outside of the app's own screens. */
+    val onAir = MutableStateFlow<OnAir?>(null)
+
+    private val _notices = MutableSharedFlow<Notice>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val notices: SharedFlow<Notice> = _notices.asSharedFlow()
+    private var forgetting: Job? = null
+
     lateinit var suggestions: Suggestions
         private set
     lateinit var settings: Settings
@@ -74,10 +119,16 @@ class HookApp : Application() {
         store = DownloadStore(File(filesDir, "downloads.json"), scope)
         engine = DownloadEngine(this)
         streams = Streams(scope, look = engine::look)
-        finder = Finder(scope, look = streams::find, search = engine::search)
+        finder = Finder(scope, look = streams::find, search = engine::search, list = engine::playlist)
         songs = PhoneSongs(this, scope)
         playlists = Playlists(File(filesDir, "playlists.json"), scope)
         history = History(File(filesDir, "history.json"), scope)
+        counts = PlayCounts(File(filesDir, "counts.json"), scope)
+        spots = Spots(File(filesDir, "spots.json"), scope)
+        lastQueue = LastQueue(filesDir, scope)
+        lyrics = LyricsFinder(File(filesDir, "lyrics"))
+        subtitles = Subtitles(scope, ask = { engine.captions(it, CAPTION_LANGUAGES) }, read = Web::text)
+        similar = Similar(related = engine::relatedQuietly, search = engine::searchQuietly, source = ::pageOf)
         suggestions = Suggestions(
             File(filesDir, "suggestions.json"), scope,
             related = engine::relatedQuietly, search = engine::searchQuietly, words = ::suggestionWords,
@@ -85,7 +136,22 @@ class HookApp : Application() {
         )
         updater = AppUpdater(this)
         Notifications.createChannels(this)
+        PlayerWidget.follow(this)
     }
+
+    /** The player's screen can still be on its way when this comes, but it shouldn't come up much later. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun tell(notice: Notice) {
+        _notices.tryEmit(notice)
+        forgetting?.cancel()
+        forgetting = scope.launch {
+            delay(3_000)
+            _notices.resetReplayCache()
+        }
+    }
+
+    /** The page that a saved file was downloaded from. */
+    fun pageOf(track: Track): String? = if (track.stream) track.address else store[track.id.substringBefore('/')]?.url
 
     /** Read again each time, since the language can change while the app runs. */
     private fun suggestionWords(reason: Reason, about: String?): String = Settings.applied(this).run {
@@ -150,12 +216,10 @@ class HookApp : Application() {
         updateDownload?.cancel()
     }
 
-    fun download(url: String, format: Format, title: String? = null, seconds: Int? = null) {
-        val item = DownloadItem(
-            id = UUID.randomUUID().toString(), url = url, format = format,
-            title = title, seconds = seconds, addedAt = System.currentTimeMillis(),
-        )
-        store.add(item)
+    /** They are downloaded in the order of [wanted]. */
+    fun download(wanted: List<Wanted>, format: Format) {
+        val now = System.currentTimeMillis()
+        store.add(wanted.map { DownloadItem(UUID.randomUUID().toString(), it.url, format, title = it.title, seconds = it.seconds, addedAt = now) })
         DownloadService.start(this)
     }
 
@@ -184,6 +248,7 @@ class HookApp : Application() {
         if (withFiles) {
             playlists.forget(id)
             history.forget(id)
+            counts.forget(id)
         }
         scope.launch(Dispatchers.IO) {
             thumbs.remove(id)
@@ -194,4 +259,8 @@ class HookApp : Application() {
 
     /** Where the parts of a download wait until they make a whole file. */
     fun workFolder(id: String) = File(filesDir, "work/$id")
+
+    private companion object {
+        val CAPTION_LANGUAGES = listOf("ar", "en")
+    }
 }

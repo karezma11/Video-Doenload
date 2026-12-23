@@ -94,7 +94,7 @@ fun ListRow(list: Playlist, onClick: () -> Unit) {
 }
 
 @Composable
-private fun IconRow(icon: Int, name: String, about: String?, onClick: () -> Unit) = LineRow(name, about, onClick) {
+fun IconRow(icon: Int, name: String, about: String?, onClick: () -> Unit) = LineRow(name, about, onClick) {
     Box(
         Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,

@@ -120,6 +120,19 @@ class DownloadEngine(private val context: Context) {
         if (info.author != null) info else info.copy(author = withTimeoutOrNull(CHANNEL_WAIT_MS) { channel?.await() })
     }
 
+    /** Which subtitles there are for the video at [url]. The languages that matter most come first. */
+    suspend fun captions(url: String, languages: List<String>): List<CaptionTrack> = turns.urgently {
+        running {
+            val output = withEffort(url, Effort.LEAST, { true }, { "" }) { effort -> read(url, YtDlpArgs.captions(languages, effort)) }
+            Captions.tracks(output, languages)
+        }
+    }
+
+    /** The videos of the playlist at [url]. */
+    suspend fun playlist(url: String): Listing = turns.urgently {
+        running { InfoParser.listing(read(url, YtDlpArgs.list(YtDlpArgs.MOST_LISTED))) ?: throw YoutubeDLException("ERROR: No video formats found") }
+    }
+
     suspend fun search(words: String): List<MediaInfo> = turns.urgently { list(YtDlpArgs.searchAddress(words)) }
 
     /** Like [search], for when nobody is waiting: it gives way to [look] and [search], and starts over after them. */

@@ -26,18 +26,23 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Works through the waiting downloads one by one, and keeps going while the app is in the background. */
+/** Works through the waiting downloads, a few at a time, and keeps going while the app is in the background. */
 class DownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val app get() = application as HookApp
     private var worker: Job? = null
     private var lastStartId = 0
     private var wakeLock: PowerManager.WakeLock? = null
+
+    /** The downloads that yt-dlp works on, by their ids. One that was just stopped stays here until it is gone. */
+    private val running = MutableStateFlow(emptySet<String>())
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.applied(base))
 
@@ -55,6 +60,7 @@ class DownloadService : Service() {
                 ACTION_PAUSE -> app.pause(id)
             }
         }
+        if (intent?.action == ACTION_PAUSE_ALL) app.store.items.value.filter { it.isActive }.forEach { app.pause(it.id) }
         if (worker?.isActive != true) worker = scope.launch { work() }
         return START_NOT_STICKY
     }
@@ -74,7 +80,7 @@ class DownloadService : Service() {
         super.onDestroy()
     }
 
-    private fun current() = app.store.items.value.firstOrNull { it.status == Status.RUNNING }
+    private fun current() = app.store.items.value.filter { it.status == Status.RUNNING }
 
     private suspend fun work() {
         val useful = app.store.items.value.filter { it.keepsPart }.map { it.id }.toSet()
@@ -82,15 +88,27 @@ class DownloadService : Service() {
         val notifier = scope.launch { refreshNotification() }
         try {
             while (true) {
-                val item = app.store.nextQueued() ?: break
                 if (app.mayDownload.value) {
-                    holdWakeLock()
-                    download(item)
-                } else {
-                    wakeLock?.takeIf { it.isHeld }?.release()
-                    // Until there is Wi-Fi, or nothing left to wait for.
-                    combine(app.mayDownload, app.store.items) { may, _ -> may || app.store.nextQueued() == null }.first { it }
+                    while (running.value.size < app.settings.choices.value.atOnce) {
+                        val item = app.store.nextQueued(except = running.value) ?: break
+                        holdWakeLock()
+                        running.update { it + item.id }
+                        scope.launch {
+                            try {
+                                download(item)
+                            } finally {
+                                running.update { it - item.id }
+                                if (running.value.isEmpty()) wakeLock?.takeIf { it.isHeld }?.release()
+                            }
+                        }
+                    }
                 }
+                if (running.value.isEmpty() && app.store.nextQueued() == null) break
+                // Until another one can start, or until nothing is left. Without Wi-Fi that can be long.
+                combine(running, app.store.items, app.mayDownload, app.settings.choices) { running, _, may, choices ->
+                    val next = app.store.nextQueued(except = running)
+                    if (next == null) running.isEmpty() && app.store.nextQueued() == null else may && running.size < choices.atOnce
+                }.first { it }
             }
         } finally {
             notifier.cancel()
@@ -188,7 +206,7 @@ class DownloadService : Service() {
         while (true) {
             // Android drops notification updates that come faster than a few per second.
             delay(1_000)
-            val waiting = !app.mayDownload.value && current() == null
+            val waiting = !app.mayDownload.value && current().isEmpty()
             Notifications.notify(this, Notifications.PROGRESS_ID, Notifications.progress(this, current(), waiting))
         }
     }
@@ -204,6 +222,7 @@ class DownloadService : Service() {
     companion object {
         const val ACTION_CANCEL = "app.videohook.CANCEL"
         const val ACTION_PAUSE = "app.videohook.PAUSE"
+        const val ACTION_PAUSE_ALL = "app.videohook.PAUSE_ALL"
         const val EXTRA_ID = "id"
 
         fun start(context: Context) {

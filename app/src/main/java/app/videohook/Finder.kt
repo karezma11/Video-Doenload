@@ -3,6 +3,7 @@ package app.videohook
 import android.util.Log
 import app.videohook.engine.Failure
 import app.videohook.engine.Links
+import app.videohook.engine.Listing
 import app.videohook.engine.MediaInfo
 import com.yausername.youtubedl_android.YoutubeDLException
 import kotlinx.coroutines.CancellationException
@@ -21,6 +22,7 @@ sealed interface Find {
 
     data class Found(val info: MediaInfo) : Find
     data class Results(val list: List<MediaInfo>) : Find
+    data class Listed(val listing: Listing) : Find
     data class Failed(val failure: Failure, val detail: String? = null) : Find
 }
 
@@ -29,6 +31,7 @@ class Finder(
     private val scope: CoroutineScope,
     private val look: suspend (url: String) -> MediaInfo,
     private val search: suspend (words: String) -> List<MediaInfo>,
+    private val list: suspend (url: String) -> Listing,
 ) {
     private val _text = MutableStateFlow("")
     val text: StateFlow<String> = _text.asStateFlow()
@@ -38,8 +41,8 @@ class Finder(
 
     private var job: Job? = null
 
-    // The search to go back to from one of its videos.
-    private var results: Find.Results? = null
+    // The search or playlist to go back to from one of its videos.
+    private var results: Find? = null
 
     /** A link is looked at by itself once typing pauses. Words wait for [go]. */
     fun type(text: String) {
@@ -53,7 +56,7 @@ class Finder(
         if (url != null) {
             job = scope.launch {
                 delay(TYPING_MS)
-                run { Find.Found(look(url)) }
+                run { find(url) }
             }
         }
     }
@@ -62,8 +65,17 @@ class Finder(
         val text = _text.value.trim()
         if (text.isEmpty()) return
         val url = Links.firstUrl(text)
-        start { if (url != null) Find.Found(look(url)) else Find.Results(search(text)).also { results = it } }
+        start { if (url != null) find(url) else Find.Results(search(text)).also { results = it } }
     }
+
+    /** The link to a video in a playlist is about the video. Only the link to the playlist itself is about all of it. */
+    private suspend fun find(url: String): Find {
+        val playlist = Links.playlist(url)
+        return if (playlist != null && Links.videoId(url) == null) Find.Listed(list(playlist)).also { results = it } else Find.Found(look(url))
+    }
+
+    /** Shows the whole playlist at [url]. */
+    fun openPlaylist(url: String) = start { Find.Listed(list(url)).also { results = it } }
 
     /** Shows one of the results with its qualities. */
     fun open(result: MediaInfo) = start { Find.Found(look(result.url)) }

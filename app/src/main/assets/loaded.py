@@ -61,14 +61,15 @@ loaded = {}
 
 
 def leave_out_captions():
-    """Two thirds of the work on a YouTube video is listing its captions in every language, unused here."""
+    """Two thirds of the work on a YouTube video is listing its captions, which few requests ask for."""
     from yt_dlp.extractor.youtube import YoutubeIE
     original = YoutubeIE._extract_player_responses
 
-    def responses(*args, **kwargs):
-        found = original(*args, **kwargs)
-        for response in found[0]:
-            response.pop('captions', None)
+    def responses(self, *args, **kwargs):
+        found = original(self, *args, **kwargs)
+        if not self.get_param('writesubtitles'):
+            for response in found[0]:
+                response.pop('captions', None)
         return found
 
     YoutubeIE._extract_player_responses = responses

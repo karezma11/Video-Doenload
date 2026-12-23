@@ -5,7 +5,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,8 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -64,6 +61,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -72,8 +70,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.videohook.Notice
 import app.videohook.R
+import app.videohook.data.Lyrics
 import app.videohook.data.PhoneSongs
+import app.videohook.data.Sound
+import app.videohook.engine.CaptionTrack
 import app.videohook.player.NowPlaying
 import app.videohook.player.PlayFailure
 import app.videohook.player.Queued
@@ -81,6 +83,7 @@ import app.videohook.player.Repeat
 import app.videohook.player.Track
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 class PlayerActions(
     val onToggle: () -> Unit = {},
@@ -105,9 +108,24 @@ class PlayerActions(
     val onOpen: () -> Unit = {},
     val onHide: () -> Unit = {},
     val onStop: () -> Unit = {},
+    val onSleepAfter: (minutes: Int) -> Unit = {},
+    val onSleepAtEnd: () -> Unit = {},
+    val onSleepOff: () -> Unit = {},
+    val onSound: (Sound) -> Unit = {},
+    val onEndless: (Boolean) -> Unit = {},
+    /** Asks the site which subtitles it has. */
+    val onLookForCaptions: () -> Unit = {},
+    val onCaptions: (CaptionTrack?) -> Unit = {},
+    /** Leaves the video in a small window. */
+    val onFloat: () -> Unit = {},
+    val onCut: (Track) -> Unit = {},
+    val findLyrics: suspend (Track) -> Lyrics? = { null },
+    /** Where it is right now, for what has to be on time. */
+    val position: () -> Long = { 0 },
+    val notices: Flow<Notice> = emptyFlow(),
+    val volume: Dial = Dial(),
+    val brightness: Dial = Dial(),
 )
-
-private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
 /** The whole player. [video] draws the moving picture into the space it is given. */
 @Composable
@@ -117,15 +135,37 @@ fun PlayerScreen(
     queue: Flow<List<Queued>>,
     fullscreen: Boolean,
     actions: PlayerActions,
+    extras: PlayerExtras = PlayerExtras(),
     video: @Composable (Modifier) -> Unit,
 ) {
-    if (fullscreen) FullscreenPlayer(now, actions, video) else PagePlayer(now, favorite, queue, actions, video)
+    var more by rememberSaveable { mutableStateOf(false) }
+    if (fullscreen) FullscreenPlayer(now, actions, extras, { more = true }, video) else PagePlayer(now, favorite, queue, actions, extras, { more = true }, video)
+    if (more) MoreSheet(now, extras, actions, onClose = { more = false })
+}
+
+/** Nothing but the video, for the small window over other apps. */
+@Composable
+fun FloatingPlayer(now: NowPlaying, extras: PlayerExtras, actions: PlayerActions, video: @Composable (Modifier) -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        video(Modifier.aspectRatio(now.shape ?: (16f / 9f)))
+        CaptionLine(extras.subtitles.cues, actions.position, 9.sp, Modifier.padding(4.dp))
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PagePlayer(now: NowPlaying, favorite: Boolean, queue: Flow<List<Queued>>, actions: PlayerActions, video: @Composable (Modifier) -> Unit) {
+private fun PagePlayer(
+    now: NowPlaying, favorite: Boolean, queue: Flow<List<Queued>>, actions: PlayerActions, extras: PlayerExtras, onMore: () -> Unit,
+    video: @Composable (Modifier) -> Unit,
+) {
     var showQueue by rememberSaveable { mutableStateOf(false) }
+    var lyrics by rememberSaveable { mutableStateOf(false) }
+
+    @Composable
+    fun scene(modifier: Modifier) = Scene(now, lyrics, actions, extras, video, modifier)
+
+    @Composable
+    fun about() = About(now, favorite, lyrics, actions, onLyrics = { lyrics = it }, onQueue = { showQueue = true }, onMore = onMore)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 20.dp),
@@ -145,13 +185,13 @@ private fun PagePlayer(now: NowPlaying, favorite: Boolean, queue: Flow<List<Queu
             BoxWithConstraints(Modifier.weight(1f)) {
                 if (maxWidth > maxHeight) {
                     Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Scene(now, actions, video, Modifier.weight(1f).fillMaxHeight())
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { About(now, favorite, actions) { showQueue = true } }
+                        scene(Modifier.weight(1f).fillMaxHeight())
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { about() }
                     }
                 } else {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Scene(now, actions, video, Modifier.weight(1f).fillMaxWidth())
-                        About(now, favorite, actions) { showQueue = true }
+                        scene(Modifier.weight(1f).fillMaxWidth())
+                        about()
                     }
                 }
             }
@@ -160,20 +200,26 @@ private fun PagePlayer(now: NowPlaying, favorite: Boolean, queue: Flow<List<Queu
     if (showQueue) {
         ModalBottomSheet(onDismissRequest = { showQueue = false }, containerColor = MaterialTheme.colorScheme.surface) {
             val list by queue.collectAsStateWithLifecycle(emptyList())
-            QueueList(list, now, actions)
+            QueueList(list, now, actions, extras.endless)
         }
     }
 }
 
-/** The video, the cover, or what went wrong. */
+/** The video, the cover, the words of the song, or what went wrong. */
 @Composable
-private fun Scene(now: NowPlaying, actions: PlayerActions, video: @Composable (Modifier) -> Unit, modifier: Modifier) {
+private fun Scene(now: NowPlaying, lyrics: Boolean, actions: PlayerActions, extras: PlayerExtras, video: @Composable (Modifier) -> Unit, modifier: Modifier) {
     Box(modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
         val frame = Modifier.clip(RoundedCornerShape(20.dp))
         when {
             now.failure != null -> Problem(now.failure, actions)
-            now.shape != null -> Box(frame.background(Color.Black).aspectRatio(now.shape), contentAlignment = Alignment.Center) {
+            lyrics -> {
+                video(Modifier.size(1.dp))
+                LyricsView(now.track, actions.findLyrics, actions.position, actions.onSeek, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+            }
+
+            now.shape != null -> VideoTouch(actions, frame.background(Color.Black).aspectRatio(now.shape)) {
                 video(Modifier.fillMaxSize())
+                CaptionLine(extras.subtitles.cues, actions.position, 14.sp, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp))
                 if (now.waiting) Waiting(Color.White)
                 Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color(0x73000000), CircleShape)) {
                     Action(R.drawable.ic_fullscreen, R.string.fullscreen, tint = Color.White) { actions.onFullscreen(true) }
@@ -192,12 +238,16 @@ private fun Scene(now: NowPlaying, actions: PlayerActions, video: @Composable (M
                 if (now.waiting) Box(Modifier.background(Color(0x73000000), CircleShape).padding(8.dp)) { Waiting(Color.White) }
             }
         }
+        NoticeLine(actions.notices)
     }
 }
 
 /** The name of what is playing, and all buttons for it. */
 @Composable
-private fun About(now: NowPlaying, favorite: Boolean, actions: PlayerActions, onQueue: () -> Unit) {
+private fun About(
+    now: NowPlaying, favorite: Boolean, lyrics: Boolean, actions: PlayerActions,
+    onLyrics: (Boolean) -> Unit, onQueue: () -> Unit, onMore: () -> Unit,
+) {
     Row(Modifier.column(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
@@ -237,9 +287,10 @@ private fun About(now: NowPlaying, favorite: Boolean, actions: PlayerActions, on
                 Repeat.ONE -> R.string.repeat_one
             },
         ) { actions.onRepeat(now.repeat.next()) }
-        Speed(now.speed, actions.onSpeed)
+        Toggle(R.drawable.ic_lyrics, R.string.lyrics, lyrics, if (lyrics) R.string.toggle_on else R.string.toggle_off) { onLyrics(!lyrics) }
         now.page?.let { page -> Action(R.drawable.ic_download, R.string.download, tint = MaterialTheme.colorScheme.onSurfaceVariant) { actions.onDownload(page) } }
         Action(R.drawable.ic_queue, R.string.queue, tint = MaterialTheme.colorScheme.onSurfaceVariant, onClick = onQueue)
+        Action(R.drawable.ic_more, R.string.more, tint = MaterialTheme.colorScheme.onSurfaceVariant, onClick = onMore)
     }
 }
 
@@ -258,7 +309,7 @@ private fun Toggle(icon: Int, label: Int, on: Boolean, state: Int, onClick: () -
 
 /** What is still to come, with the current one marked. */
 @Composable
-fun QueueList(queue: List<Queued>, now: NowPlaying, actions: PlayerActions) {
+fun QueueList(queue: List<Queued>, now: NowPlaying, actions: PlayerActions, endless: Boolean = true) {
     val state = rememberLazyListState(queue.indexOfFirst { it.index == now.index }.coerceAtLeast(0))
     LaunchedEffect(queue.isEmpty()) { queue.indexOfFirst { it.index == now.index }.takeIf { it > 0 }?.let { state.scrollToItem(it) } }
     // The same song can be in the queue more than once.
@@ -275,6 +326,7 @@ fun QueueList(queue: List<Queued>, now: NowPlaying, actions: PlayerActions) {
             }
             TextButton(onClick = { actions.onAdd(queue.map { it.track }) }, enabled = queue.isNotEmpty()) { Text(stringResource(R.string.list_add_to)) }
         }
+        SwitchRow(R.string.endless, R.string.endless_hint, endless, actions.onEndless, Modifier.column(), sides = 20.dp)
         LazyColumn(
             state = state,
             contentPadding = PaddingValues(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 20.dp),
@@ -302,7 +354,7 @@ fun QueueList(queue: List<Queued>, now: NowPlaying, actions: PlayerActions) {
 
 /** Only the video. A tap shows the controls, which leave by themselves while it plays. */
 @Composable
-private fun FullscreenPlayer(now: NowPlaying, actions: PlayerActions, video: @Composable (Modifier) -> Unit) {
+private fun FullscreenPlayer(now: NowPlaying, actions: PlayerActions, extras: PlayerExtras, onMore: () -> Unit, video: @Composable (Modifier) -> Unit) {
     var controls by remember { mutableStateOf(true) }
     LaunchedEffect(controls, now.playing, now.id) {
         if (controls && now.playing) {
@@ -310,18 +362,24 @@ private fun FullscreenPlayer(now: NowPlaying, actions: PlayerActions, video: @Co
             controls = false
         }
     }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = stringResource(R.string.player)) { controls = !controls },
-        contentAlignment = Alignment.Center,
+    val name = stringResource(R.string.player)
+    VideoTouch(
+        actions,
+        Modifier.fillMaxSize().background(Color.Black).semantics {
+            onClick(name) {
+                controls = !controls
+                true
+            }
+        },
+        slides = true, onTap = { controls = !controls },
     ) {
         if (now.failure != null) {
             Surface(shape = RoundedCornerShape(16.dp)) { Problem(now.failure, actions) }
         } else {
             video(Modifier.aspectRatio(now.shape ?: (16f / 9f)))
         }
+        // Above the line of time while that is there.
+        CaptionLine(extras.subtitles.cues, actions.position, 20.sp, Modifier.padding(start = 40.dp, end = 40.dp, bottom = if (controls) 92.dp else 24.dp))
         if (now.waiting) Waiting(Color.White)
         AnimatedVisibility(controls, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             Column(
@@ -337,12 +395,14 @@ private fun FullscreenPlayer(now: NowPlaying, actions: PlayerActions, video: @Co
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    Action(R.drawable.ic_more, R.string.more, tint = Color.White, onClick = onMore)
                     Action(R.drawable.ic_fullscreen_exit, R.string.fullscreen_exit, tint = Color.White) { actions.onFullscreen(false) }
                 }
                 Controls(now, actions, Color.White, Modifier.fillMaxWidth())
                 Timeline(now, actions, Modifier.fillMaxWidth(), Color.White)
             }
         }
+        NoticeLine(actions.notices, Modifier.padding(top = 40.dp))
     }
 }
 
@@ -438,29 +498,6 @@ private fun Jump(icon: Int, label: Int, color: Color, onClick: () -> Unit) {
         Box(contentAlignment = Alignment.Center) {
             Icon(painterResource(icon), stringResource(label), Modifier.size(34.dp), tint = color)
             Text("10", fontSize = 9.sp, lineHeight = 9.sp, color = color, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 3.dp))
-        }
-    }
-}
-
-@Composable
-private fun Speed(speed: Float, onSpeed: (Float) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    fun text(value: Float) = "${if (value % 1f == 0f) value.toInt().toString() else value.toString()}x"
-    Box {
-        val label = "${stringResource(R.string.speed_label)} ${text(speed)}"
-        TextButton(onClick = { open = true }, Modifier.semantics { contentDescription = label }) {
-            Text(text(speed), color = if (speed == 1f) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
-        }
-        DropdownMenu(open, onDismissRequest = { open = false }, shape = RoundedCornerShape(14.dp)) {
-            speeds.forEach { value ->
-                DropdownMenuItem(
-                    text = { Text(text(value), color = if (value == speed) MaterialTheme.colorScheme.primary else Color.Unspecified) },
-                    onClick = {
-                        open = false
-                        onSpeed(value)
-                    },
-                )
-            }
         }
     }
 }

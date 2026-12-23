@@ -23,21 +23,31 @@ class MediaSaver(private val context: Context, private val place: Place = Place.
 
     @Throws(IOException::class)
     fun save(file: File): SavedFile =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveToMediaStore(file) else saveToFolder(file)
+        directory(mimeType(file)).let { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveToMediaStore(file, it) else saveToFolder(file, it) }
+
+    /** Puts a sound where the phone's settings look for ringtones. */
+    @Throws(IOException::class)
+    fun saveRingtone(file: File): SavedFile {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return saveToMediaStore(file, Environment.DIRECTORY_RINGTONES)
+        val saved = saveToFolder(file, Environment.DIRECTORY_RINGTONES)
+        context.contentResolver.update(Uri.parse(saved.uri), ContentValues().apply { put(MediaStore.Audio.Media.IS_RINGTONE, true) }, null, null)
+        return saved
+    }
 
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
-    private fun saveToMediaStore(file: File): SavedFile {
+    private fun saveToMediaStore(file: File, directory: String): SavedFile {
         val resolver = context.contentResolver
         val mime = mimeType(file)
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "${directory(mime)}/$FOLDER")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "$directory/$FOLDER")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
+            if (directory == Environment.DIRECTORY_RINGTONES) put(MediaStore.Audio.Media.IS_RINGTONE, true)
         }
-        val collection = when (directory(mime)) {
+        val collection = when (directory) {
             Environment.DIRECTORY_MOVIES -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            Environment.DIRECTORY_MUSIC -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            Environment.DIRECTORY_MUSIC, Environment.DIRECTORY_RINGTONES -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
             else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
         }
         val uri = resolver.insert(collection, values)
@@ -55,8 +65,8 @@ class MediaSaver(private val context: Context, private val place: Place = Place.
 
     /** Android 9 and older. */
     @Suppress("DEPRECATION")
-    private fun saveToFolder(file: File): SavedFile {
-        val folder = File(Environment.getExternalStoragePublicDirectory(directory(mimeType(file))), FOLDER)
+    private fun saveToFolder(file: File, directory: String): SavedFile {
+        val folder = File(Environment.getExternalStoragePublicDirectory(directory), FOLDER)
         if (!folder.isDirectory && !folder.mkdirs()) throw SecurityException("Cannot write to $folder")
         val target = generateSequence(0) { it + 1 }
             .map { n -> if (n == 0) file.name else "${file.nameWithoutExtension} ($n).${file.extension}" }

@@ -1,0 +1,146 @@
+package app.videohook.data
+
+import app.videohook.player.Track
+import java.io.File
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.Collections
+import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** One line of a song. Without [atMs], nobody knows when it is sung. */
+data class LyricsLine(val atMs: Long?, val text: String)
+
+data class Lyrics(val lines: List<LyricsLine>) {
+    /** Whether the lines can move with the song. */
+    val isTimed = lines.any { it.atMs != null }
+
+    /** The line that is sung at [positionMs], or -1 before the first. */
+    fun at(positionMs: Long): Int = lines.indexOfLast { it.atMs != null && it.atMs <= positionMs }
+
+    companion object {
+        private val time = Regex("""\[(\d+):(\d{1,2})(?:[.:](\d{1,3}))?]""")
+        private val wordTime = Regex("""<\d+:\d{1,2}(?:[.:]\d{1,3})?>""")
+        private val tag = Regex("""^\[[a-zA-Z#]+:.*]$""")
+
+        /** The usual form of timed lyrics, such as "[01:23.45] words". A line can have several times. */
+        fun timed(text: String): Lyrics = Lyrics(
+            text.lines().map { it.trim() }.filterNot { tag.matches(it) }.flatMap { line ->
+                val times = generateSequence(time.matchAt(line, 0)) { time.matchAt(line, it.range.last + 1) }.toList()
+                val words = line.drop(times.lastOrNull()?.range?.last?.plus(1) ?: 0).replace(wordTime, "").trim()
+                times.map { LyricsLine(milliseconds(it), words) }
+            }.sortedBy { it.atMs }.withoutDoubleGaps(),
+        )
+
+        fun plain(text: String) = Lyrics(text.lines().map { LyricsLine(null, it.trim()) }.withoutDoubleGaps())
+
+        private fun milliseconds(match: MatchResult): Long {
+            val (minutes, seconds, rest) = match.destructured
+            return minutes.toLong() * 60_000 + seconds.toLong() * 1000 + rest.padEnd(3, '0').take(3).toLong()
+        }
+
+        private fun List<LyricsLine>.withoutDoubleGaps() =
+            filterIndexed { index, line -> line.text.isNotEmpty() || (index > 0 && this[index - 1].text.isNotEmpty() && index < lastIndex) }
+    }
+}
+
+/** Takes the names of songs apart, as people write them above their videos. */
+object SongNames {
+    private val brackets = Regex("""[(\[{【].*?[)\]}】]""")
+    private val separator = Regex("""\s+[-–—|:~/]+\s+|[|｜]|\s-|-\s""")
+    private val noise = Regex(
+        """\b(official|music|video|lyrics?|audio|clip|hd|hq|4k|8k|visuali[sz]er|full|exclusive|remaster(ed)?|live|cover|karaoke|ft|feat)\b\.?|""" +
+            """(?<!\p{L})(فيديو كليب|فيديو|كليب|الكليب|حصريا|حصريًا|حصري|كلمات|بالكلمات|مع الكلمات|الرسمي|أغنية|اغنية|جودة عالية|النسخة الأصلية|كاملة)(?!\p{L})|\b(19|20)\d\d\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val channel = Regex("""\s+-\s+Topic$|VEVO$|\bofficial\b|\bchannel\b|\bmusic\b|(?<!\p{L})(قناة|الرسمية|الرسمي)(?!\p{L})""", RegexOption.IGNORE_CASE)
+    private val others = Regex("""[^\p{L}\p{N}]+""")
+
+    /** What to ask for, the most exact first. */
+    fun questions(title: String, author: String): List<String> {
+        val bare = title.replace(brackets, " ").ifBlank { title }
+        val parts = bare.split(separator).map { it.replace(noise, " ").tidy() }.filter { it.isNotEmpty() }
+        val name = author.replace(channel, " ").tidy()
+        val first = parts.take(2).joinToString(" ")
+        return listOf(
+            // The name of the singer often stands in the title too.
+            if (words(name).all { it in words(first) }) first else "${parts.firstOrNull().orEmpty()} $name",
+            first,
+            // Many titles say the same in Arabic and in Latin letters.
+            parts.drop(2).take(2).joinToString(" "),
+            parts.firstOrNull().orEmpty(),
+        ).map { it.tidy() }.filter { it.length > 1 }.distinct()
+    }
+
+    /** Whether a song called [found] can be the one in [title]. */
+    fun fits(found: String, title: String): Boolean {
+        val wanted = words(title)
+        val words = words(found.replace(brackets, " ").ifBlank { found })
+        return words.isNotEmpty() && words.count { it in wanted } * 2 >= words.size
+    }
+
+    fun words(text: String): Set<String> = plain(text).replace("'", "").replace("’", "").split(others).filter { it.isNotEmpty() }.toSet()
+
+    private fun String.tidy() = trim { !it.isLetterOrDigit() }.replace(Regex("""\s+"""), " ")
+}
+
+/** Asks lrclib.net for the words of a song, and keeps the answer on the phone. It only gets the names. */
+class LyricsFinder(
+    private val folder: File,
+    private val read: suspend (address: String) -> String = Web::text,
+) {
+    // Until the app is closed. Somebody may add them by the next time.
+    private val without: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+
+    /** Null when nobody wrote them down yet. */
+    @Throws(IOException::class)
+    suspend fun of(track: Track): Lyrics? {
+        if (track.key in without) return null
+        val file = JsonLyrics(File(folder, "${Web.hash(track.key).take(24)}.json"))
+        withContext(Dispatchers.IO) { file.read() }?.let { return it }
+        for (question in SongNames.questions(track.title, track.author).take(MOST_QUESTIONS)) {
+            val answer = read("https://lrclib.net/api/search?q=${URLEncoder.encode(question, "UTF-8")}")
+            val found = choose(answer, "${track.title} ${track.author}", track.seconds) ?: continue
+            withContext(Dispatchers.IO) { file.write(found) }
+            return found
+        }
+        without += track.key
+        return null
+    }
+
+    private class JsonLyrics(private val file: File) {
+        fun read(): Lyrics? = try {
+            if (file.exists()) Lyrics(JSONArray(file.readText()).mapObjects { LyricsLine(it.optLong("at", -1).takeIf { at -> at >= 0 }, it.optString("text")) }) else null
+        } catch (_: Exception) {
+            null
+        }
+
+        fun write(lyrics: Lyrics) {
+            try {
+                file.parentFile?.mkdirs()
+                file.writeText(lyrics.lines.toJsonArray { JSONObject().putOpt("at", it.atMs).put("text", it.text) }.toString())
+            } catch (_: IOException) {
+                // They are only asked for again.
+            }
+        }
+    }
+
+    companion object {
+        private const val MOST_QUESTIONS = 3
+
+        /** Lines for a longer or shorter recording would come at the wrong time. */
+        private const val SAME_SECONDS = 4
+
+        /** Timed lyrics that fit the length, or else the words alone. */
+        fun choose(answer: String, title: String, seconds: Int?): Lyrics? {
+            val found = JSONArray(answer).mapObjects { it }.filter { SongNames.fits(it.optString("trackName"), title) }
+            fun distance(json: JSONObject) = if (seconds == null) 0.0 else abs(json.optDouble("duration", 0.0) - seconds)
+            val timed = found.filter { it.text("syncedLyrics") != null }.minByOrNull(::distance)
+            timed?.takeIf { distance(it) <= SAME_SECONDS }?.let { best -> Lyrics.timed(best.text("syncedLyrics")!!).takeIf { it.isTimed }?.let { return it } }
+            return found.filter { it.text("plainLyrics") != null }.minByOrNull(::distance)?.text("plainLyrics")?.let(Lyrics::plain)
+        }
+    }
+}

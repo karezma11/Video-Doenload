@@ -69,7 +69,7 @@ import app.videohook.player.Track
 
 /** A list that is open on the music page. */
 data class MusicPlace(val kind: Kind, val key: String) {
-    enum class Kind { LIST, ARTIST, ALBUM, /** Choosing songs for a playlist. */ PICK }
+    enum class Kind { LIST, ARTIST, ALBUM, /** Choosing songs for a playlist. */ PICK, /** The two that make themselves. */ MOST, NEWEST }
 
     /** Where the back button leads. Null is the page itself. */
     fun parent() = if (kind == Kind.PICK) MusicPlace(Kind.LIST, key) else null
@@ -114,6 +114,8 @@ fun MusicPage(
     lists: List<Playlist>,
     /** What was played, to choose from next to the songs on the phone. */
     recent: List<Track>,
+    /** What was listened to the most, in that order. */
+    most: List<Track>,
     marks: Marks,
     place: MusicPlace?,
     padding: PaddingValues,
@@ -123,7 +125,11 @@ fun MusicPage(
     val kept = rememberSaveableStateHolder()
     kept.SaveableStateProvider(place?.save() ?: "tabs") {
         when (place?.kind) {
-            null -> MusicTabs(phone, lists, marks, padding, actions)
+            null -> MusicTabs(phone, lists, most, marks, padding, actions)
+            MusicPlace.Kind.MOST -> OpenAutomatic(R.string.list_most, R.drawable.ic_most, most, R.string.list_most_empty, marks, padding, actions)
+            MusicPlace.Kind.NEWEST -> OpenAutomatic(
+                R.string.list_newest, R.drawable.ic_newest, remember(phone) { newest(phone) }, R.string.music_empty, marks, padding, actions,
+            )
             MusicPlace.Kind.ARTIST -> OpenGroup(remember(phone) { phone.songs.artists() }, place, R.string.unknown_artist, marks, padding, actions)
             MusicPlace.Kind.ALBUM -> OpenGroup(remember(phone) { phone.songs.albums() }, place, R.string.unknown_album, marks, padding, actions)
             MusicPlace.Kind.LIST -> lists.firstOrNull { it.id == place.key }?.let { OpenPlaylist(it, marks, padding, actions) }
@@ -133,7 +139,7 @@ fun MusicPage(
 }
 
 @Composable
-private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, marks: Marks, padding: PaddingValues, actions: MusicActions) {
+private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, most: List<Track>, marks: Marks, padding: PaddingValues, actions: MusicActions) {
     var tab by rememberSaveable { mutableStateOf(MusicTab.SONGS) }
     var words by rememberSaveable { mutableStateOf<String?>(null) }
     var order by rememberSaveable { mutableStateOf(SongOrder.NAME) }
@@ -193,7 +199,16 @@ private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, marks: Marks, pa
         when {
             tab == MusicTab.LISTS -> {
                 item(key = "new") { NewListRow { naming = true } }
-                listRows(lists)
+                listRows(lists.take(1))
+                item(key = "most") {
+                    IconRow(R.drawable.ic_most, stringResource(R.string.list_most), songsText(most.size)) { actions.onOpen(MusicPlace(MusicPlace.Kind.MOST, "")) }
+                }
+                if (phone.songs.isNotEmpty()) {
+                    item(key = "newest") {
+                        IconRow(R.drawable.ic_newest, stringResource(R.string.list_newest), songsText(minOf(phone.songs.size, NEWEST))) { actions.onOpen(MusicPlace(MusicPlace.Kind.NEWEST, "")) }
+                    }
+                }
+                listRows(lists.drop(1))
             }
 
             phone !is PhoneMusic.Ready -> item(key = "phone") { NotReady(phone, actions.onAllow) }
@@ -275,6 +290,23 @@ private fun OpenGroup(groups: List<SongGroup>, place: MusicPlace, unknown: Int, 
     val tracks = remember(group) { group.songs.map { it.track } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, horizontalAlignment = Alignment.CenterHorizontally) {
         heading(group.name, unknown, tracks, if (place.kind == MusicPlace.Kind.ARTIST) R.drawable.ic_person else R.drawable.ic_album, actions)
+        itemsIndexed(tracks, key = { _, track -> track.key }) { index, track ->
+            TrackRow(track, marks, actions.tracks, onPlay = { actions.tracks.onPlay(tracks, index, null) })
+        }
+    }
+}
+
+/** How many songs count as new. */
+private const val NEWEST = 50
+
+private fun newest(phone: PhoneMusic): List<Track> = phone.songs.ordered(SongOrder.NEWEST).take(NEWEST).map(Song::track)
+
+/** A list that nobody has to look after. */
+@Composable
+private fun OpenAutomatic(name: Int, icon: Int, tracks: List<Track>, empty: Int, marks: Marks, padding: PaddingValues, actions: MusicActions) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, horizontalAlignment = Alignment.CenterHorizontally) {
+        heading(null, name, tracks, icon, actions)
+        if (tracks.isEmpty()) item(key = "empty") { EmptyText(stringResource(empty)) }
         itemsIndexed(tracks, key = { _, track -> track.key }) { index, track ->
             TrackRow(track, marks, actions.tracks, onPlay = { actions.tracks.onPlay(tracks, index, null) })
         }

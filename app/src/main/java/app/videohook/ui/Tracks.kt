@@ -50,6 +50,7 @@ class TrackActions(
     /** Offers the qualities of a streamed one. */
     val onDownload: (page: String) -> Unit = {},
     val onShare: (Track) -> Unit = {},
+    val onCut: (Track) -> Unit = {},
 )
 
 /** What is special about some of the tracks in a list, by [Track.key]. */
@@ -67,7 +68,10 @@ fun TrackMenu(open: Boolean, onClose: () -> Unit, track: Track, marks: Marks, ac
             add((if (favorite) R.string.favorite_remove else R.string.favorite_add) to { actions.onFavorite(track) })
             add(R.string.list_add_to to { actions.onAdd(listOf(track)) })
             if (track.stream) add(R.string.download to { actions.onDownload(track.address) })
-            if (PhoneSongs.isSong(track.address)) add(R.string.share to { actions.onShare(track) })
+            if (PhoneSongs.isSong(track.address)) {
+                add(R.string.cut to { actions.onCut(track) })
+                add(R.string.share to { actions.onShare(track) })
+            }
         }
         choices.forEach { (name, action) ->
             DropdownMenuItem(
