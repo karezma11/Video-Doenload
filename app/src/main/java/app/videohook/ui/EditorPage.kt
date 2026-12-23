@@ -85,8 +85,10 @@ fun EditorPage(projects: List<Project>, styles: List<Style>, padding: PaddingVal
     val query = words.orEmpty().trim()
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val templates = remember(query, group, favorites, configuration) {
-        if (query.isEmpty()) Group.templates(group, favorites) else searchTemplates(context, query)
+    val searches = words != null
+    val search = remember(searches, configuration) { if (searches) TemplateSearch(context) else null }
+    val templates = remember(query, group, favorites, search) {
+        if (query.isEmpty() || search == null) Group.templates(group, favorites) else search.find(query)
     }
     val own = query.isEmpty() && group == Group.OWN
     LazyVerticalGrid(

@@ -32,17 +32,21 @@ internal fun RowScope.Groups(chosen: String, favorites: Boolean, own: Boolean, o
     Kind.entries.forEach { Choice(stringResource(it.title), chosen == it.name) { onGroup(it.name) } }
 }
 
-/** The templates that have all of [words], however they are spelled, in their title, what they are about, or their kind. Those with the words in the title come first. */
-internal fun searchTemplates(context: Context, words: String): List<Template> {
-    val wanted = plain(words).split(' ', '\n').filter(String::isNotBlank)
-    if (wanted.isEmpty()) return Template.entries
-    return Template.entries.mapNotNull { template ->
-        val title = plain(context.getString(template.title))
-        val all = title + " " + plain(context.getString(template.about)) + " " + plain(context.getString(template.kind.title))
-        when {
-            wanted.all { it in title } -> template to 0
-            wanted.all { it in all } -> template to 1
-            else -> null
+/** Finds templates by words. What they are called is made ready once, and not again with every letter that someone types. */
+internal class TemplateSearch(context: Context) {
+    private class Known(val template: Template, val title: String, val all: String)
+
+    private val known = Kind.entries.associateWith { plain(context.getString(it.title)) }.let { kinds ->
+        Template.entries.map { template ->
+            val title = plain(context.getString(template.title))
+            Known(template, title, "$title ${plain(context.getString(template.about))} ${kinds[template.kind]}")
         }
-    }.sortedBy { it.second }.map { it.first }
+    }
+
+    /** The templates that have all of [words], however they are spelled, in their title, what they are about, or their kind. Those with the words in the title come first. */
+    fun find(words: String): List<Template> {
+        val wanted = plain(words).split(' ', '\n').filter(String::isNotBlank)
+        val (named, others) = known.filter { one -> wanted.all { it in one.all } }.partition { one -> wanted.all { it in one.title } }
+        return (named + others).map { it.template }
+    }
 }

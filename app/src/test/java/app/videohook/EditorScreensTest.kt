@@ -54,7 +54,7 @@ import app.videohook.ui.Page
 import app.videohook.ui.SongChoice
 import app.videohook.ui.TemplateDetails
 import app.videohook.ui.Tool
-import app.videohook.ui.searchTemplates
+import app.videohook.ui.TemplateSearch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -154,12 +154,13 @@ class EditorScreensTest : ScreenTest() {
     @Test
     fun `a search ignores how the letters are written`() {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
-        val bag = searchTemplates(context, "تذكره سفر")
+        val search = TemplateSearch(context)
+        val bag = search.find("تذكره سفر")
         assertEquals("BOARDING_PASS", bag.first().name)
-        assertEquals(bag.map { it.name }, searchTemplates(context, "تِذكرة  سَفر ").map { it.name })
-        assertEquals(Template.entries.size, searchTemplates(context, " ").size)
+        assertEquals(bag.map { it.name }, search.find("تِذكرة  سَفر ").map { it.name })
+        assertEquals(Template.entries.size, search.find(" ").size)
         // Also by the kind.
-        assertTrue(searchTemplates(context, text(Kind.FAITH.title)).size >= Template.entries.count { it.kind == Kind.FAITH })
+        assertTrue(search.find(text(Kind.FAITH.title)).size >= Template.entries.count { it.kind == Kind.FAITH })
     }
 
     @Test
