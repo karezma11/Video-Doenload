@@ -34,9 +34,9 @@
 
 ### المحرر
 
-فيه 41 قالب جاهز في 6 أقسام: إيقاع، وسينما، وصور، ومناسبات، ويوميات، وكلمات. الضغط على قالب بيعرضه وهو شغال، وبعده اختيار الصور ومقاطع الفيديو بالترتيب. القالب بيقبل أي عدد، ولو فيديو واحد طويل بياخد منه لقطات من أماكن مختلفة. تغيير القالب بعد كده مش بيضيّع المقاطع.
+فيه 273 قالب جاهز في 17 قسم: إيقاع، وسينما، ومؤثرات، وصور، ومناسبات، وإسلامية، وحب وزفاف، وعائلة وأطفال، وسفر وطبيعة، ويوميات، وطعام وقهوة، ورياضة وسيارات، وأناقة وجمال، وكلاسيكية، وكلمات، وتجارة وتسويق، ومقدمات وخواتيم. زرار البحث فوق بيلاقي القالب بأي كلمة من اسمه أو وصفه، وزرار القلب بيحفظه في المفضلة. الضغط على قالب بيعرضه وهو شغال، وبعده اختيار الصور ومقاطع الفيديو بالترتيب. القالب بيقبل أي عدد، ولو فيديو واحد طويل بياخد منه لقطات من أماكن مختلفة. تغيير القالب بعد كده مش بيضيّع المقاطع.
 
-كل حاجة في القالب بتتعدّل: القص والتقسيم والترتيب، والسرعة، والحركة، والانتقالات، والنصوص، والألوان، والإطار، والمؤثرات، والأبعاد. و**حفظ قالبًا** بيحفظ الأسلوب كله من غير الصور لاستخدامه مرة تانية.
+كل حاجة في القالب بتتعدّل: القص والتقسيم والترتيب، والسرعة، والحركة، والانتقالات، والنصوص، والألوان، والإطار ولونه، والمؤثرات، والزينة، والأبعاد. و**حفظ قالبًا** بيحفظ الأسلوب كله من غير الصور لاستخدامه مرة تانية.
 
 - **الأغنية** من الموبايل أو التنزيلات أو أي ملف. **تبديل المقاطع مع الإيقاع** بيسمع الأغنية ويلاقي دقاتها، ولو مفيش إيقاع واضح بيقول كده.
 - **المشاريع** بتتحفظ لوحدها. الصور بتتنسخ جوه التطبيق، والفيديوهات بتفضل في مكانها، فلو اتمسحت من الموبايل المشروع بيكمل من غيرها.
@@ -157,4 +157,4 @@ signing/signing.properties    # storeFile وstorePassword وkeyAlias
 - بيانات [SponsorBlock](https://sponsor.ajay.app) برخصة [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
 - [LRCLIB](https://lrclib.net) لكلمات الأغاني
 - خط [Readex Pro](https://github.com/ThomasJockin/readexpro) برخصة [OFL](licenses/ReadexPro-OFL.txt)
-- خطوط المحرر، كلها برخصة OFL: [Tajawal](licenses/Tajawal-OFL.txt) و[Reem Kufi](licenses/ReemKufi-OFL.txt) و[Amiri](licenses/Amiri-OFL.txt) و[Aref Ruqaa](licenses/ArefRuqaa-OFL.txt) و[Lalezar](licenses/Lalezar-OFL.txt) و[Rakkas](licenses/Rakkas-OFL.txt) و[Marhey](licenses/Marhey-OFL.txt)
+- خطوط المحرر، كلها برخصة OFL: [Tajawal](licenses/Tajawal-OFL.txt) و[Reem Kufi](licenses/ReemKufi-OFL.txt) و[Amiri](licenses/Amiri-OFL.txt) و[Aref Ruqaa](licenses/ArefRuqaa-OFL.txt) و[Lalezar](licenses/Lalezar-OFL.txt) و[Rakkas](licenses/Rakkas-OFL.txt) و[Marhey](licenses/Marhey-OFL.txt) و[Alexandria](licenses/Alexandria-OFL.txt) و[El Messiri](licenses/ElMessiri-OFL.txt) و[Lemonada](licenses/Lemonada-OFL.txt) و[Katibeh](licenses/Katibeh-OFL.txt) و[Blaka](licenses/Blaka-OFL.txt) و[Qahiri](licenses/Qahiri-OFL.txt)

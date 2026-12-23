@@ -80,6 +80,7 @@ enum class Tool(val icon: Int, val title: Int) {
     SOUND(R.drawable.ic_note, R.string.tool_sound),
     CUT(R.drawable.ic_change, R.string.tool_cut),
     LOOK(R.drawable.ic_looks, R.string.tool_look),
+    EFFECT(R.drawable.ic_magic, R.string.tool_effect),
     SPARKS(R.drawable.ic_effects, R.string.tool_sparks),
     FRAME(R.drawable.ic_frame, R.string.tool_frame),
     SPEED(R.drawable.ic_speed, R.string.tool_speed),
@@ -139,7 +140,7 @@ class EditorScreenActions(
 /** Edits a video. [preview] draws it into the space it is given, and [position] is asked for as it plays. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EditorScreen(state: EditorState, styles: List<Style>, position: () -> Long, actions: EditorScreenActions, preview: @Composable (Modifier) -> Unit) {
+fun EditorScreen(state: EditorState, styles: List<Style>, position: () -> Long, actions: EditorScreenActions, favorites: List<String> = emptyList(), preview: @Composable (Modifier) -> Unit) {
     val project = state.project
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -165,7 +166,7 @@ fun EditorScreen(state: EditorState, styles: List<Style>, position: () -> Long, 
                     Strip(state, actions)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Box(Modifier.height(panel).widthIn(max = 640.dp).fillMaxWidth()) { Panel(state, styles, actions) }
+                Box(Modifier.height(panel).widthIn(max = 640.dp).fillMaxWidth()) { Panel(state, styles, favorites, actions) }
                 if (!typing) Tools(state.tool, actions.onTool)
             }
         }

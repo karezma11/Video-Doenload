@@ -29,10 +29,12 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.test.core.app.ApplicationProvider
 import app.videohook.edit.Clip
 import app.videohook.edit.Cut
 import app.videohook.edit.Editor
 import app.videohook.edit.Frame
+import app.videohook.edit.Kind
 import app.videohook.edit.Look
 import app.videohook.edit.Motion
 import app.videohook.edit.Project
@@ -52,6 +54,7 @@ import app.videohook.ui.Page
 import app.videohook.ui.SongChoice
 import app.videohook.ui.TemplateDetails
 import app.videohook.ui.Tool
+import app.videohook.ui.searchTemplates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -122,8 +125,46 @@ class EditorScreensTest : ScreenTest() {
     }
 
     @Test
+    fun `templates are found by their words, and the best ones are kept together`() {
+        var favorites by mutableStateOf(listOf<String>())
+        show(Page.EDITOR) { EditorPage(listOf(project), emptyList(), it, EditorActions(onFavorite = { template -> favorites = if (template.name in favorites) favorites - template.name else listOf(template.name) + favorites }), favorites) }
+        compose.onNodeWithText("المفضلة").assertDoesNotExist()
+        compose.onNodeWithContentDescription("البحث في القوالب").performClick()
+        compose.onNodeWithContentDescription("البحث في القوالب").performTextReplacement("مكه لا يوجد")
+        compose.onNodeWithText("لا يوجد قالب يطابق هذه الكلمات.").assertIsDisplayed()
+        compose.onNodeWithContentDescription("البحث في القوالب").performTextReplacement("تذكره سفر")
+        settle()
+        capture("editor-page-search")
+        compose.onNodeWithText(text(Template.named("BOARDING_PASS")!!.title)).performClick()
+        settle()
+        compose.onNodeWithContentDescription("إضافة إلى المفضلة").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf("BOARDING_PASS"), favorites)
+    }
+
+    @Test
+    fun `the templates someone likes best have a place of their own`() {
+        show(Page.EDITOR) { EditorPage(emptyList(), emptyList(), it, EditorActions(), listOf("KAABA_IS_NOT_ONE", "RAMADAN", "VELOCITY")) }
+        tap("المفضلة")
+        settle()
+        capture("editor-page-favorites")
+        compose.onNodeWithText(text(Template.named("RAMADAN")!!.title)).assertIsDisplayed()
+        compose.onNodeWithText(text(Template.named("TREMOR")!!.title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a search ignores how the letters are written`() {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val bag = searchTemplates(context, "تذكره سفر")
+        assertEquals("BOARDING_PASS", bag.first().name)
+        assertEquals(bag.map { it.name }, searchTemplates(context, "تِذكرة  سَفر ").map { it.name })
+        assertEquals(Template.entries.size, searchTemplates(context, " ").size)
+        // Also by the kind.
+        assertTrue(searchTemplates(context, text(Kind.FAITH.title)).size >= Template.entries.count { it.kind == Kind.FAITH })
+    }
+
+    @Test
     fun `a template says what it is and asks for files`() {
-        compose.setContent { HookTheme { Surface { TemplateDetails(Template.RAMADAN) { done += "choose" } } } }
+        compose.setContent { HookTheme { Surface { TemplateDetails(Template.named("RAMADAN")!!) { done += "choose" } } } }
         settle()
         capture("editor-template")
         compose.onNodeWithText("اختيار الصور ومقاطع الفيديو").performScrollTo().performClick()
@@ -134,11 +175,11 @@ class EditorScreensTest : ScreenTest() {
     fun `templates are put on the video from the editor`() {
         edit(EditorState(project), listOf(Style("s", "أسلوبي", project.copy(look = Look.GOLD))))
         capture("editor-templates")
-        compose.onNodeWithText(text(Template.VELOCITY.title)).performClick()
+        compose.onNodeWithText(text(Template.named("VELOCITY")!!.title)).performClick()
         tap("قوالبك")
         settle()
         compose.onNodeWithText("أسلوبي").performClick()
-        assertEquals(listOf<Any?>(Template.VELOCITY, "أسلوبي"), done)
+        assertEquals(listOf<Any?>(Template.named("VELOCITY")!!, "أسلوبي"), done)
         compose.onNodeWithText("حفظ قالبًا").assertIsEnabled()
     }
 

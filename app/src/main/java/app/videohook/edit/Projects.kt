@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** A style that someone made and kept: a project without its clips, but with what was done to them. */
@@ -24,11 +25,11 @@ data class Style(val id: String, val name: String, val project: Project) {
             val slot = slots.getOrNull(index % slots.size.coerceAtLeast(1)) ?: return@mapIndexed clip
             clip.copy(
                 pace = if (clip.photo) Pace.EVEN else slot.pace, speed = if (clip.photo) 1f else slot.speed, volume = slot.volume,
-                motion = slot.motion, cut = if (index == 0) Cut.NONE else slot.cut, fill = slot.fill,
+                motion = slot.motion, cut = if (index == 0) Cut.NONE else slot.cut, fill = slot.fill, effect = slot.effect,
             ).lasting(slot.shownMs)
         }
         val filled = other.copy(
-            clips = clips, shape = project.shape, layout = project.layout, look = project.look, strength = project.strength, frame = project.frame,
+            clips = clips, shape = project.shape, layout = project.layout, look = project.look, strength = project.strength, frame = project.frame, tint = project.tint,
             sparks = project.sparks, grain = project.grain, onBeat = project.onBeat, words = project.words.filter { it.clip == null || it.clip < clips.size }, template = id,
         )
         return if (filled.onBeat) filled.toBeat() else filled
@@ -54,6 +55,18 @@ class Projects(folder: File, private val scope: CoroutineScope) {
         }.orEmpty(),
     )
     val styles: StateFlow<List<Style>> = _styles.asStateFlow()
+
+    private val _favorites = MutableStateFlow(
+        styleFile.read { json -> JSONObject(json).optJSONArray("favorites")?.let { names -> List(names.length()) { names.optString(it) } } }.orEmpty(),
+    )
+
+    /** The names of the templates that someone likes best, the latest one first. */
+    val favorites: StateFlow<List<String>> = _favorites.asStateFlow()
+
+    fun toggleFavorite(template: Template) {
+        _favorites.update { names -> if (template.name in names) names - template.name else listOf(template.name) + names }
+        writeStyles()
+    }
 
     operator fun get(id: String): Project? = _all.value.find { it.id == id }
 
@@ -85,7 +98,10 @@ class Projects(folder: File, private val scope: CoroutineScope) {
     private fun write() = file.write { JSONObject().put("projects", _all.value.toJsonArray(Project::toJson)).toString() }
 
     private fun writeStyles() =
-        styleFile.write { JSONObject().put("styles", _styles.value.toJsonArray { JSONObject().put("name", it.name).put("project", it.project.toJson()) }).toString() }
+        styleFile.write {
+            JSONObject().put("styles", _styles.value.toJsonArray { JSONObject().put("name", it.name).put("project", it.project.toJson()) })
+                .put("favorites", JSONArray(_favorites.value)).toString()
+        }
 
     /** Where the copies of the photos of a project are. */
     fun photosOf(id: String) = File(photos, id)

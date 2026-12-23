@@ -16,12 +16,25 @@ enum class Shape(val width: Int, val height: Int) {
 }
 
 /** How a picture moves while it is shown. */
-enum class Motion { NONE, ZOOM_IN, ZOOM_OUT, PAN, RISE, PUNCH, PULSE, SHAKE, FLOAT }
+enum class Motion {
+    NONE, ZOOM_IN, ZOOM_OUT, PAN, RISE, PUNCH, PULSE, SHAKE, FLOAT, LEFT, SINK, DROP, SPIN_IN, HEARTBEAT, STEPS, SWING, LEAN, TIP, JITTER, HANDHELD, DOLLY
+}
 
 /** How a clip takes the place of the one before it. */
 enum class Cut(val ms: Long) {
-    NONE(0), DISSOLVE(600), BLACK(700), FLASH(350), PUSH(450), WHIP(360), ZOOM(420), SPIN(460), GLITCH(320), WIPE(700), CIRCLE(600)
+    NONE(0), DISSOLVE(600), BLACK(700), FLASH(350), PUSH(450), WHIP(360), ZOOM(420), SPIN(460), GLITCH(320), WIPE(700), CIRCLE(600),
+    LIFT(480), DROP(620), COVER(560), DOORS(620), BLINDS(700), SLICES(620), TILES(760), PIXELS(560), RIPPLE(760), INK(900), BURN(900), HEART(760),
+    CLOCK(700), SLANT(620), CUBE(660), FLIP(620), BLUR(520), SWIRL(680), TEAR(760), FLARE(620), STROBE(420), FISHEYE(500), SHUTTER(460), PAGE(820),
 }
+
+/** What is done to the picture of a clip itself, all the time or with the beat. */
+enum class Effect {
+    NONE, SPLIT, MIRROR, TRIPLE, QUAD, FISHEYE, KALEIDO, WAVE, PIXELS, EDGES, SKETCH, COMIC, BLOOM, RUSH, REVEAL, FOCUS, SWEEP, RAIN, STROBE, TILT, DREAM, SPLASH,
+    NEGATIVE, PRISM, DUOTONE, SPOTLIGHT, SCAN, OLD_FILM, ECHO,
+}
+
+/** The color of effects that need one, when the project has none. */
+const val EFFECT_TINT = 0xFFFF5C8A.toInt()
 
 /** How fast a clip runs, in [speeds] of parts of the file that are equally long. */
 enum class Pace(vararg val speeds: Float) {
@@ -60,6 +73,7 @@ data class Clip(
     val focus: Float = 0f,
     val motion: Motion = Motion.NONE,
     val cut: Cut = Cut.NONE,
+    val effect: Effect = Effect.NONE,
 ) {
     /** How long it is on the screen. */
     val shownMs: Long get() = if (photo) takeMs else (takeMs * pace.stretch / speed).roundToLong()
@@ -73,7 +87,7 @@ data class Clip(
 
     fun toJson(): JSONObject = JSONObject().put("address", address).put("photo", photo).put("length", lengthMs).put("from", fromMs).put("take", takeMs)
         .put("speed", speed.toDouble()).put("pace", pace.name).put("volume", volume.toDouble()).put("fill", fill.name)
-        .put("focus", focus.toDouble()).put("motion", motion.name).put("cut", cut.name)
+        .put("focus", focus.toDouble()).put("motion", motion.name).put("cut", cut.name).put("effect", effect.name)
 
     companion object {
         const val SHORTEST_MS = 200L
@@ -89,18 +103,18 @@ data class Clip(
                 lengthMs = json.optLong("length").takeIf { it > 0 } ?: return null,
                 fromMs = json.optLong("from"), takeMs = json.optLong("take"), speed = json.float("speed", 1f), pace = json.one("pace", Pace.EVEN),
                 volume = json.float("volume", 1f), fill = json.one("fill", Fill.CROP), focus = json.float("focus", 0f),
-                motion = json.one("motion", Motion.NONE), cut = json.one("cut", Cut.NONE),
+                motion = json.one("motion", Motion.NONE), cut = json.one("cut", Cut.NONE), effect = json.one("effect", Effect.NONE),
             )
         }
     }
 }
 
-enum class Face { READEX, TAJAWAL, REEM, AMIRI, RUQAA, LALEZAR, RAKKAS, MARHEY }
+enum class Face { READEX, TAJAWAL, REEM, AMIRI, RUQAA, LALEZAR, RAKKAS, MARHEY, ALEXANDRIA, MESSIRI, LEMONADA, KATIBEH, BLAKA, QAHIRI }
 
-enum class Ink { PLAIN, BOX, TAG, OUTLINE, GLOW }
+enum class Ink { PLAIN, BOX, TAG, OUTLINE, GLOW, HOLLOW, GOLD, SILVER, SUNSET, SHADOW, MARKER, BUBBLE, UNDERLINE, GLASS }
 
-/** How words come in. With [WORDS] one follows the other, and [LINES] shows one line at a time. */
-enum class Entry { NONE, FADE, RISE, POP, SLIDE, WORDS, LINES }
+/** How words come in. With [WORDS] one follows the other, [LINES] shows one line at a time, and [TYPE] writes letter by letter. */
+enum class Entry { NONE, FADE, RISE, POP, SLIDE, WORDS, LINES, TYPE, DROP, STAMP, WIPE, SPIN, SWING, FLICKER, BEAT }
 
 /** Words over the video. */
 data class Words(
@@ -159,14 +173,28 @@ data class Song(
     }
 }
 
-enum class Look { NONE, WARM, COOL, CINEMA, VIVID, SOFT, GOLD, NIGHT, FADED, VINTAGE, MONO, NOIR, TAPE }
+enum class Look {
+    NONE, WARM, COOL, CINEMA, VIVID, SOFT, GOLD, NIGHT, FADED, VINTAGE, MONO, NOIR, TAPE, ROSE, PASTEL, FOREST, OCEAN, SEPIA, MOODY, CYBER, CREAM, BLEACH, AUTUMN, SILVER
+}
 
-enum class Frame { NONE, BARS, LINE, CARD, POLAROID, FILM, FINDER, PAPER, ARCH, LANTERNS }
+/** What stands around the clips. Those with a [tint] can take any other color. */
+enum class Frame(val tint: Int = 0) {
+    NONE, BARS, LINE, CARD, POLAROID, FILM, FINDER, PAPER, ARCH, LANTERNS,
+    HALF(0xFFF3EBDD.toInt()), BAND(0xFF11181A.toInt()), SIDE(0xFFDB7440.toInt()), PHONE(0xFFD9E3E1.toInt()), PLAYER(0xFF2B2436.toInt()), POST(0xFFE8EDF0.toInt()),
+    NEWS(0xFFC62F2F.toInt()), TICKET(0xFFF2E3C6.toInt()), STAMP(0xFFC9B48C.toInt()), GOLD, FLOWERS(0xFFE9A0AE.toInt()), LEAVES(0xFF5E8A6A.toInt()), BALLOONS, LIGHTS,
+    SKYLINE(0xFF0D1C33.toInt()), HEART(0xFFF6DCE0.toInt()), ROUND(0xFFF3EBDD.toInt()), TV(0xFFC2703D.toInt()), NOTEBOOK, NEWSPAPER, COMIC(0xFFF7C548.toInt()),
+    NEON(0xFFFF4D8D.toInt()), DOODLES(0xFFFFFFFF.toInt()), TORN(0xFFF7F2E7.toInt()), CORNERS(0xFFFFFFFF.toInt()), WINDOW(0xFFF3B9D9.toInt()), GAME(0xFF6BE38A.toInt()),
+    CALENDAR(0xFFC8443C.toInt()), CHALK, BRUSH(0xFFFBF9F4.toInt()), STORY(0xFFFFFFFF.toInt()), GEOMETRY(0xFF12403C.toInt()), WAVES(0xFFF0C9B8.toInt()), CLOUD(0xFFBFDDEE.toInt()),
+    MAGAZINE(0xFFFFFFFF.toInt()), DIPLOMA(0xFFF5ECD6.toInt()),
+}
 
-enum class Sparks { NONE, GLITTER, CONFETTI, HEARTS, PETALS, SNOW, BOKEH, LIGHT }
+enum class Sparks {
+    NONE, GLITTER, CONFETTI, HEARTS, PETALS, SNOW, BOKEH, LIGHT, RAIN, BUBBLES, LEAVES, FIREWORKS, EMBERS, STARS, NOTES, BALLOONS, BUTTERFLIES, FIREFLIES, DUST, CRESCENTS,
+    DAISIES, SMOKE, STREAMERS, SPEED, BARS, CRYSTALS, GLINTS, FEATHERS,
+}
 
-/** How clips share the screen. On a [PILE] and in a [GRID], each stays as a picture while the next ones come. */
-enum class Layout { FULL, PILE, GRID }
+/** How clips share the screen. In all but [FULL], each stays as a picture while the next ones come, or passes by. */
+enum class Layout { FULL, PILE, GRID, HALVES, BANDS, COLUMNS, FAN, DECK, CAROUSEL, REEL, WALL, SCRAPBOOK, RING }
 
 /** Everything that makes up an edited video. Nothing here changes the files it uses. */
 data class Project(
@@ -182,6 +210,8 @@ data class Project(
     val look: Look = Look.NONE,
     val strength: Float = 1f,
     val frame: Frame = Frame.NONE,
+    /** The color of the frame, of what lies behind a [layout], and of effects that need one. 0 is their own. */
+    val tint: Int = 0,
     val sparks: Sparks = Sparks.NONE,
     /** Such as the dust of old film: from 0 to 1. */
     val grain: Float = 0f,
@@ -270,7 +300,7 @@ data class Project(
 
     /** Without anything that a template did to it. */
     fun plain(): Project = Project(
-        id, name, shape, clips = material.ifEmpty { clips }.map { it.copy(speed = 1f, pace = Pace.EVEN, volume = 1f, motion = Motion.NONE, cut = Cut.NONE) },
+        id, name, shape, clips = material.ifEmpty { clips }.map { it.copy(speed = 1f, pace = Pace.EVEN, volume = 1f, motion = Motion.NONE, cut = Cut.NONE, effect = Effect.NONE) },
         song = song, changedAt = changedAt,
     )
 
@@ -291,7 +321,7 @@ data class Project(
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("shape", shape.name).put("layout", layout.name)
         .put("clips", clips.toJsonArray(Clip::toJson)).put("words", words.toJsonArray(Words::toJson)).putOpt("song", song?.toJson()).put("onBeat", onBeat)
-        .put("look", look.name).put("strength", strength.toDouble()).put("frame", frame.name).put("sparks", sparks.name).put("grain", grain.toDouble())
+        .put("look", look.name).put("strength", strength.toDouble()).put("frame", frame.name).put("tint", tint).put("sparks", sparks.name).put("grain", grain.toDouble())
         .putOpt("template", template).put("material", material.toJsonArray(Clip::toJson)).put("changedAt", changedAt)
 
     companion object {
@@ -305,7 +335,7 @@ data class Project(
                 id = json.text("id") ?: return null, name = json.optString("name"), shape = json.one("shape", Shape.TALL), layout = json.one("layout", Layout.FULL),
                 clips = json.optJSONArray("clips").mapObjects(Clip::fromJson), words = json.optJSONArray("words").mapObjects(Words::fromJson),
                 song = json.optJSONObject("song")?.let(Song::fromJson), onBeat = json.optBoolean("onBeat"),
-                look = json.one("look", Look.NONE), strength = json.float("strength", 1f), frame = json.one("frame", Frame.NONE),
+                look = json.one("look", Look.NONE), strength = json.float("strength", 1f), frame = json.one("frame", Frame.NONE), tint = json.optInt("tint"),
                 sparks = json.one("sparks", Sparks.NONE), grain = json.float("grain", 0f), template = json.text("template"),
                 material = json.optJSONArray("material").mapObjects(Clip::fromJson), changedAt = json.optLong("changedAt"),
             )

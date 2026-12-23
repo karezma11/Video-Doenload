@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,7 +40,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,15 +48,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.videohook.R
-import app.videohook.edit.Kind
 import app.videohook.edit.Project
 import app.videohook.edit.Style
 import app.videohook.edit.Template
@@ -70,6 +68,7 @@ class EditorActions(
     val onProject: (id: String) -> Unit = {},
     val onRemove: (id: String) -> Unit = {},
     val onForget: (id: String) -> Unit = {},
+    val onFavorite: (Template) -> Unit = {},
 )
 
 /** What someone is asked before it is deleted. */
@@ -77,20 +76,29 @@ private data class Deleting(val title: Int, val about: Int?, val delete: () -> U
 
 /** The videos that are being made, and the templates to begin others with. */
 @Composable
-fun EditorPage(projects: List<Project>, styles: List<Style>, padding: PaddingValues, actions: EditorActions) {
-    var kind by rememberSaveable { mutableIntStateOf(0) }
+fun EditorPage(projects: List<Project>, styles: List<Style>, padding: PaddingValues, actions: EditorActions, favorites: List<String> = emptyList()) {
+    var chosen by rememberSaveable { mutableStateOf(Group.ALL) }
+    var words by rememberSaveable { mutableStateOf<String?>(null) }
     var shown by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<Deleting?>(null) }
-    val own = kind == Kind.entries.size + 1 && styles.isNotEmpty()
+    val group = chosen.takeUnless { it == Group.OWN && styles.isEmpty() || it == Group.FAVORITES && favorites.isEmpty() } ?: Group.ALL
+    val query = words.orEmpty().trim()
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val templates = remember(query, group, favorites, configuration) {
+        if (query.isEmpty()) Group.templates(group, favorites) else searchTemplates(context, query)
+    }
+    val own = query.isEmpty() && group == Group.OWN
     LazyVerticalGrid(
         GridCells.Adaptive(100.dp), Modifier.fillMaxSize(), contentPadding = padding,
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         whole("title") {
-            Text(stringResource(R.string.page_editor), Modifier.heightIn(min = 44.dp).padding(top = 6.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            PageTitle(stringResource(R.string.page_editor), R.string.editor_search, words, onWords = { words = it })
         }
-        whole("new") { New(actions.onNew) }
-        if (projects.isNotEmpty()) {
+        // Someone who searches wants to see templates, and has a keyboard over half of the screen.
+        if (words == null) whole("new") { New(actions.onNew) }
+        if (words == null && projects.isNotEmpty()) {
             whole("projects") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionTitle(stringResource(R.string.editor_yours))
@@ -106,11 +114,13 @@ fun EditorPage(projects: List<Project>, styles: List<Style>, padding: PaddingVal
         }
         whole("templates") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionTitle(stringResource(R.string.editor_templates))
-                Row(Modifier.bleed(20.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Choice(stringResource(R.string.editor_all), kind == 0) { kind = 0 }
-                    if (styles.isNotEmpty()) Choice(stringResource(R.string.editor_styles), own) { kind = Kind.entries.size + 1 }
-                    Kind.entries.forEach { Choice(stringResource(it.title), kind == it.ordinal + 1) { kind = it.ordinal + 1 } }
+                SectionTitle(facts(stringResource(R.string.editor_templates), "${if (own) styles.size else templates.size}"))
+                if (query.isEmpty()) {
+                    Row(Modifier.bleed(20.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Groups(group, favorites.isNotEmpty(), styles.isNotEmpty()) { chosen = it }
+                    }
+                } else if (templates.isEmpty()) {
+                    Text(stringResource(R.string.editor_search_nothing), Modifier.fillMaxWidth().padding(vertical = 32.dp), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                 }
             }
         }
@@ -121,13 +131,16 @@ fun EditorPage(projects: List<Project>, styles: List<Style>, padding: PaddingVal
                 }
             }
         } else {
-            items(Template.entries.filter { kind !in 1..Kind.entries.size || it.kind.ordinal + 1 == kind }, key = { it.name }) { template ->
-                Card(stringResource(template.title), { shown = template.name }) { TemplatePicture(template, Modifier.fillMaxSize()) }
+            items(templates, key = { it.name }) { template ->
+                Card(stringResource(template.title), { shown = template.name }) {
+                    TemplatePicture(template, Modifier.fillMaxSize())
+                    if (template.name in favorites) Liked()
+                }
             }
         }
     }
     Template.named(shown)?.let { template ->
-        TemplateSheet(template, onClose = { shown = null }) {
+        TemplateSheet(template, template.name in favorites, { actions.onFavorite(template) }, onClose = { shown = null }) {
             shown = null
             actions.onTemplate(template)
         }
@@ -183,23 +196,30 @@ private fun Own(project: Project, onOpen: () -> Unit, onRemove: () -> Unit) {
 }
 
 @Composable
-private fun Card(title: String, onClick: () -> Unit, onHold: (() -> Unit)? = null, picture: @Composable () -> Unit) {
+private fun Card(title: String, onClick: () -> Unit, onHold: (() -> Unit)? = null, picture: @Composable BoxScope.() -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(14.dp)).combinedClickable(onLongClick = onHold, onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(9 / 16f).clip(RoundedCornerShape(14.dp))) { picture() }
         Text(title, Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
+@Composable
+private fun BoxScope.Liked() {
+    Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(24.dp).background(Color(0x9910181B), CircleShape), contentAlignment = Alignment.Center) {
+        Icon(painterResource(R.drawable.ic_heart_filled), stringResource(R.string.favorites), Modifier.size(14.dp), tint = Color.White)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TemplateSheet(template: Template, onClose: () -> Unit, onChoose: () -> Unit) {
+private fun TemplateSheet(template: Template, favorite: Boolean, onFavorite: () -> Unit, onClose: () -> Unit, onChoose: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
-        TemplateDetails(template, onChoose)
+        TemplateDetails(template, favorite, onFavorite, onChoose)
     }
 }
 
 @Composable
-internal fun TemplateDetails(template: Template, onChoose: () -> Unit) {
+internal fun TemplateDetails(template: Template, favorite: Boolean = false, onFavorite: () -> Unit = {}, onChoose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.verticalScroll(rememberScrollState()).column().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
@@ -208,11 +228,18 @@ internal fun TemplateDetails(template: Template, onChoose: () -> Unit) {
         TemplatePicture(template, Modifier.height(320.dp).aspectRatio(9 / 16f).clip(RoundedCornerShape(18.dp)))
         Text(stringResource(template.title), style = MaterialTheme.typography.titleLarge)
         Text(stringResource(template.about), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-        val best = template.best.run { if (last == 1) stringResource(R.string.editor_best_one) else stringResource(R.string.editor_best, if (first == last) "$first" else stringResource(R.string.editor_best_range, first, last)) }
+        val best = template.best.run { if (last == 1) stringResource(R.string.editor_best_one) else stringResource(R.string.editor_best, if (first == last) "$first" else stringResource(R.string.editor_best_range, "$first", "$last")) }
         Text(facts(best, if (template.onBeat) stringResource(R.string.editor_with_song) else null), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
         if (template.best.first > 1) {
             Text(stringResource(R.string.editor_one_video), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
         }
-        Row(Modifier.padding(top = 4.dp)) { WideButton(R.drawable.ic_image, R.string.editor_choose, strong = true, onClick = onChoose) }
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WideButton(R.drawable.ic_image, R.string.editor_choose, strong = true, onClick = onChoose)
+            Action(
+                if (favorite) R.drawable.ic_heart_filled else R.drawable.ic_heart,
+                if (favorite) R.string.favorite_remove else R.string.favorite_add,
+                tint = if (favorite) colors.primary else colors.onSurfaceVariant, onClick = onFavorite,
+            )
+        }
     }
 }

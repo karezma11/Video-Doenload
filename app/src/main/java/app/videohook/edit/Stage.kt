@@ -2,6 +2,7 @@ package app.videohook.edit
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.opengl.GLES20
 import androidx.annotation.OptIn
 import androidx.media3.common.GlObjectsProvider
@@ -14,6 +15,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
+import java.text.Bidi
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -42,9 +44,11 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
     private val height = stage.height
     private val ratio = width.toFloat() / height
     private val painter = Painter(context)
-    private val scene = GlProgram(Shaders.POINTS, Shaders.SCENE)
     private val soften = GlProgram(Shaders.POINTS, Shaders.SOFTEN)
     private val lay = GlProgram(Shaders.LAY_POINTS, Shaders.LAY)
+
+    /** One program for every change and effect that has been seen. */
+    private val scenes = HashMap<Pair<Cut, Effect>, GlProgram>()
     private var picture = Size.UNKNOWN
 
     /** Two small pictures, to blur one into the other. */
@@ -76,8 +80,17 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
     }
 
     init {
-        listOf(scene, soften, lay).forEach { it.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE) }
+        listOf(soften, lay).forEach(::prepare)
+        // Making them now is better than in the middle of the video.
+        stage.project.clips.forEach { clip ->
+            scene(Cut.NONE, clip.effect)
+            scene(clip.cut, clip.effect)
+        }
     }
+
+    private fun prepare(program: GlProgram) = program.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
+
+    private fun scene(cut: Cut, effect: Effect) = scenes.getOrPut(cut to effect) { GlProgram(Shaders.POINTS, Shaders.scene(cut, effect)).also(::prepare) }
 
     override fun configure(inputWidth: Int, inputHeight: Int): Size {
         picture = Size(inputWidth, inputHeight)
@@ -152,56 +165,71 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
 
     private fun scene(project: Project, clip: Clip, index: Int, texture: Int, ms: Long, since: Long) {
         val cut = if (index > 0 && since < clip.cut.ms) clip.cut else Cut.NONE
-        val beat = project.beats.lastOrNull { it <= ms }?.let { (ms - it) / 1000f }
-        val move = clip.motion.at(since / 1000f, clip.shownMs / 1000f, beat ?: (since % NO_SONG_BEAT_MS / 1000f))
+        val beat = beat(project, ms, since)
+        val move = clip.motion.at(since / 1000f, clip.shownMs / 1000f, beat)
         val window = if (project.layout == Layout.FULL) project.frame.window(ratio) else Window.WHOLE
         val grade = project.look.grade
+        val tint = project.tint.takeIf { it != 0 } ?: project.frame.tint.takeIf { it != 0 } ?: EFFECT_TINT
+        val scene = scene(cut, clip.effect)
+        // A program only has the values that its change and its effect use.
+        fun set(name: String, vararg values: Float) = scene.setFloatsUniformIfPresent(name, values)
+        fun set(name: String, values: Triple<Float, Float, Float>) = set(name, values.first, values.second, values.third)
         scene.use()
-        scene.setSamplerTexIdUniform("uFrame", texture, 0)
-        scene.setSamplerTexIdUniform("uSoft", soft[1].texture, 1)
-        scene.setSamplerTexIdUniform("uKept", kept.texture, 2)
-        scene.setFloatUniform("uHasKept", if (keptFrom == index - 1) 1f else 0f)
-        scene.setFloatUniform("uRatio", ratio)
-        scene.setFloatUniform("uPictureRatio", picture.width.toFloat() / picture.height)
-        scene.setFloatsUniform("uWindow", floatArrayOf(window.left, 1 - window.bottom, window.right, 1 - window.top))
-        scene.setFloatUniform("uRound", window.round)
-        scene.setFloatUniform("uWhole", if (clip.fill == Fill.BLUR) 1f else 0f)
-        scene.setFloatUniform("uFocus", clip.focus)
-        scene.setFloatUniform("uOnlySoft", if (project.layout == Layout.FULL) 0f else 1f)
-        scene.setFloatsUniform("uMove", floatArrayOf(move.scale, move.x, -move.y, move.turn * PI.toFloat() / 180))
-        scene.setFloatUniform("uLight", move.light)
-        scene.setFloatUniform("uCut", cut.ordinal.toFloat())
-        scene.setFloatUniform("uDone", if (cut == Cut.NONE) 1f else since / cut.ms.toFloat())
-        scene.setFloatUniform("uTime", ms % 60_000 / 1000f)
-        scene.setFloatsUniform("uGain", grade.gain.toArray())
-        scene.setFloatsUniform("uShadows", grade.shadows.toArray())
-        scene.setFloatsUniform("uLights", grade.lights.toArray())
-        scene.setFloatsUniform("uTone", floatArrayOf(grade.contrast, grade.saturation, grade.lift, grade.glow))
-        scene.setFloatsUniform("uDust", floatArrayOf(grade.corners, maxOf(project.grain, grade.grain * project.strength), grade.tape, 0f))
-        scene.setFloatUniform("uStrength", project.strength)
+        listOf("uFrame" to texture, "uSoft" to soft[1].texture, "uKept" to kept.texture).forEachIndexed { unit, (name, picture) ->
+            if (scene.getUniformLocation(name) >= 0) scene.setSamplerTexIdUniform(name, picture, unit)
+        }
+        set("uHasKept", if (keptFrom == index - 1) 1f else 0f)
+        set("uRatio", ratio)
+        set("uPictureRatio", picture.width.toFloat() / picture.height)
+        set("uWindow", window.left, 1 - window.bottom, window.right, 1 - window.top)
+        set("uRound", window.round)
+        set("uWhole", if (clip.fill == Fill.BLUR) 1f else 0f)
+        set("uFocus", clip.focus)
+        set("uOnlySoft", if (project.layout == Layout.FULL) 0f else 1f)
+        set("uBack", Color.red(tint) / 255f, Color.green(tint) / 255f, Color.blue(tint) / 255f, if (project.layout != Layout.FULL && project.tint != 0) 1f else 0f)
+        set("uTint", Color.red(tint) / 255f, Color.green(tint) / 255f, Color.blue(tint) / 255f)
+        set("uMove", move.scale, move.x, -move.y, move.turn * PI.toFloat() / 180)
+        set("uLean", move.leanX, move.leanY)
+        set("uLight", move.light)
+        set("uDone", if (cut == Cut.NONE) 1f else since / cut.ms.toFloat())
+        set("uTime", ms % 60_000 / 1000f)
+        set("uSince", since / 1000f)
+        set("uGone", (since / clip.shownMs.coerceAtLeast(1).toFloat()).coerceAtMost(1f))
+        set("uBeat", beat)
+        set("uGain", grade.gain)
+        set("uShadows", grade.shadows)
+        set("uLights", grade.lights)
+        set("uTone", grade.contrast, grade.saturation, grade.lift, grade.glow)
+        set("uDust", grade.corners, maxOf(project.grain, grade.grain * project.strength), grade.tape, 0f)
+        set("uStrength", project.strength)
         scene.bindAttributesAndUniforms()
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 
-    private fun Triple<Float, Float, Float>.toArray() = floatArrayOf(first, second, third)
+    /** How many seconds ago the last beat was. Without a song, one comes every half a second. */
+    private fun beat(project: Project, ms: Long, since: Long): Float = project.beats.lastOrNull { it <= ms }?.let { (ms - it) / 1000f } ?: (since % NO_SONG_BEAT_MS / 1000f)
 
     private fun overlays(project: Project, index: Int, ms: Long) {
+        val beat = beat(project, ms, ms)
         // What is drawn can stay see-through, but the video can't.
         GLES20.glColorMask(true, true, true, false)
         if (project.layout != Layout.FULL) cards(project, index, ms)
         project.sparks.kind?.let { kind ->
             for (i in 0 until kind.count) {
-                val tint = kind.colors[i % kind.colors.size]
-                val sheet = sheet(kind to tint) { painter.spark(kind, tint, if (kind == Spark.LEAK || kind == Spark.CIRCLE) 192 else 72) }
-                draw(sheet, kind.place(i, ms / 1000f, ratio))
+                val tint = if (kind == Spark.BAR && project.tint != 0 && project.frame.tint == 0) project.tint else kind.colors[i % kind.colors.size]
+                val sheet = sheet(kind to tint) { painter.spark(kind, tint, if (kind in LARGE) 192 else 72) }
+                draw(sheet, kind.place(i, ms / 1000f, ratio, beat))
             }
         }
-        if (project.layout == Layout.FULL) {
-            draw(sheet(project.frame) { painter.frame(project.frame, width, height) }, Place(0.5f, 0.5f, 1f, 1f))
+        // Pictures that share the screen have no window, so only what lies along the edges goes with them.
+        if (project.layout == Layout.FULL || project.frame.window(ratio) === Window.WHOLE) {
+            draw(sheet(project.frame to project.tint) { painter.frame(project.frame, width, height, project.tint) }, Place(0.5f, 0.5f, 1f, 1f))
             if (project.frame == Frame.FINDER && ms % 1200 < 700) {
                 val side = minOf(width, height) * 0.032f
                 draw(sheet("light") { painter.light(48) }, Place(minOf(width, height) * 0.115f / width, minOf(width, height) * 0.133f / height, side / width, side / height))
             }
+            if (project.frame == Frame.STORY) story(project, index, ms)
+            if (project.frame == Frame.PLAYER) played(project, ms)
         }
         project.words.forEach { words ->
             val time = project.time(words)
@@ -211,7 +239,7 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
             val step = words.entry.step(painter.steps(words), since, length)
             // The place does not matter for how the words look.
             val sheet = sheet(words.copy(x = 0f, y = 0f, clip = null, fromMs = 0, toMs = 0) to step) { painter.words(words, step, width, height) }
-            val rest = Place(words.x, words.y, sheet.width.toFloat() / width, sheet.height.toFloat() / height)
+            val rest = Place(words.x, words.y, sheet.width.toFloat() / width, sheet.height.toFloat() / height, fromRight = isRightToLeft(words.text))
             val (came, left) = if (words.entry == Entry.LINES) {
                 val each = length / painter.steps(words).coerceAtLeast(1)
                 since - (step - 1) * each to step * each - since
@@ -219,16 +247,45 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
                 // Words stay to the end of the video.
                 since to if (time.last + 1 >= project.lengthMs) LEAVE_MS.toLong() else length - since
             }
-            draw(sheet, words.entry.place(rest, came, left))
+            draw(sheet, words.entry.place(rest, came, left, beat))
         }
         GLES20.glColorMask(true, true, true, true)
     }
 
+    /** One line for every clip along the top, that fills while its clip is shown. */
+    private fun story(project: Project, index: Int, ms: Long) {
+        val count = project.clips.size
+        val tint = if (project.tint == 0) Frame.STORY.tint else project.tint
+        val bar = sheet("bar" to tint) { painter.bar(tint) }
+        val gap = 0.012f
+        val wide = (0.92f - gap * (count - 1)) / count
+        val high = 0.0045f * minOf(ratio, 1f)
+        for (i in 0 until count) {
+            val left = 0.04f + i * (wide + gap)
+            draw(bar, Place(left + wide / 2, 0.026f, wide, high, alpha = 0.38f))
+            val part = if (i < index) 1f else if (i > index) 0f else ((ms - project.starts[i]) / project.clips[i].shownMs.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+            if (part > 0) draw(bar, Place(left + wide * part / 2, 0.026f, wide * part, high))
+        }
+    }
+
+    /** How much of the video has been played, on the line of [Frame.PLAYER]. */
+    private fun played(project: Project, ms: Long) {
+        val window = project.frame.window(ratio)
+        val done = (window.right - window.left) * (ms.toFloat() / project.lengthMs.coerceAtLeast(1)).coerceIn(0f, 1f)
+        val y = Frames.playerLine(ratio)
+        val side = minOf(width, height).toFloat()
+        val bar = sheet("bar" to -1) { painter.bar(-1) }
+        if (done > 0) draw(bar, Place(window.left + done / 2, y, done, side * 0.01f / height))
+        draw(sheet("dot") { painter.dot(48) }, Place(window.left + done, y, side * 0.03f / width, side * 0.03f / height))
+    }
+
     private fun cards(project: Project, index: Int, ms: Long) {
         val cards = stage.cards
-        for (i in 0..index) {
+        val layout = project.layout
+        val at = (index - 1 + ease((ms - project.starts[index]) / 550f)).coerceAtLeast(if (layout.passes) 0f else -1f)
+        for (i in (if (layout.passes) index - 3..index + 3 else 0..index)) {
             val card = cards[i] ?: continue
-            draw(sheet(card) { card }, project.layout.place(i, project.clips.size, ms - project.starts[i], ratio, card.width.toFloat() / card.height))
+            draw(sheet(card) { card }, layout.place(i, project.clips.size, ms - project.starts[i], ratio, card.width.toFloat() / card.height, at))
         }
     }
 
@@ -242,6 +299,7 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
         lay.setFloatsUniform("uPlace", floatArrayOf(place.x * 2 - 1, 1 - place.y * 2, place.width, place.height))
         lay.setFloatsUniform("uTurn", floatArrayOf(cos(turn), sin(turn)))
         lay.setFloatUniform("uRatio", ratio)
+        lay.setFloatsUniform("uShown", floatArrayOf(place.shown * 1.1f, if (place.fromRight) 1f else 0f))
         lay.bindAttributesAndUniforms()
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
@@ -260,7 +318,7 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
     override fun release() {
         super.release()
         try {
-            listOf(scene, soften, lay).forEach(GlProgram::delete)
+            (scenes.values + soften + lay).forEach(GlProgram::delete)
             (soft + kept).forEach(Canvas::delete)
             sheets.values.forEach { sheet -> sheet.texture?.let(GlUtil::deleteTexture) }
             sheets.clear()
@@ -277,5 +335,10 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
         const val SHORTEST_FRAME_US = 27_000L
         const val NO_SONG_BEAT_MS = 500L
         const val KEPT_SHEETS = 40
+
+        /** What is so large on the screen that it needs a finer picture. */
+        val LARGE = setOf(Spark.LEAK, Spark.CIRCLE, Spark.BALLOON, Spark.GLINT, Spark.BUTTERFLY, Spark.SMOKE)
+
+        fun isRightToLeft(text: String): Boolean = Bidi(text, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).baseIsLeftToRight().not()
     }
 }

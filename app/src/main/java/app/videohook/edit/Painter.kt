@@ -2,11 +2,10 @@ package app.videohook.edit
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BlurMaskFilter
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
@@ -22,12 +21,11 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withRotation
+import androidx.core.graphics.withScale
 import androidx.core.graphics.withTranslation
 import app.videohook.R
 import java.text.BreakIterator
 import kotlin.math.ceil
-import kotlin.math.cos
-import kotlin.math.sin
 
 val Face.font: Int
     get() = when (this) {
@@ -39,11 +37,18 @@ val Face.font: Int
         Face.LALEZAR -> R.font.lalezar
         Face.RAKKAS -> R.font.rakkas
         Face.MARHEY -> R.font.marhey
+        Face.ALEXANDRIA -> R.font.alexandria
+        Face.MESSIRI -> R.font.el_messiri
+        Face.LEMONADA -> R.font.lemonada
+        Face.KATIBEH -> R.font.katibeh
+        Face.BLAKA -> R.font.blaka
+        Face.QAHIRI -> R.font.qahiri
     }
 
 /** Draws everything that is laid over the video: words, frames, and what is in the air. */
 class Painter(private val context: Context) {
     private val faces = HashMap<Face, Typeface>()
+    private val frames = Frames(context.getString(R.string.frame_live), ::face)
 
     private fun face(face: Face): Typeface = faces.getOrPut(face) { ResourcesCompat.getFont(context, face.font) ?: Typeface.DEFAULT_BOLD }
 
@@ -59,15 +64,15 @@ class Painter(private val context: Context) {
 
     /** How many steps it takes until all of [words] can be seen. */
     fun steps(words: Words): Int = when (words.entry) {
-        Entry.WORDS -> ends(words.text.trim()).size.coerceAtLeast(1)
+        Entry.WORDS, Entry.TYPE -> ends(words).size.coerceAtLeast(1)
         Entry.LINES -> script(words).parts.size.coerceAtLeast(1)
         else -> 1
     }
 
-    /** Where each word ends. */
-    private fun ends(text: String): List<Int> {
-        val words = BreakIterator.getLineInstance().apply { setText(text) }
-        return generateSequence { words.next().takeIf { it != BreakIterator.DONE } }.toList()
+    /** Where each word ends, or each letter when they are typed. */
+    private fun ends(words: Words): List<Int> {
+        val parts = (if (words.entry == Entry.TYPE) BreakIterator.getCharacterInstance() else BreakIterator.getLineInstance()).apply { setText(words.text.trim()) }
+        return generateSequence { parts.next().takeIf { it != BreakIterator.DONE } }.toList()
     }
 
     private data class Laid(val layout: StaticLayout, val paint: TextPaint, val size: Float, val edge: Float) {
@@ -89,8 +94,10 @@ class Painter(private val context: Context) {
             color = words.color
         }
         val room = (width * 0.86f - size * 0.8f).toInt().coerceAtLeast(1)
+        // Some fonts leave far more room between lines than others.
+        val spacing = if (words.face == Face.AMIRI || words.face == Face.RUQAA) 1f else minOf(1.12f, 1.36f * size / paint.fontSpacing)
         fun lay(width: Int) = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
-            .setAlignment(TextLayout.Alignment.ALIGN_CENTER).setIncludePad(false).setLineSpacing(0f, if (words.face == Face.AMIRI || words.face == Face.RUQAA) 1f else 1.12f).build()
+            .setAlignment(TextLayout.Alignment.ALIGN_CENTER).setIncludePad(false).setLineSpacing(0f, spacing).build()
         val wide = lay(room).run { (0 until lineCount).maxOf { ceil(getLineWidth(it)).toInt() } }.coerceIn(1, room)
         return Laid(lay(wide), paint, size, size * if (words.ink == Ink.GLOW) 0.8f else 0.42f)
     }
@@ -104,15 +111,33 @@ class Painter(private val context: Context) {
         val bitmap = createBitmap(laid.width, laid.height)
         val canvas = Canvas(bitmap)
         val box = RectF(edge * 0.12f, edge * 0.3f, bitmap.width - edge * 0.12f, bitmap.height - edge * 0.3f)
-        val back = Paint(Paint.ANTI_ALIAS_FLAG)
         when (words.ink) {
-            Ink.BOX -> canvas.drawRoundRect(box, size * 0.3f, size * 0.3f, back.apply { color = 0x99101618.toInt() })
-            Ink.TAG -> canvas.drawRoundRect(box, size * 0.18f, size * 0.18f, back.apply { color = words.color })
+            Ink.BOX -> canvas.drawRoundRect(box, size * 0.3f, size * 0.3f, filled(0x99101618.toInt()))
+            Ink.TAG -> canvas.drawRoundRect(box, size * 0.18f, size * 0.18f, filled(words.color))
+            Ink.GLASS -> {
+                canvas.drawRoundRect(box, size * 0.4f, size * 0.4f, filled(0x3DFFFFFF))
+                canvas.drawRoundRect(box, size * 0.4f, size * 0.4f, stroked(0xB0FFFFFF.toInt(), size * 0.025f))
+            }
+            Ink.BUBBLE -> {
+                box.bottom -= size * 0.06f
+                val x = box.left + box.width() * 0.26f
+                canvas.drawPath(Path().apply { moveTo(x - size * 0.12f, box.bottom - size * 0.1f); lineTo(x + size * 0.3f, box.bottom - size * 0.1f); lineTo(x - size * 0.1f, bitmap.height.toFloat()); close() }, filled(words.color))
+                canvas.drawRoundRect(box, size * 0.5f, size * 0.5f, filled(words.color))
+            }
+            // The felt pen goes over each line by itself, and never quite straight.
+            Ink.MARKER -> for (line in 0 until layout.lineCount) {
+                val from = edge + layout.getLineLeft(line) - size * 0.16f
+                val to = edge + layout.getLineRight(line) + size * 0.16f
+                val top = edge + layout.getLineBaseline(line) - size * 0.62f
+                canvas.drawPath(Path().apply {
+                    moveTo(from, top + size * 0.05f * chance(line)); lineTo(to, top - size * 0.05f * chance(line + 9)); lineTo(to - size * 0.05f, top + size * 0.86f); lineTo(from + size * 0.06f, top + size * (0.84f + 0.06f * chance(line + 5))); close()
+                }, filled(words.color))
+            }
             else -> Unit
         }
         canvas.withTranslation(edge, edge) {
-            if (words.entry == Entry.WORDS) {
-                val shown = Path().also { layout.getSelectionPath(0, ends(text).getOrElse(step - 1) { text.length }, it) }
+            if (words.entry == Entry.WORDS || words.entry == Entry.TYPE) {
+                val shown = Path().also { layout.getSelectionPath(0, ends(words).getOrElse(step - 1) { text.length }, it) }
                 // Marks above and below a line are drawn past it.
                 withClip(Path(shown).apply { op(Path(shown).apply { offset(0f, -size * 0.2f) }, Path.Op.UNION); op(Path(shown).apply { offset(0f, size * 0.2f) }, Path.Op.UNION) }) { draw(layout, words, size) }
             } else {
@@ -126,8 +151,35 @@ class Painter(private val context: Context) {
         val paint = layout.paint
         when (words.ink) {
             Ink.PLAIN -> paint.setShadowLayer(size * 0.14f, 0f, size * 0.03f, 0xA0000000.toInt())
-            Ink.BOX -> Unit
-            Ink.TAG -> paint.color = if (isLight(words.color)) 0xFF1A2427.toInt() else Color.WHITE
+            Ink.BOX, Ink.GLASS -> Unit
+            Ink.TAG, Ink.BUBBLE, Ink.MARKER -> paint.color = if (isLight(words.color)) 0xFF1A2427.toInt() else Color.WHITE
+            Ink.HOLLOW -> {
+                paint.style = Paint.Style.STROKE
+                paint.strokeJoin = Paint.Join.ROUND
+                paint.strokeWidth = size * 0.06f
+                paint.setShadowLayer(size * 0.1f, 0f, size * 0.02f, 0x90000000.toInt())
+                layout.draw(this)
+                paint.clearShadowLayer()
+                // Letters lie over each other where they are joined. Without what is inside, only the outline of the whole word stays.
+                paint.style = Paint.Style.FILL
+                paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+            }
+            Ink.GOLD -> metal(layout, 0xFF9C6A1E.toInt(), 0xFFFBE9B0.toInt(), 0xFFD79F3C.toInt(), 0xFFFFF4D0.toInt(), 0xFFB9832B.toInt())
+            Ink.SILVER -> metal(layout, 0xFF5E6B78.toInt(), 0xFFF7FBFF.toInt(), 0xFF9AA9B8.toInt(), 0xFFFFFFFF.toInt(), 0xFF7E8FA3.toInt())
+            Ink.SUNSET -> metal(layout, words.color, blend(words.color, 0xFFFF9A5A.toInt(), 0.5f), blend(words.color, 0xFFE0409A.toInt(), 0.75f))
+            Ink.SHADOW -> {
+                paint.color = if (isLight(words.color)) 0xFF16181A.toInt() else Color.WHITE
+                for (i in 1..6) withTranslation(size * 0.0115f * i, size * 0.0115f * i) { layout.draw(this) }
+                paint.color = words.color
+            }
+            Ink.UNDERLINE -> {
+                paint.setShadowLayer(size * 0.14f, 0f, size * 0.03f, 0xA0000000.toInt())
+                val last = layout.lineCount - 1
+                val y = layout.getLineBaseline(last) + size * 0.42f
+                val from = layout.getLineLeft(last)
+                val to = layout.getLineRight(last)
+                drawPath(Path().apply { moveTo(to, y); quadTo((from + to) / 2, y - size * 0.13f, from, y + size * 0.02f); quadTo((from + to) / 2, y - size * 0.05f, to - (to - from) * 0.15f, y + size * 0.1f) }, stroked(words.color, size * 0.05f))
+            }
             Ink.OUTLINE -> {
                 paint.style = Paint.Style.STROKE
                 paint.strokeJoin = Paint.Join.ROUND
@@ -149,224 +201,31 @@ class Painter(private val context: Context) {
         }
         layout.draw(this)
         paint.clearShadowLayer()
+        paint.shader = null
+        paint.xfermode = null
+    }
+
+    /** Lets each line shine from its top to its bottom in [colors]. */
+    private fun Canvas.metal(layout: StaticLayout, vararg colors: Int) {
+        val paint = layout.paint
+        paint.setShadowLayer(paint.textSize * 0.1f, 0f, paint.textSize * 0.035f, 0xB0000000.toInt())
+        layout.draw(this)
+        paint.clearShadowLayer()
+        paint.shader = LinearGradient(0f, 0f, 0f, layout.height.toFloat() / layout.lineCount, colors, null, Shader.TileMode.REPEAT)
     }
 
     /** What lies over the video in [frame]. Null for those that have nothing. */
-    fun frame(frame: Frame, width: Int, height: Int): Bitmap? {
-        if (frame == Frame.NONE || frame == Frame.CARD) return null
-        val bitmap = createBitmap(width, height)
-        val canvas = Canvas(bitmap)
-        val side = minOf(width, height).toFloat()
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val window = frame.window(w / h).run { RectF(left * w, top * h, right * w, bottom * h) }
-        val hole = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-        when (frame) {
-            Frame.NONE, Frame.CARD -> Unit
-            Frame.BARS -> {
-                val bar = if (w > h) ((h - w / 2.39f) / 2).coerceAtLeast(h * 0.06f) else h * 0.115f
-                paint.color = Color.BLACK
-                canvas.drawRect(0f, 0f, w, bar, paint)
-                canvas.drawRect(0f, h - bar, w, h, paint)
-            }
-
-            Frame.LINE -> {
-                val inset = side * 0.055f
-                line.color = 0xE6FFFFFF.toInt()
-                line.strokeWidth = side * 0.0045f
-                canvas.drawRect(inset, inset, w - inset, h - inset, line)
-                line.strokeWidth = side * 0.0018f
-                val inner = inset + side * 0.016f
-                canvas.drawRect(inner, inner, w - inner, h - inner, line)
-            }
-
-            Frame.POLAROID -> {
-                paper(canvas, w, h, 0xFFE9E3D8.toInt())
-                val edge = side * 0.045f
-                val card = RectF(window.left - edge, window.top - edge, window.right + edge, window.bottom + side * 0.2f)
-                shadow(canvas, card, side)
-                canvas.drawRect(card, paint.apply { color = 0xFFFDFCF9.toInt() })
-                canvas.drawRect(window, hole)
-                line.strokeWidth = side * 0.002f
-                line.color = 0x30000000
-                canvas.drawRect(window, line)
-                tape(canvas, w / 2, card.top, side, -4f)
-            }
-
-            Frame.PAPER -> {
-                paper(canvas, w, h, 0xFFD8C7A8.toInt())
-                val sheet = RectF(window).apply { inset(-side * 0.035f, -side * 0.035f) }
-                shadow(canvas, sheet, side)
-                canvas.drawPath(torn(sheet, side * 0.016f), paint.apply { color = 0xFFF7F2E7.toInt() })
-                canvas.drawPath(torn(window, side * 0.007f), hole)
-                tape(canvas, window.left + side * 0.08f, window.top - side * 0.02f, side, -38f)
-                tape(canvas, window.right - side * 0.08f, window.bottom + side * 0.02f, side, -38f)
-            }
-
-            Frame.FILM -> film(canvas, w, h, window, side, hole)
-            Frame.FINDER -> {
-                val inset = side * 0.07f
-                val arm = side * 0.1f
-                line.color = 0xF0FFFFFF.toInt()
-                line.strokeWidth = side * 0.006f
-                for (x in listOf(inset to 1, w - inset to -1)) for (y in listOf(inset to 1, h - inset to -1)) {
-                    canvas.drawPath(Path().apply { moveTo(x.first + arm * x.second, y.first); lineTo(x.first, y.first); lineTo(x.first, y.first + arm * y.second) }, line)
-                }
-                line.strokeWidth = side * 0.0035f
-                canvas.drawLine(w / 2 - arm * 0.3f, h / 2, w / 2 + arm * 0.3f, h / 2, line)
-                canvas.drawLine(w / 2, h / 2 - arm * 0.3f, w / 2, h / 2 + arm * 0.3f, line)
-                val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face(Face.READEX); textSize = side * 0.042f; color = Color.WHITE; setShadowLayer(4f, 0f, 1f, 0x90000000.toInt()) }
-                canvas.drawText("REC", inset + side * 0.075f, inset + side * 0.078f, text)
-                val battery = RectF(w - inset - side * 0.115f, inset + side * 0.04f, w - inset - side * 0.035f, inset + side * 0.078f)
-                canvas.drawRoundRect(battery, side * 0.008f, side * 0.008f, line)
-                paint.color = Color.WHITE
-                canvas.drawRect(battery.right + side * 0.004f, battery.centerY() - side * 0.008f, battery.right + side * 0.011f, battery.centerY() + side * 0.008f, paint)
-                battery.inset(side * 0.007f, side * 0.007f)
-                battery.right -= battery.width() * 0.3f
-                canvas.drawRect(battery, paint)
-            }
-
-            Frame.ARCH -> arch(canvas, w, h, window, side, hole)
-            Frame.LANTERNS -> lanterns(canvas, w, side, listOf(0.09f to 0.2f, 0.24f to 0.09f, 0.78f to 0.12f, 0.92f to 0.24f))
-        }
-        return bitmap
-    }
-
-    private fun paper(canvas: Canvas, w: Float, h: Float, color: Int) {
-        canvas.drawColor(color)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        for (i in 0 until 900) {
-            paint.color = if (i % 2 == 0) 0x0E000000 else 0x18FFFFFF
-            canvas.withRotation(chance(i + 7) * 180, chance(i * 3) * w, chance(i * 3 + 1) * h) {
-                drawRect(chance(i * 3) * w, chance(i * 3 + 1) * h, chance(i * 3) * w + w * 0.02f * chance(i), chance(i * 3 + 1) * h + 1.5f, paint)
-            }
-        }
-        paint.shader = RadialGradient(w / 2, h / 2, maxOf(w, h) * 0.75f, intArrayOf(0, 0, 0x38000000), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, w, h, paint)
-    }
-
-    private fun shadow(canvas: Canvas, card: RectF, side: Float) =
-        canvas.drawRect(RectF(card).apply { offset(0f, side * 0.012f) }, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66000000; maskFilter = BlurMaskFilter(side * 0.03f, BlurMaskFilter.Blur.NORMAL) })
-
-    private fun tape(canvas: Canvas, x: Float, y: Float, side: Float, turn: Float) = canvas.withRotation(turn, x, y) {
-        drawRect(x - side * 0.1f, y - side * 0.026f, x + side * 0.1f, y + side * 0.026f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB8EADFB4.toInt() })
-    }
-
-    /** The outline of [sheet], as if it was torn by hand. */
-    private fun torn(sheet: RectF, depth: Float): Path = Path().apply {
-        val steps = 46
-        var seed = 11
-        fun edge(fromX: Float, fromY: Float, toX: Float, toY: Float) {
-            for (i in 0 until steps) {
-                val part = i / steps.toFloat()
-                val off = (chance(seed++) - 0.5f) * depth * 2
-                val across = fromX == toX
-                val x = fromX + (toX - fromX) * part + if (across) off else 0f
-                val y = fromY + (toY - fromY) * part + if (across) 0f else off
-                if (isEmpty) moveTo(x, y) else lineTo(x, y)
-            }
-        }
-        edge(sheet.left, sheet.top, sheet.right, sheet.top)
-        edge(sheet.right, sheet.top, sheet.right, sheet.bottom)
-        edge(sheet.right, sheet.bottom, sheet.left, sheet.bottom)
-        edge(sheet.left, sheet.bottom, sheet.left, sheet.top)
-        close()
-    }
-
-    /** A strip of film that runs along the longer side. */
-    private fun film(canvas: Canvas, w: Float, h: Float, window: RectF, side: Float, hole: Paint) {
-        canvas.drawColor(0xFF14110F.toInt())
-        canvas.drawRoundRect(window, side * 0.02f, side * 0.02f, hole)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEDE6D8.toInt() }
-        val upright = w <= h
-        val long = if (upright) h else w
-        val band = if (upright) window.left else window.top
-        val count = (long / (band * 0.95f)).toInt()
-        val step = long / count
-        for (i in 0 until count) for (far in listOf(false, true)) {
-            val along = step * (i + 0.5f)
-            val across = if (far) (if (upright) w else h) - band * 0.52f else band * 0.52f
-            val (x, y) = if (upright) across to along else along to across
-            val (halfX, halfY) = (band * 0.2f to step * 0.28f).let { if (upright) it else it.second to it.first }
-            canvas.drawRoundRect(x - halfX, y - halfY, x + halfX, y + halfY, band * 0.09f, band * 0.09f, paint)
-        }
-    }
-
-    /** A pointed arch like those of old mosques, cut out of a dark blue night. */
-    private fun arch(canvas: Canvas, w: Float, h: Float, window: RectF, side: Float, hole: Paint) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.shader = LinearGradient(0f, 0f, 0f, h, 0xFF0B1B33.toInt(), 0xFF16375A.toInt(), Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, w, h, paint)
-        paint.shader = null
-        // Eight-pointed stars, one beside the other.
-        val gold = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = side * 0.0018f; color = 0x3AE6C170 }
-        val tile = side / 7.5f
-        for (row in 0..(h / tile).toInt()) for (column in 0..(w / tile).toInt()) {
-            val x = (column + 0.5f) * tile
-            val y = (row + 0.5f) * tile
-            for (turn in listOf(0f, 45f)) canvas.withRotation(turn, x, y) { drawRect(x - tile * 0.33f, y - tile * 0.33f, x + tile * 0.33f, y + tile * 0.33f, gold) }
-        }
-        fun outline(by: Float) = Path().apply {
-            val frame = RectF(window).apply { inset(-by, -by) }
-            val spring = frame.top + frame.width() * 0.52f
-            moveTo(frame.left, frame.bottom)
-            lineTo(frame.left, spring)
-            cubicTo(frame.left, spring - frame.width() * 0.3f, frame.centerX() - frame.width() * 0.2f, frame.top + frame.width() * 0.12f, frame.centerX(), frame.top)
-            cubicTo(frame.centerX() + frame.width() * 0.2f, frame.top + frame.width() * 0.12f, frame.right, spring - frame.width() * 0.3f, frame.right, spring)
-            lineTo(frame.right, frame.bottom)
-            close()
-        }
-        canvas.drawPath(outline(side * 0.03f), paint.apply { color = 0xFFE3BE6B.toInt() })
-        canvas.drawPath(outline(side * 0.022f), paint.apply { color = 0xFF0F2745.toInt() })
-        canvas.drawPath(outline(side * 0.008f), paint.apply { color = 0xFFE3BE6B.toInt() })
-        canvas.drawPath(outline(0f), hole)
-        if (w <= h) {
-            lanterns(canvas, w, side, listOf(0.1f to 0.15f, 0.9f to 0.15f))
-            crescent(canvas, w / 2, window.top * 0.45f, side * 0.052f)
-        }
-    }
-
-    private fun crescent(canvas: Canvas, x: Float, y: Float, size: Float) {
-        val moon = Path().apply { addCircle(x, y, size, Path.Direction.CW) }
-        moon.op(Path().apply { addCircle(x + size * 0.42f, y - size * 0.12f, size * 0.82f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
-        val gold = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEBCB82.toInt(); setShadowLayer(size * 0.5f, 0f, 0f, 0x90EBCB82.toInt()) }
-        canvas.drawPath(moon, gold)
-        canvas.drawPath(star(x + size * 0.55f, y - size * 0.1f, size * 0.34f, 5, 0.42f), gold)
-    }
-
-    /** Lanterns and stars on strings: how far from the left, and how far down. */
-    private fun lanterns(canvas: Canvas, w: Float, side: Float, places: List<Pair<Float, Float>>) {
-        val string = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD9B565.toInt(); strokeWidth = side * 0.003f }
-        val gold = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE0B95F.toInt() }
-        places.forEachIndexed { index, (across, down) ->
-            val x = across * w
-            val y = down * side * 1.6f
-            canvas.drawLine(x, 0f, x, y, string)
-            if (places.size > 2 && index in 1..places.size - 2) {
-                canvas.drawPath(star(x, y + side * 0.02f, side * 0.032f, 5, 0.45f), Paint(gold).apply { setShadowLayer(side * 0.02f, 0f, 0f, 0xA0FFE3A0.toInt()) })
-                return@forEachIndexed
-            }
-            val size = side * 0.062f
-            canvas.drawCircle(x, y, size * 0.16f, gold)
-            canvas.drawPath(Path().apply { moveTo(x, y); lineTo(x + size * 0.62f, y + size * 0.62f); lineTo(x - size * 0.62f, y + size * 0.62f); close() }, gold)
-            val glass = Path().apply { moveTo(x - size * 0.55f, y + size * 0.7f); lineTo(x + size * 0.55f, y + size * 0.7f); lineTo(x + size * 0.4f, y + size * 1.9f); lineTo(x - size * 0.4f, y + size * 1.9f); close() }
-            canvas.drawPath(glass, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(x, y + size * 1.3f, size, 0xFFFFF0C2.toInt(), 0xFFE79A3C.toInt(), Shader.TileMode.CLAMP)
-                setShadowLayer(size * 0.7f, 0f, 0f, 0xB0FFC76B.toInt())
-            })
-            val rib = Paint(string).apply { style = Paint.Style.STROKE; strokeWidth = size * 0.09f; strokeJoin = Paint.Join.ROUND }
-            canvas.drawPath(glass, rib)
-            canvas.drawLine(x, y + size * 0.7f, x, y + size * 1.9f, rib)
-            canvas.drawRoundRect(x - size * 0.5f, y + size * 1.88f, x + size * 0.5f, y + size * 2.1f, size * 0.08f, size * 0.08f, gold)
-        }
-    }
+    fun frame(frame: Frame, width: Int, height: Int, tint: Int = 0): Bitmap? = frames.paint(frame, width, height, if (tint == 0) frame.tint else tint)
 
     /** The red light of a camera that is recording. */
     fun light(size: Int): Bitmap = createBitmap(size, size).also {
         Canvas(it).drawCircle(size / 2f, size / 2f, size * 0.42f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE5392F.toInt() })
     }
+
+    fun dot(size: Int): Bitmap = createBitmap(size, size).also { Canvas(it).drawCircle(size / 2f, size / 2f, size * 0.46f, filled(Color.WHITE)) }
+
+    /** For lines that are as long as they need to be. */
+    fun bar(color: Int): Bitmap = createBitmap(4, 4).also { it.eraseColor(color) }
 
     fun spark(spark: Spark, tint: Int, size: Int): Bitmap = createBitmap(size, size).also { bitmap ->
         val canvas = Canvas(bitmap)
@@ -387,13 +246,76 @@ class Painter(private val context: Context) {
             }, paint)
             Spark.FLAKE -> canvas.drawCircle(s / 2, s / 2, s / 2, soft(s, tint, 0.35f))
             Spark.CIRCLE -> canvas.drawCircle(s / 2, s / 2, s / 2, soft(s, tint, 0.82f))
-            Spark.LEAK -> canvas.drawCircle(s / 2, s / 2, s / 2, soft(s, tint, 0f))
+            Spark.LEAK, Spark.SMOKE, Spark.EMBER, Spark.FIREFLY -> canvas.drawCircle(s / 2, s / 2, s / 2, soft(s, tint, 0f))
+            Spark.DRIP, Spark.STREAK, Spark.ROCKET -> canvas.drawRoundRect(0f, 0f, s, s, s * 0.4f, s * 0.4f, paint.apply { shader = LinearGradient(0f, 0f, 0f, s, faint(tint, 0f), tint, Shader.TileMode.CLAMP) })
+            Spark.BAR -> canvas.drawRoundRect(0f, 0f, s, s, s * 0.12f, s * 0.12f, paint)
+            Spark.BUBBLE -> {
+                canvas.drawCircle(s / 2, s / 2, s * 0.46f, filled(tint).apply { shader = RadialGradient(s / 2, s / 2, s * 0.46f, intArrayOf(faint(tint, 0.04f), faint(tint, 0.1f), faint(tint, 0.6f)), floatArrayOf(0f, 0.72f, 1f), Shader.TileMode.CLAMP) })
+                canvas.drawCircle(s / 2, s / 2, s * 0.46f, stroked(faint(tint, 0.8f), s * 0.02f))
+                canvas.withRotation(-40f, s * 0.34f, s * 0.3f) { drawOval(RectF(s * 0.24f, s * 0.25f, s * 0.44f, s * 0.35f), filled(0xE0FFFFFF.toInt())) }
+            }
+            Spark.LEAF -> canvas.leaf(s / 2, s, s, 0f, tint)
+            Spark.TWINKLE -> canvas.drawCircle(s / 2, s / 2, s / 2, soft(s, tint, 0.3f))
+            Spark.GLINT -> {
+                canvas.drawCircle(s / 2, s / 2, s * 0.3f, filled(tint).apply { shader = RadialGradient(s / 2, s / 2, s * 0.3f, faint(tint, 0.65f), faint(tint, 0f), Shader.TileMode.CLAMP) })
+                canvas.drawPath(glint(s / 2, s / 2, s * 0.49f), paint)
+            }
+            Spark.NOTE -> {
+                val stem = stroked(tint, s * 0.07f)
+                canvas.drawLine(s * 0.36f, s * 0.24f, s * 0.36f, s * 0.8f, stem)
+                canvas.drawLine(s * 0.84f, s * 0.14f, s * 0.84f, s * 0.7f, stem)
+                canvas.drawPath(Path().apply { moveTo(s * 0.325f, s * 0.2f); lineTo(s * 0.875f, s * 0.08f); lineTo(s * 0.875f, s * 0.25f); lineTo(s * 0.325f, s * 0.37f); close() }, paint)
+                for ((x, y) in listOf(0.25f to 0.81f, 0.73f to 0.71f)) canvas.withRotation(-20f, x * s, y * s) { drawOval(RectF((x - 0.15f) * s, (y - 0.11f) * s, (x + 0.15f) * s, (y + 0.11f) * s), paint) }
+            }
+            // The place is as wide as the balloon and higher, for its string.
+            Spark.BALLOON -> canvas.withScale(1f, 1f / 1.6f) { balloon(s * 0.5f, s * 0.48f, s * 0.42f, tint) }
+            Spark.BUTTERFLY -> {
+                val dark = blend(tint, Color.BLACK, 0.55f)
+                for (way in listOf(-1f, 1f)) canvas.withScale(way, 1f, s / 2, 0f) {
+                    drawPath(Path().apply { moveTo(s * 0.5f, s * 0.5f); cubicTo(s * 0.55f, s * 0.1f, s * 0.98f, s * 0.02f, s * 0.97f, s * 0.25f); cubicTo(s * 0.96f, s * 0.48f, s * 0.7f, s * 0.56f, s * 0.5f, s * 0.52f); close() }, paint)
+                    drawPath(Path().apply { moveTo(s * 0.5f, s * 0.52f); cubicTo(s * 0.72f, s * 0.52f, s * 0.9f, s * 0.66f, s * 0.8f, s * 0.84f); cubicTo(s * 0.7f, s * 0.98f, s * 0.53f, s * 0.8f, s * 0.5f, s * 0.6f); close() }, filled(blend(tint, Color.WHITE, 0.3f)))
+                    drawPath(Path().apply { moveTo(s * 0.5f, s * 0.5f); cubicTo(s * 0.55f, s * 0.1f, s * 0.98f, s * 0.02f, s * 0.97f, s * 0.25f); cubicTo(s * 0.96f, s * 0.48f, s * 0.7f, s * 0.56f, s * 0.5f, s * 0.52f) }, stroked(dark, s * 0.025f))
+                    drawCircle(s * 0.84f, s * 0.22f, s * 0.045f, filled(0xD0FFFFFF.toInt()))
+                }
+                canvas.drawRoundRect(s * 0.475f, s * 0.3f, s * 0.525f, s * 0.76f, s * 0.03f, s * 0.03f, filled(dark))
+            }
+            Spark.SPECK -> canvas.drawOval(RectF(0f, s * 0.1f, s, s * 0.9f), paint)
+            Spark.CRESCENT -> {
+                paint.setShadowLayer(s * 0.1f, 0f, 0f, tint)
+                canvas.drawPath(crescent(s * 0.45f, s * 0.5f, s * 0.36f), paint)
+                canvas.drawPath(star(s * 0.7f, s * 0.44f, s * 0.13f, 5, 0.45f), paint)
+            }
+            Spark.DAISY -> canvas.flower(s / 2, s / 2, s * 0.49f, tint, petals = 8)
+            Spark.STREAMER -> canvas.drawPath(Path().apply {
+                moveTo(s * 0.5f, 0f)
+                for (i in 0 until 4) cubicTo(s * (if (i % 2 == 0) 1.05f else -0.05f), s * (i + 0.2f) / 4, s * (if (i % 2 == 0) 1.05f else -0.05f), s * (i + 0.8f) / 4, s * 0.5f, s * (i + 1) / 4)
+            }, stroked(tint, s * 0.16f))
+            Spark.CRYSTAL -> for (i in 0 until 6) canvas.withRotation(i * 60f, s / 2, s / 2) {
+                val pen = stroked(tint, s * 0.035f)
+                drawLine(s / 2, s / 2, s / 2, s * 0.04f, pen)
+                for ((at, size) in listOf(0.3f to 0.13f, 0.16f to 0.09f)) for (way in listOf(-1, 1)) drawLine(s / 2, s * at, s / 2 + way * s * size, s * (at - size * 0.8f), pen)
+            }
+            Spark.FEATHER -> canvas.withTranslation(s / 2, s) {
+                drawPath(leaf(s, 0.26f), filled(tint).apply { alpha = 225 })
+                val pen = stroked(blend(tint, 0xFF8A7F78.toInt(), 0.35f), s * 0.018f)
+                drawLine(0f, 0f, 0f, -s * 0.95f, pen)
+                for (i in 0 until 7) for (way in listOf(-1, 1)) drawLine(0f, -s * (0.16f + i * 0.1f), way * s * 0.2f, -s * (0.28f + i * 0.1f), pen.apply { strokeWidth = s * 0.008f })
+            }
         }
     }
 
     /** A round light that is even up to [solid] of its size, and fades from there. */
     private fun soft(size: Float, tint: Int, solid: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = RadialGradient(size / 2, size / 2, size / 2, intArrayOf(tint, tint, tint and 0xFFFFFF), floatArrayOf(0f, solid, 1f), Shader.TileMode.CLAMP)
+    }
+
+    /** [photo] with corners that are round for [part] of its width. */
+    fun rounded(photo: Bitmap, part: Float): Bitmap {
+        if (part <= 0) return photo
+        val round = photo.width * part
+        return createBitmap(photo.width, photo.height).also {
+            Canvas(it).drawRoundRect(0f, 0f, photo.width.toFloat(), photo.height.toFloat(), round, round, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = BitmapShader(photo, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) })
+        }
     }
 
     /** A photo with the white edge of a print. */
@@ -405,33 +327,5 @@ class Painter(private val context: Context) {
             drawBitmap(photo, side, side, Paint(Paint.FILTER_BITMAP_FLAG))
         }
         return bitmap
-    }
-
-    companion object {
-        fun isLight(color: Int): Boolean = Color.red(color) * 0.299 + Color.green(color) * 0.587 + Color.blue(color) * 0.114 > 150
-
-        private fun blend(from: Int, to: Int, part: Float): Int {
-            fun mix(a: Int, b: Int) = (a + (b - a) * part).toInt()
-            return Color.rgb(mix(Color.red(from), Color.red(to)), mix(Color.green(from), Color.green(to)), mix(Color.blue(from), Color.blue(to)))
-        }
-
-        private fun star(x: Float, y: Float, size: Float, points: Int, waist: Float) = Path().apply {
-            for (i in 0 until points * 2) {
-                val far = if (i % 2 == 0) size else size * waist
-                val turn = Math.PI * i / points - Math.PI / 2
-                val atX = x + far * cos(turn).toFloat()
-                val atY = y + far * sin(turn).toFloat()
-                if (i == 0) moveTo(atX, atY) else lineTo(atX, atY)
-            }
-            close()
-        }
-
-        private fun heart(size: Float) = Path().apply {
-            moveTo(0.5f, 0.92f)
-            cubicTo(-0.18f, 0.48f, 0.08f, -0.06f, 0.5f, 0.26f)
-            cubicTo(0.92f, -0.06f, 1.18f, 0.48f, 0.5f, 0.92f)
-            close()
-            transform(Matrix().apply { setScale(size, size) })
-        }
     }
 }

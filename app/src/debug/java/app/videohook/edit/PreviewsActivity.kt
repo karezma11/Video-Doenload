@@ -16,6 +16,7 @@ import androidx.media3.effect.GlShaderProgram
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,7 +26,7 @@ import org.json.JSONObject
  * of them. `samples/previews.json` says which: `[{"template":"TRIP","scenes":["sea","road"],"clips":4,"stills":false}]`.
  *
  * Each scene is a folder of pictures `samples/<scene>/<number>.jpg`, [SCENE_FRAMES] a second. The result is
- * `samples/<template>.rgba`: [FRAMES] pictures of [WIDTH] by the height of the template's shape.
+ * `samples/<template>.strip.jpg`: [FRAMES] pictures below each other, each [WIDTH] by the height of the template's shape.
  */
 @OptIn(UnstableApi::class)
 class PreviewsActivity : Activity() {
@@ -33,18 +34,25 @@ class PreviewsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        thread {
-            val display = GlUtil.getDefaultEglDisplay()
-            GlUtil.createFocusedPlaceholderEglSurface(GlUtil.createEglContext(display), display)
-            val wanted = JSONArray(File(folder, "previews.json").readText())
-            for (i in 0 until wanted.length()) {
-                val entry = wanted.getJSONObject(i)
-                try {
-                    draw(entry)
-                } catch (e: Exception) {
-                    Log.e(TAG, "$entry failed", e)
+        val wanted = JSONArray(File(folder, "previews.json").readText())
+        val next = AtomicInteger()
+        // Each one draws with a context of its own.
+        val workers = List(WORKERS) {
+            thread {
+                val display = GlUtil.getDefaultEglDisplay()
+                GlUtil.createFocusedPlaceholderEglSurface(GlUtil.createEglContext(display), display)
+                while (true) {
+                    val entry = wanted.optJSONObject(next.getAndIncrement()) ?: break
+                    try {
+                        draw(entry)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "$entry failed", e)
+                    }
                 }
             }
+        }
+        thread {
+            workers.forEach(Thread::join)
             Log.i(TAG, "done")
             runOnUiThread(::finish)
         }
@@ -52,7 +60,7 @@ class PreviewsActivity : Activity() {
 
     private fun draw(entry: JSONObject) {
         val from = System.currentTimeMillis()
-        val template = Template.valueOf(entry.getString("template"))
+        val template = checkNotNull(Template.named(entry.getString("template")))
         val scenes = entry.getJSONArray("scenes").let { list -> List(list.length(), list::getString) }
         val stills = entry.optBoolean("stills")
         val clips = List(entry.getInt("clips")) { i ->
@@ -78,7 +86,10 @@ class PreviewsActivity : Activity() {
         })
         program.setErrorListener(Runnable::run) { throw it }
         val pixels = ByteBuffer.allocateDirect(width * height * 4)
-        FileOutputStream(File(folder, "$template.rgba")).channel.use { file ->
+        // All of them below each other in one picture, which is much faster to fetch than what it is made of.
+        val strip = Bitmap.createBitmap(width, height * FRAMES, Bitmap.Config.ARGB_8888)
+        val all = ByteBuffer.allocateDirect(width * height * 4 * FRAMES)
+        run {
             // Drawn more often than kept, so that the end of each clip is there for the change to the next one.
             val steps = maxOf(FRAMES, (project.lengthMs / 80).toInt())
             var kept = 0
@@ -96,13 +107,17 @@ class PreviewsActivity : Activity() {
                     pixels.clear()
                     GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
                     pixels.rewind()
-                    while (pixels.hasRemaining()) file.write(pixels)
+                    all.put(pixels)
                 }
                 program.releaseOutputFrame(output)
                 GlUtil.deleteTexture(input.texId)
             }
         }
         program.release()
+        all.rewind()
+        strip.copyPixelsFromBuffer(all)
+        FileOutputStream(File(folder, "$template.strip.jpg")).use { strip.compress(Bitmap.CompressFormat.JPEG, 94, it) }
+        strip.recycle()
         Log.i(TAG, "$template: ${project.clips.size} clips, ${project.lengthMs} ms, $width x $height, made in ${System.currentTimeMillis() - from} ms")
     }
 
@@ -131,8 +146,9 @@ class PreviewsActivity : Activity() {
 
     private companion object {
         const val TAG = "Previews"
+        const val WORKERS = 3
         const val WIDTH = 240
-        const val FRAMES = 48
+        const val FRAMES = 32
         const val SCENE_FRAMES = 12
         const val SCENE_MS = 4_000L
         const val STILL = 14

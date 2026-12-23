@@ -94,9 +94,9 @@ object Stills {
         }
         project.sparks.kind?.let { kind ->
             val sheets = kind.colors.map { painter.spark(kind, it, 48) }
-            for (i in 0 until kind.count) draw(sheets[i % sheets.size], kind.place(i, 1.4f, project.shape.ratio))
+            for (i in 0 until kind.count) kind.place(i, 1.4f, project.shape.ratio).let { if (it.alpha > 0) draw(sheets[i % sheets.size], it) }
         }
-        painter.frame(project.frame, width, height)?.let { canvas.drawBitmap(it, 0f, 0f, null) }
+        painter.frame(project.frame, width, height, project.tint)?.let { canvas.drawBitmap(it, 0f, 0f, null) }
         if (words) project.words.take(3).forEach { line ->
             painter.words(line.copy(entry = if (line.entry == Entry.LINES) Entry.LINES else Entry.NONE), 1, width, height)
                 ?.let { draw(it, Place(line.x, line.y, it.width.toFloat() / width, it.height.toFloat() / height)) }
