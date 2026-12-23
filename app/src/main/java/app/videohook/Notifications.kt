@@ -34,28 +34,38 @@ object Notifications {
         )
     }
 
-    /** The ongoing notification. [item] is null while the service is still picking up work. */
-    fun progress(context: Context, item: DownloadItem?, waitingForWifi: Boolean = false): Notification {
+    /** The ongoing notification. [items] is empty while the service is still picking up work. */
+    fun progress(context: Context, items: List<DownloadItem>, waitingForWifi: Boolean = false): Notification {
+        val item = items.singleOrNull()
+        val title = when {
+            items.size > 1 -> context.resources.getQuantityString(R.plurals.downloads_count, items.size, items.size.toString())
+            item != null -> item.title ?: Links.site(item.url)
+            else -> context.getString(if (waitingForWifi) R.string.state_waiting_wifi else R.string.state_preparing)
+        }
+        // Several share one line, each with the same part of it.
+        val known = items.filter { it.progress != null }
+        val fraction = if (known.isEmpty() || item?.processing == true) null else items.sumOf { (it.progress ?: 0f).toDouble() }.toFloat() / items.size
         val builder = NotificationCompat.Builder(context, PROGRESS_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_hook)
             .setContentIntent(openApp(context))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setContentTitle(item?.let { it.title ?: Links.site(it.url) } ?: context.getString(if (waitingForWifi) R.string.state_waiting_wifi else R.string.state_preparing))
-        val fraction = item?.progress?.takeUnless { item.processing }
-        builder.setProgress(100, ((fraction ?: 0f) * 100).toInt(), fraction == null)
+            .setContentTitle(title)
+            .setProgress(100, ((fraction ?: 0f) * 100).toInt(), fraction == null)
+        if (items.isNotEmpty()) builder.setContentText(fraction?.let { percentText(context.resources, it) } ?: context.getString(R.string.state_preparing))
         if (item != null) {
-            builder.setContentText(fraction?.let { percentText(context.resources, it) } ?: context.getString(R.string.state_preparing))
             builder.addAction(R.drawable.ic_pause, context.getString(R.string.pause), order(context, DownloadService.ACTION_PAUSE, item))
             builder.addAction(R.drawable.ic_close, context.getString(R.string.cancel), order(context, DownloadService.ACTION_CANCEL, item))
+        } else if (items.size > 1) {
+            builder.addAction(R.drawable.ic_pause, context.getString(R.string.pause_all), order(context, DownloadService.ACTION_PAUSE_ALL, null))
         }
         return builder.build()
     }
 
-    private fun order(context: Context, action: String, item: DownloadItem) = PendingIntent.getService(
-        context, item.id.hashCode(),
-        Intent(context, DownloadService::class.java).setAction(action).putExtra(DownloadService.EXTRA_ID, item.id),
+    private fun order(context: Context, action: String, item: DownloadItem?) = PendingIntent.getService(
+        context, item?.id.hashCode(),
+        Intent(context, DownloadService::class.java).setAction(action).putExtra(DownloadService.EXTRA_ID, item?.id),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 

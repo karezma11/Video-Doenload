@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -35,6 +36,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -75,6 +79,7 @@ import app.videohook.Suggestions
 import app.videohook.engine.Failure
 import app.videohook.engine.Format
 import app.videohook.engine.Links
+import app.videohook.engine.Listing
 import app.videohook.engine.MediaInfo
 import app.videohook.engine.Quality
 import app.videohook.player.Track
@@ -85,6 +90,11 @@ class HomeActions(
     val onOpenResult: (MediaInfo) -> Unit = {},
     val onDownload: (MediaInfo, Format) -> Unit = { _, _ -> },
     val onPlay: (MediaInfo) -> Unit = {},
+    /** Shows all of the playlist that a video belongs to. */
+    val onOpenPlaylist: (url: String) -> Unit = {},
+    val onDownloadAll: (List<MediaInfo>, Format) -> Unit = { _, _ -> },
+    /** Makes a playlist in the app out of one from YouTube. */
+    val onKeepPlaylist: (Listing) -> Unit = {},
     val onRefresh: () -> Unit = {},
     val onFavorites: () -> Unit = {},
     val onMusic: () -> Unit = {},
@@ -102,6 +112,8 @@ fun firstChoice(qualities: List<Quality>, usual: Format): Format =
 
 @Composable
 fun HomePage(text: String, find: Find, usual: Format, start: HomeStart, marks: Marks, padding: PaddingValues, actions: HomeActions) {
+    // Of a playlist, everything is wanted until some of it is not.
+    var picked by rememberSaveable((find as? Find.Listed)?.listing) { mutableStateOf((find as? Find.Listed)?.listing?.videos.orEmpty().map { it.url }) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = padding,
@@ -121,6 +133,7 @@ fun HomePage(text: String, find: Find, usual: Format, start: HomeStart, marks: M
             Find.Looking -> item(key = "looking") { Looking() }
             is Find.Found -> item(key = find.info.url) { Preview(find.info, usual, actions) }
             is Find.Results -> results(find.list, marks, actions)
+            is Find.Listed -> listed(find.listing, usual, picked, { picked = it }, actions)
             is Find.Failed -> item(key = "failed") { Failed(find, actions) }
         }
     }
@@ -365,6 +378,12 @@ private fun Preview(info: MediaInfo, usual: Format, actions: HomeActions) {
                 }
             }
         }
+        Links.playlist(info.url)?.let { playlist ->
+            TextButton(onClick = { actions.onOpenPlaylist(playlist) }) {
+                Icon(painterResource(R.drawable.ic_queue), contentDescription = null, Modifier.size(20.dp))
+                Text(stringResource(R.string.playlist_open), Modifier.padding(start = 8.dp))
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = { actions.onDownload(info, format) },
@@ -468,3 +487,83 @@ private fun LazyListScope.results(list: List<MediaInfo>, marks: Marks, actions: 
         }
     }
 }
+
+/** A playlist from YouTube, to download some or all of it. */
+private fun LazyListScope.listed(listing: Listing, usual: Format, picked: List<String>, onPicked: (List<String>) -> Unit, actions: HomeActions) {
+    val videos = listing.videos
+    item(key = "listing") {
+        Column(Modifier.column(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                listing.title ?: stringResource(R.string.tab_lists),
+                style = MaterialTheme.typography.titleMedium.anyScript(), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().semantics { heading() },
+            )
+            Text(
+                if (listing.count > videos.size) stringResource(R.string.playlist_part, videos.size.toString(), listing.count.toString()) else videosText(videos.size),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                WideButton(R.drawable.ic_play, R.string.play_all, strong = false) { actions.tracks.onPlay(videos.map(Track::of), 0, false) }
+                WideButton(R.drawable.ic_add_to_list, R.string.save, strong = false) { actions.onKeepPlaylist(listing) }
+            }
+        }
+    }
+    // Stays in reach however far down the choice is made.
+    stickyHeader(key = "choice") {
+        var format by rememberSaveable { mutableStateOf(usual) }
+        var open by remember { mutableStateOf(false) }
+        Column(Modifier.background(MaterialTheme.colorScheme.background).column()) {
+            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = { actions.onDownloadAll(videos.filter { it.url in picked }, format) }, enabled = picked.isNotEmpty(),
+                    modifier = Modifier.weight(1f).heightIn(min = 50.dp), shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(painterResource(R.drawable.ic_download), contentDescription = null, Modifier.size(20.dp))
+                    Text(stringResource(R.string.download_count, picked.size.toString()), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleSmall)
+                }
+                Box {
+                    FilledTonalButton(onClick = { open = true }, Modifier.heightIn(min = 50.dp), shape = RoundedCornerShape(14.dp)) {
+                        Text(formatText(LocalResources.current, format), style = MaterialTheme.typography.titleSmall)
+                        Icon(painterResource(R.drawable.ic_collapse), contentDescription = null, Modifier.padding(start = 6.dp).size(18.dp))
+                    }
+                    DropdownMenu(open, onDismissRequest = { open = false }, shape = RoundedCornerShape(14.dp)) {
+                        Format.entries.forEach { choice ->
+                            DropdownMenuItem(
+                                text = { Text(formatText(LocalResources.current, choice), color = if (choice == format) MaterialTheme.colorScheme.primary else Color.Unspecified) },
+                                onClick = {
+                                    open = false
+                                    format = choice
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            val all = picked.size == videos.size
+            TextButton(onClick = { onPicked(if (all) emptyList() else videos.map { it.url }) }) { Text(stringResource(if (all) R.string.playlist_none else R.string.playlist_all)) }
+        }
+    }
+    itemsIndexed(videos, key = { _, info -> info.url }) { _, info ->
+        val on = info.url in picked
+        Row(
+            Modifier.row().toggleable(on, role = Role.Checkbox) { onPicked(if (it) picked + info.url else picked - info.url) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Picture(info.picture, Modifier.width(104.dp).height(59.dp).clip(RoundedCornerShape(10.dp))) { lengthText(info)?.let { Badge(it) } }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(
+                    info.title, style = MaterialTheme.typography.titleSmall.anyScript(), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                info.author?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            RadioMark(on)
+            Spacer(Modifier.width(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun videosText(count: Int): String = LocalResources.current.getQuantityString(R.plurals.videos_count, count, count.toString())

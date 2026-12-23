@@ -1,0 +1,356 @@
+package app.videohook.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import app.videohook.R
+import app.videohook.Subtitles
+import app.videohook.data.Preset
+import app.videohook.data.Sound
+import app.videohook.engine.CaptionTrack
+import app.videohook.player.NowPlaying
+import app.videohook.player.SleepPlan
+import app.videohook.player.SleepTimer
+import java.util.Locale
+import kotlinx.coroutines.delay
+
+/** What the player's screen shows besides the song itself. */
+data class PlayerExtras(
+    val sleep: SleepPlan? = null,
+    /** What is left of the timer, in milliseconds. */
+    val sleepLeft: (SleepPlan) -> Long? = { null },
+    val sound: Sound = Sound(),
+    val endless: Boolean = true,
+    val subtitles: Subtitles.State = Subtitles.State(),
+    /** Whether this phone can show the video in a small window. */
+    val canFloat: Boolean = false,
+)
+
+private enum class Part(val title: Int) {
+    ALL(R.string.more), SLEEP(R.string.sleep), SOUND(R.string.sound), CAPTIONS(R.string.captions), SPEED(R.string.speed_label)
+}
+
+/** The rarely used settings of the player, so that the screen itself stays quiet. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MoreSheet(now: NowPlaying, extras: PlayerExtras, actions: PlayerActions, onClose: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) { More(now, extras, actions, onClose) }
+}
+
+@Composable
+fun More(now: NowPlaying, extras: PlayerExtras, actions: PlayerActions, onClose: () -> Unit) {
+    var part by rememberSaveable { mutableStateOf(Part.ALL) }
+    val back = { part = Part.ALL }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (part != Part.ALL) {
+            Row(Modifier.column().padding(horizontal = 20.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Action(R.drawable.ic_back, R.string.back, Modifier.offset(x = (-12).dp), onClick = back)
+                Text(stringResource(part.title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            }
+        }
+        when (part) {
+            Part.ALL -> {
+                Choice(R.drawable.ic_timer, R.string.sleep, sleepText(extras)) { part = Part.SLEEP }
+                Choice(R.drawable.ic_equalizer, R.string.sound, soundText(extras.sound)) { part = Part.SOUND }
+                Choice(R.drawable.ic_speed, R.string.speed_label, speedText(now.speed)) { part = Part.SPEED }
+                if (extras.subtitles.page != null) {
+                    Choice(R.drawable.ic_captions, R.string.captions, extras.subtitles.chosen?.let { captionText(it) } ?: stringResource(R.string.captions_off)) {
+                        actions.onLookForCaptions()
+                        part = Part.CAPTIONS
+                    }
+                }
+                if (extras.canFloat && now.shape != null) {
+                    Choice(R.drawable.ic_floating, R.string.floating, null) {
+                        onClose()
+                        actions.onFloat()
+                    }
+                }
+                if (now.page == null) {
+                    Choice(R.drawable.ic_cut, R.string.cut, null) {
+                        onClose()
+                        actions.onCut(now.track)
+                    }
+                }
+            }
+
+            Part.SLEEP -> Sleep(extras.sleep, actions, onClose)
+            Part.SOUND -> SoundPart(extras.sound, actions.onSound)
+            Part.CAPTIONS -> CaptionChoices(extras.subtitles, actions, onClose)
+            Part.SPEED -> Column(Modifier.selectableGroup()) {
+                speeds.forEach { speed ->
+                    Option(speedText(speed), speed == now.speed) {
+                        onClose()
+                        actions.onSpeed(speed)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
+/** The marks keep the letter behind the number in Arabic too. */
+private fun speedText(value: Float) = "\u2066${if (value % 1f == 0f) value.toInt().toString() else value.toString()}x\u2069"
+
+@Composable
+private fun Choice(icon: Int, name: Int, value: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.column().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(name), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            value.orEmpty(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun Option(name: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.column().selectable(selected, role = Role.RadioButton, onClick = onClick).heightIn(min = 50.dp).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        RadioMark(selected)
+        Text(name, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun sleepText(extras: PlayerExtras): String {
+    val left by produceState<Long?>(extras.sleep?.let(extras.sleepLeft), extras.sleep) {
+        while (extras.sleep != null) {
+            value = extras.sleepLeft(extras.sleep)
+            delay(1_000)
+        }
+        value = null
+    }
+    val rest = left
+    return when {
+        extras.sleep == null -> stringResource(R.string.toggle_off)
+        rest == null -> stringResource(R.string.sleep_end)
+        else -> stringResource(R.string.sleep_left, "\u2068${timeText(((rest + 999) / 1000).toInt())}\u2069")
+    }
+}
+
+@Composable
+private fun Sleep(plan: SleepPlan?, actions: PlayerActions, onClose: () -> Unit) {
+    val resources = LocalResources.current
+    fun pick(action: () -> Unit) {
+        onClose()
+        action()
+    }
+    SleepTimer.MINUTES.forEach { minutes ->
+        Plain(resources.getQuantityString(R.plurals.minutes_count, minutes, minutes.toString())) { pick { actions.onSleepAfter(minutes) } }
+    }
+    Plain(stringResource(R.string.sleep_end)) { pick(actions.onSleepAtEnd) }
+    if (plan != null) {
+        HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        Plain(stringResource(R.string.sleep_off), strong = true) { pick(actions.onSleepOff) }
+    }
+}
+
+@Composable
+private fun Plain(text: String, strong: Boolean = false, onClick: () -> Unit) {
+    Box(Modifier.column().clickable(onClick = onClick).heightIn(min = 50.dp).padding(horizontal = 20.dp), contentAlignment = Alignment.CenterStart) {
+        Text(
+            text, style = MaterialTheme.typography.bodyMedium,
+            color = if (strong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+private val presets = mapOf(
+    Preset.FLAT to R.string.sound_flat, Preset.BASS to R.string.sound_bass, Preset.VOICE to R.string.sound_voice,
+    Preset.CLEAR to R.string.sound_clear, Preset.DANCE to R.string.sound_dance, Preset.CALM to R.string.sound_calm,
+)
+
+@Composable
+private fun soundText(sound: Sound) =
+    stringResource(if (!sound.on) R.string.toggle_off else sound.preset?.let(presets::getValue) ?: R.string.sound_own)
+
+@Composable
+private fun SoundPart(sound: Sound, onSound: (Sound) -> Unit) {
+    Row(
+        Modifier.column().toggleable(sound.on, role = Role.Switch) { onSound(sound.copy(on = it)) }.heightIn(min = 52.dp).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(if (sound.on) R.string.toggle_on else R.string.toggle_off), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Switch(sound.on, onCheckedChange = null)
+    }
+    // Choosing something turns it on, so nothing needs to be locked.
+    Column(Modifier.column().alpha(if (sound.on) 1f else 0.55f)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            presets.forEach { (preset, name) ->
+                Chip(stringResource(name), sound.on && sound.preset == preset) { onSound(sound.copy(on = true, levels = preset.levels)) }
+            }
+        }
+        Sound.BANDS.forEachIndexed { band, hertz ->
+            val name = if (hertz < 1000) stringResource(R.string.hertz, "$hertz") else stringResource(R.string.kilohertz, String.format(Locale.US, "%.1f", hertz / 1000f).removeSuffix(".0"))
+            val level = sound.levels[band]
+            Level(name, String.format(Locale.US, "%+d", level).replace("+0", "0"), level.toFloat(), -Sound.MOST.toFloat()..Sound.MOST.toFloat()) { new ->
+                onSound(sound.copy(on = true, levels = sound.levels.toMutableList().also { it[band] = Math.round(new) }))
+            }
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        Level(stringResource(R.string.sound_boost), "${sound.bass}%", sound.bass.toFloat(), 0f..100f) { onSound(sound.copy(on = true, bass = Math.round(it))) }
+    }
+}
+
+@Composable
+private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape, color = if (selected) colors.primary else colors.secondaryContainer,
+        contentColor = if (selected) colors.onPrimary else colors.onSurface,
+        modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick),
+    ) { Text(text, Modifier.padding(horizontal = 16.dp, vertical = 9.dp), style = MaterialTheme.typography.labelLarge) }
+}
+
+/** More is always to the right, as on real devices. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Level(name: String, value: String, level: Float, range: ClosedFloatingPointRange<Float>, onLevel: (Float) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.width(92.dp))
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Slider(
+                level, onLevel, Modifier.weight(1f).height(40.dp).semantics {
+                    contentDescription = name
+                    stateDescription = value
+                },
+                valueRange = range,
+                thumb = { Box(Modifier.size(16.dp).background(colors.primary, CircleShape)) },
+                track = { state ->
+                    fun share(value: Float) = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+                    // Starts where nothing is changed, which can be in the middle.
+                    val from = share(minOf(0f, state.value))
+                    val to = share(maxOf(0f, state.value))
+                    Canvas(Modifier.fillMaxWidth().height(3.dp)) {
+                        val round = CornerRadius(size.height / 2)
+                        drawRoundRect(colors.outlineVariant, cornerRadius = round)
+                        drawRoundRect(colors.primary, Offset(size.width * from, 0f), Size(size.width * (to - from), size.height), round)
+                    }
+                },
+            )
+            Text(value, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
+        }
+    }
+}
+
+/** In the language of the app. */
+@Composable
+private fun captionText(track: CaptionTrack): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val name = Locale.forLanguageTag(track.code).getDisplayName(locale).ifBlank { track.code }.replaceFirstChar { it.titlecase(locale) }
+    return if (track.machine) stringResource(R.string.captions_machine, name) else name
+}
+
+@Composable
+private fun CaptionChoices(state: Subtitles.State, actions: PlayerActions, onClose: () -> Unit) {
+    val tracks = state.tracks
+    when {
+        tracks == null && state.looking -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp) }
+        tracks == null -> {
+            EmptyText(stringResource(R.string.captions_failed), Modifier.padding(horizontal = 20.dp))
+            Plain(stringResource(R.string.retry), strong = true, onClick = actions.onLookForCaptions)
+        }
+
+        tracks.isEmpty() -> EmptyText(stringResource(R.string.captions_none), Modifier.padding(horizontal = 20.dp))
+        else -> Column(Modifier.selectableGroup()) {
+            fun pick(track: CaptionTrack?) {
+                actions.onCaptions(track)
+                if (track == null) onClose()
+            }
+            // Stays open until they are there, since that can fail.
+            var waiting by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(state.looking) {
+                if (waiting && !state.looking && state.chosen != null && !state.failed) onClose()
+                waiting = state.looking
+            }
+            if (state.failed) {
+                Text(
+                    stringResource(R.string.captions_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+            Option(stringResource(R.string.captions_off), state.chosen == null) { pick(null) }
+            tracks.forEach { track -> Option(captionText(track), track == state.chosen) { pick(track) } }
+        }
+    }
+}

@@ -1,12 +1,22 @@
 package app.videohook
 
+import android.app.PictureInPictureParams
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
+import android.util.Rational
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -22,6 +32,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,23 +43,29 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.PlayerSurface
+import app.videohook.data.Backup
 import app.videohook.data.Choices
 import app.videohook.data.DownloadItem
+import app.videohook.data.PhoneMusic
 import app.videohook.data.PhoneSongs
 import app.videohook.data.Playlist
 import app.videohook.data.SavedFile
 import app.videohook.data.Settings
+import app.videohook.data.songs
 import app.videohook.engine.Links
 import app.videohook.engine.MediaInfo
 import app.videohook.player.NowPlaying
 import app.videohook.player.PlayerLink
 import app.videohook.player.Track
 import app.videohook.ui.AddToListSheet
+import app.videohook.ui.Dial
 import app.videohook.ui.DownloadsActions
 import app.videohook.ui.DownloadsPage
+import app.videohook.ui.FloatingPlayer
 import app.videohook.ui.HomeActions
 import app.videohook.ui.HomePage
 import app.videohook.ui.HomeStart
@@ -61,6 +78,7 @@ import app.videohook.ui.MusicPlace
 import app.videohook.ui.Page
 import app.videohook.ui.Pages
 import app.videohook.ui.PlayerActions
+import app.videohook.ui.PlayerExtras
 import app.videohook.ui.PlayerScreen
 import app.videohook.ui.SettingsActions
 import app.videohook.ui.SettingsPage
@@ -68,6 +86,16 @@ import app.videohook.ui.TrackActions
 import app.videohook.ui.UpdateActions
 import app.videohook.ui.UpdateDialog
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as HookApp
@@ -79,8 +107,16 @@ class MainActivity : ComponentActivity() {
         // After two refusals Android answers by itself, at once. Only its settings can change that.
         if (!allowed && SystemClock.elapsedRealtime() - askedAt < 500) openAppSettings()
         app.songs.refresh()
+        if (restoring) openBackup.launch(arrayOf("*/*"))
+        restoring = false
     }
     private var askedAt = 0L
+
+    private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(::saveBackup) }
+    private val openBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(::restoreBackup) }
+
+    /** The songs of a backup can only be found once the person lets the app see them. */
+    private var restoring = false
 
     private var page by mutableStateOf(Page.HOME)
     private var place by mutableStateOf<MusicPlace?>(null)
@@ -89,6 +125,16 @@ class MainActivity : ComponentActivity() {
     private var adding by mutableStateOf<List<Track>>(emptyList())
     private var playerOpen by mutableStateOf(false)
     private var fullscreen by mutableStateOf(false)
+
+    /** Whether the app is only a small window over others now. */
+    private var floating by mutableStateOf(false)
+
+    /** Whether it was one since the whole app was last seen. */
+    private var wasFloating = false
+
+    /** What the small window needs, while leaving the app should open it. */
+    private var floatShape: Float? = null
+    private val canFloat by lazy { Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.applied(base))
 
@@ -121,9 +167,80 @@ class MainActivity : ComponentActivity() {
         app.checkForAppUpdate(always = false)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Android 11 still speaks of a small window when the app is opened again after closing it.
+        if (!isInPictureInPictureMode || fillsScreen()) {
+            floating = false
+            wasFloating = false
+        }
+    }
+
+    /**
+     * Closing the small window ends the video. Some versions of Android only say so much later, and slow phones also
+     * stop the app for a moment while the window opens. When the screen goes off, the sound goes on like it does without it.
+     */
+    private fun endWithWindow() {
+        if (!getSystemService(PowerManager::class.java).isInteractive) return
+        app.scope.launch {
+            delay(1_000)
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) app.player?.pause()
+        }
+    }
+
+    private fun fillsScreen(): Boolean {
+        val screen = Resources.getSystem().displayMetrics
+        return resources.configuration.run { screenWidthDp * screen.density > screen.widthPixels * 0.9f && screenHeightDp * screen.density > screen.heightPixels * 0.6f }
+    }
+
     override fun onStop() {
+        if (isInPictureInPictureMode || wasFloating) endWithWindow()
         link.disconnect()
         super.onStop()
+    }
+
+    /** Newer versions of Android do this by themselves. See [offerFloating]. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) floatShape?.let(::float)
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        floating = isInPictureInPictureMode
+        when {
+            isInPictureInPictureMode -> wasFloating = true
+            // The whole app was opened from it.
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) -> wasFloating = false
+        }
+    }
+
+    private fun floatParams(shape: Float, auto: Boolean): PictureInPictureParams? {
+        if (!canFloat || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        return PictureInPictureParams.Builder()
+            // Android refuses windows that are any longer.
+            .setAspectRatio(Rational((shape.coerceIn(0.42f, 2.38f) * 1000).toInt(), 1000))
+            .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setAutoEnterEnabled(auto) }
+            .build()
+    }
+
+    private fun float(shape: Float) {
+        val params = floatParams(shape, auto = floatShape != null) ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        try {
+            enterPictureInPictureMode(params)
+        } catch (e: IllegalStateException) {
+            // The person can turn it off for the app in Android's settings.
+            Log.w("MainActivity", "No small window", e)
+        }
+    }
+
+    /** Says whether leaving the app now should leave the video in a small window, and which [shape] it has. */
+    private fun offerFloating(shape: Float?) {
+        if (floatShape == shape) return
+        floatShape = shape
+        val params = floatParams(shape ?: 1f, auto = shape != null) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setPictureInPictureParams(params)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -143,6 +260,7 @@ class MainActivity : ComponentActivity() {
                 page = Page.DOWNLOADS
             }
 
+            ACTION_SHOW -> intent.getStringExtra(EXTRA_URL)?.let(::offerDownload)
             ACTION_PLAY -> intent.getStringExtra(EXTRA_URL)?.let { url ->
                 play(listOf(Track.of(MediaInfo(url, intent.getStringExtra(EXTRA_TITLE) ?: Links.site(url), picture = intent.getStringExtra(EXTRA_PICTURE)))))
             }
@@ -153,22 +271,24 @@ class MainActivity : ComponentActivity() {
     private fun Screen() {
         val items by app.store.items.collectAsStateWithLifecycle()
         val update by app.updater.state.collectAsStateWithLifecycle()
-        val now by link.now.collectAsStateWithLifecycle()
+        // Changes twice a second while something plays. What is read from it here only changes with the song.
+        val playing = link.now.collectAsStateWithLifecycle()
+        val track by remember { derivedStateOf { playing.value?.track } }
+        val moving by remember { derivedStateOf { playing.value?.playing == true } }
+        val shape by remember { derivedStateOf { playing.value?.shape } }
         val lists by app.playlists.all.collectAsStateWithLifecycle()
         val favorites = remember(lists) { lists.first().tracks.map { it.key }.toSet() }
-        val marks = Marks(now?.track?.key, favorites)
+        val key = track?.key
+        val marks = remember(key, favorites) { Marks(key, favorites) }
         val playerActions = remember { playerActions() }
 
         Box {
-            val open = playerOpen && now != null
+            val open = playerOpen && track != null
             CompositionLocalProvider(LocalInFront provides !open) {
-                Pages(page, onPage = ::go, now = now, player = playerActions) { shown, padding ->
+                Pages(page, onPage = ::go, now = { playing.value }, player = playerActions) { shown, padding ->
                     Content(shown, padding, items, lists, marks)
                 }
             }
-            // Keeps showing the last one while it slides away.
-            var last by remember { mutableStateOf<NowPlaying?>(null) }
-            now?.let { last = it }
             BackHandler(!open && (page != Page.HOME || finder.find.collectAsStateWithLifecycle().value != Find.Nothing)) {
                 when {
                     page == Page.MUSIC && place != null -> place = place?.parent()
@@ -177,14 +297,29 @@ class MainActivity : ComponentActivity() {
                 }
             }
             BackHandler(open) { if (fullscreen) fullscreen = false else playerOpen = false }
+            val choices by app.settings.choices.collectAsStateWithLifecycle()
+            val sleep by app.sleep.plan.collectAsStateWithLifecycle()
+            val sound by app.sound.collectAsStateWithLifecycle()
+            val subtitles by app.subtitles.state.collectAsStateWithLifecycle()
+            val extras = remember(sleep, sound, choices.endless, subtitles) {
+                PlayerExtras(sleep, app.sleep::left, sound, choices.endless, subtitles, canFloat)
+            }
             AnimatedVisibility(open, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-                last?.let { shown ->
-                    PlayerScreen(shown, shown.track.key in favorites, link.queue, fullscreen, playerActions) { modifier -> Video(modifier) }
+                // Keeps showing the last one while it slides away.
+                var last by remember { mutableStateOf<NowPlaying?>(null) }
+                playing.value?.let { last = it }
+                val shown = last ?: return@AnimatedVisibility
+                if (floating) {
+                    FloatingPlayer(shown, extras, playerActions) { modifier -> Video(modifier) }
+                } else {
+                    PlayerScreen(shown, shown.track.key in favorites, link.queue, fullscreen, playerActions, extras) { modifier -> Video(modifier) }
                 }
             }
-            LaunchedEffect(now?.id == null) { if (now == null) fullscreen = false }
-            Fullscreen(open && fullscreen)
-            KeepScreenOn(open && now?.playing == true && now?.shape != null)
+            LaunchedEffect(key) { app.subtitles.follow(track?.let(app::pageOf)) }
+            LaunchedEffect(open, moving, shape, choices.floating) { offerFloating(shape?.takeIf { open && moving && choices.floating }) }
+            LaunchedEffect(key == null) { if (key == null) fullscreen = false }
+            Fullscreen(open && fullscreen, shape)
+            KeepScreenOn(open && moving && shape != null)
         }
 
         if (adding.isNotEmpty()) {
@@ -231,7 +366,9 @@ class MainActivity : ComponentActivity() {
             Page.MUSIC -> {
                 val phone by app.songs.music.collectAsStateWithLifecycle()
                 val recent by app.history.tracks.collectAsStateWithLifecycle()
-                MusicPage(phone, lists, recent, marks, place, padding, remember { musicActions() })
+                val counts by app.counts.all.collectAsStateWithLifecycle()
+                val most = remember(counts) { counts.take(MOST_PLAYED).map { it.track } }
+                MusicPage(phone, lists, recent, most, marks, place, padding, remember { musicActions() })
             }
 
             Page.DOWNLOADS -> {
@@ -261,9 +398,8 @@ class MainActivity : ComponentActivity() {
 
     /** Lies the phone on its side for wide videos and hides everything around them. */
     @Composable
-    private fun Fullscreen(on: Boolean) {
+    private fun Fullscreen(on: Boolean, shape: Float?) {
         val view = LocalView.current
-        val shape = link.now.collectAsStateWithLifecycle().value?.shape
         LaunchedEffect(on, shape) {
             requestedOrientation = when {
                 !on -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -274,6 +410,8 @@ class MainActivity : ComponentActivity() {
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if (on) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
             }
+            // Back to what the phone has.
+            if (!on) window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
         }
     }
 
@@ -293,6 +431,15 @@ class MainActivity : ComponentActivity() {
             page = Page.DOWNLOADS
         },
         onPlay = { play(listOf(Track.of(it))) },
+        onOpenPlaylist = finder::openPlaylist,
+        onDownloadAll = { videos, format ->
+            starter.download(videos.map { Wanted(it.url, it.title, it.seconds) }, format)
+            finder.type("")
+            page = Page.DOWNLOADS
+        },
+        onKeepPlaylist = { listing ->
+            openMusic(MusicPlace(MusicPlace.Kind.LIST, app.playlists.create(listing.title ?: getString(R.string.list_new), listing.videos.map(Track::of))))
+        },
         onRefresh = { app.suggestions.refresh(always = true) },
         onFavorites = { openMusic(MusicPlace.FAVORITES) },
         onMusic = { openMusic(null) },
@@ -321,7 +468,57 @@ class MainActivity : ComponentActivity() {
         onFavorite = app.playlists::toggleFavorite,
         onDownload = ::offerDownload,
         onShare = { launch(Files.shareIntent(listOf(SavedFile(it.address, "audio/*")))) },
+        onCut = ::cut,
     )
+
+    private fun cut(track: Track) {
+        app.player?.pause()
+        startActivity(CutActivity.intent(this, track).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
+    }
+
+    private fun saveBackup(to: Uri) {
+        val backup = Backup(app.playlists.all.value, app.counts.all.value)
+        lifecycleScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                try {
+                    val text = backup.save(System.currentTimeMillis()) { if (it.stream) null else app.pageOf(it) }
+                    contentResolver.openOutputStream(to, "wt")?.use { it.write(text.toByteArray()) } != null
+                } catch (e: Exception) {
+                    // Files can be on services that fail in their own ways.
+                    Log.w("MainActivity", "No backup", e)
+                    false
+                }
+            }
+            say(getString(if (saved) R.string.backup_saved else R.string.backup_failed))
+        }
+    }
+
+    private fun restoreBackup(from: Uri) {
+        lifecycleScope.launch {
+            val songs = withTimeoutOrNull(10_000) { app.songs.music.first { it != PhoneMusic.Loading } }?.songs.orEmpty()
+            val backup = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openInputStream(from)?.use { it.readBytes().decodeToString() }?.let { text ->
+                        Backup.read(text) { track ->
+                            if (PhoneSongs.isSong(track.address)) Backup.find(track, songs) else track.takeIf { app.store[it.id.substringBefore('/')] != null }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w("MainActivity", "Not a backup", e)
+                    null
+                }
+            }
+            if (backup == null) {
+                say(getString(R.string.backup_wrong))
+                return@launch
+            }
+            fun count(songs: Int) = resources.getQuantityString(R.plurals.songs_count, songs, songs.toString())
+            val added = getString(R.string.backup_restored, count(backup.restore(app.playlists, app.counts)))
+            say(if (backup.missing == 0) added else "$added ${getString(R.string.backup_missing, count(backup.missing))}")
+        }
+    }
+
+    private fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     private fun musicActions() = MusicActions(
         onAllow = {
@@ -362,6 +559,7 @@ class MainActivity : ComponentActivity() {
         onAdd = { adding = Track.of(it, app.thumbs) },
         onOpen = { item -> item.files.firstOrNull()?.let { launch(Files.viewIntent(it)) } },
         onShare = { launch(Files.shareIntent(it.files)) },
+        onCut = { cut(Track.of(it, app.thumbs).first()) },
         onPause = app::pause,
         onResume = app::resume,
         onCancel = app::cancel,
@@ -376,6 +574,18 @@ class MainActivity : ComponentActivity() {
         onChange = ::change,
         onUpdateApp = ::updateApp,
         onUpdateEngine = app::updateEngine,
+        onBackup = {
+            val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            pickFile { saveBackup.launch("video-hook-$day.json") }
+        },
+        onRestore = {
+            if (app.songs.isAllowed()) {
+                pickFile { openBackup.launch(arrayOf("*/*")) }
+            } else {
+                restoring = true
+                askForSongs.launch(PhoneSongs.PERMISSION)
+            }
+        },
     )
 
     private fun playerActions() = PlayerActions(
@@ -401,7 +611,50 @@ class MainActivity : ComponentActivity() {
             playerOpen = false
             link.stop()
         },
+        onSleepAfter = app.sleep::after,
+        onSleepAtEnd = app.sleep::atEndOfSong,
+        onSleepOff = app.sleep::cancel,
+        onSound = app.settings::change,
+        onEndless = { change(app.settings.choices.value.copy(endless = it)) },
+        onLookForCaptions = app.subtitles::look,
+        onCaptions = app.subtitles::choose,
+        onFloat = { link.now.value?.shape?.let(::float) },
+        onCut = ::cut,
+        findLyrics = app.lyrics::of,
+        position = link::position,
+        notices = app.notices,
+        volume = Dial(
+            read = { audio.getStreamVolume(AudioManager.STREAM_MUSIC) / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).toFloat() },
+            write = ::changeVolume,
+        ),
+        brightness = Dial(
+            read = {
+                val own = window.attributes.screenBrightness
+                if (own >= 0) own else (android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) / 255f).coerceIn(0f, 1f)
+            },
+            // At 0 some phones turn the screen off.
+            write = { window.attributes = window.attributes.apply { screenBrightness = it.coerceAtLeast(0.01f) } },
+        ),
     )
+
+    private val audio by lazy { getSystemService(AudioManager::class.java) }
+
+    private fun changeVolume(level: Float) {
+        try {
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (level * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).roundToInt(), 0)
+        } catch (e: SecurityException) {
+            // Some phones don't allow it while they are set not to disturb.
+            Log.w("MainActivity", "The volume stays", e)
+        }
+    }
+
+    private fun pickFile(action: () -> Unit) {
+        try {
+            action()
+        } catch (_: ActivityNotFoundException) {
+            say(getString(R.string.no_app_to_open))
+        }
+    }
 
     /** Shows the qualities of the video at [url]. */
     private fun offerDownload(url: String) {
@@ -434,7 +687,7 @@ class MainActivity : ComponentActivity() {
 
     private fun launch(intent: Intent) {
         try {
-            startActivity(intent)
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, R.string.no_app_to_open, Toast.LENGTH_LONG).show()
         }
@@ -448,6 +701,8 @@ class MainActivity : ComponentActivity() {
         private const val ACTION_PLAYER = "app.videohook.PLAYER"
         private const val ACTION_DOWNLOADS = "app.videohook.LIBRARY"
         private const val ACTION_PLAY = "app.videohook.PLAY"
+        private const val ACTION_SHOW = "app.videohook.SHOW"
+        private const val MOST_PLAYED = 50
         private const val EXTRA_URL = "url"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_PICTURE = "picture"
@@ -455,6 +710,9 @@ class MainActivity : ComponentActivity() {
         fun playerIntent(context: Context): Intent = Intent(context, MainActivity::class.java).setAction(ACTION_PLAYER)
 
         fun downloadsIntent(context: Context): Intent = Intent(context, MainActivity::class.java).setAction(ACTION_DOWNLOADS)
+
+        /** Shows what is at [url] on the first page. */
+        fun showIntent(context: Context, url: String): Intent = Intent(context, MainActivity::class.java).setAction(ACTION_SHOW).putExtra(EXTRA_URL, url)
 
         /** Plays the video at [url] without downloading it. */
         fun playIntent(context: Context, url: String, title: String?, picture: String?): Intent =

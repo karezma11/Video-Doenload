@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.HorizontalDivider
@@ -25,6 +27,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -64,6 +68,7 @@ import androidx.core.net.toUri
 import app.videohook.R
 import app.videohook.data.SongCovers
 import app.videohook.data.Thumbs
+import app.videohook.data.Web
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -98,7 +103,7 @@ private object Pictures {
         try {
             val image = when {
                 isCover(source) -> SongCovers.load(context, source, if (large) 640 else 168)
-                source.startsWith("http") -> Thumbs.decode(Thumbs.download(source))
+                source.startsWith("http") -> Thumbs.decode(Web.read(source))
                 else -> Thumbs.decode(File(source.toUri().path!!).readBytes())
             }
             image?.asImageBitmap()?.also { cache.put(name(source, large), it) }
@@ -199,10 +204,10 @@ fun Modifier.bleed(margin: Dp = 20.dp) = layout { measurable, constraints ->
     layout(content.width - extra, content.height) { content.place(-extra / 2, 0) }
 }
 
-/** With [words], the title gives way to a search field. */
 /** Whether the pages are what the person sees, and not under the player. */
 val LocalInFront = compositionLocalOf { true }
 
+/** With [words], the title gives way to a search field. */
 @Composable
 fun PageTitle(title: String, searchLabel: Int, words: String?, onWords: (String?) -> Unit, more: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.column().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -258,6 +263,21 @@ fun Tabs(names: List<Int>, selected: Int, onTab: (Int) -> Unit) {
                 text = { Text(stringResource(name), style = MaterialTheme.typography.labelLarge, maxLines = 1) },
             )
         }
+    }
+}
+
+/** Something to turn on and off, with a few words about it. */
+@Composable
+fun SwitchRow(name: Int, about: Int?, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, sides: Dp = 16.dp) {
+    Row(
+        modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).heightIn(min = 54.dp).padding(horizontal = sides, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(stringResource(name), style = MaterialTheme.typography.bodyMedium)
+            about?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Switch(on, onCheckedChange = null)
     }
 }
 

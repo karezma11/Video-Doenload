@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widgets only know Android's own tint. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/widget"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="10dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="4dp"
+    android:paddingBottom="6dp"
+    tools:ignore="UseAppTint">
+
+    <ImageView
+        android:id="@+id/cover"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter"
+        android:src="@drawable/widget_cover" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="2dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_empty"
+            android:textAlignment="viewStart"
+            android:textColor="@color/widget_text"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/author"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/app_name"
+            android:textAlignment="viewStart"
+            android:textColor="@color/widget_quiet"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Backwards is on the left in every language, like in the app. -->
+    <LinearLayout
+        android:id="@+id/buttons"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:layoutDirection="ltr"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/heart"
+            style="@style/WidgetButton"
+            android:contentDescription="@string/favorite_add"
+            android:src="@drawable/ic_heart"
+            android:tint="@color/widget_quiet" />
+
+        <ImageButton
+            android:id="@+id/previous"
+            style="@style/WidgetButton"
+            android:contentDescription="@string/previous"
+            android:src="@drawable/ic_previous"
+            android:tint="@color/widget_text" />
+
+        <ImageButton
+            android:id="@+id/play"
+            style="@style/WidgetButton"
+            android:contentDescription="@string/play"
+            android:src="@drawable/ic_play"
+            android:tint="@color/widget_accent" />
+
+        <ImageButton
+            android:id="@+id/next"
+            style="@style/WidgetButton"
+            android:contentDescription="@string/next"
+            android:src="@drawable/ic_next"
+            android:tint="@color/widget_text" />
+    </LinearLayout>
+</LinearLayout>

@@ -38,7 +38,7 @@ enum class Page(val icon: Int, val title: Int) {
 fun Pages(
     page: Page,
     onPage: (Page) -> Unit,
-    now: NowPlaying?,
+    now: () -> NowPlaying?,
     player: PlayerActions,
     content: @Composable (Page, PaddingValues) -> Unit,
 ) {
@@ -48,7 +48,7 @@ fun Pages(
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             Column {
-                if (now != null) MiniPlayer(now, player) else HorizontalDivider(color = colors.outlineVariant)
+                Playing(now, player)
                 NavigationBar(containerColor = colors.background, tonalElevation = 0.dp) {
                     Page.entries.forEach { entry ->
                         NavigationBarItem(
@@ -81,4 +81,11 @@ fun Pages(
             kept.SaveableStateProvider(page) { content(page, padding) }
         }
     }
+}
+
+/** Reads [now] by itself: its position changes all the time, and nothing else here has to follow that. */
+@Composable
+private fun Playing(now: () -> NowPlaying?, player: PlayerActions) {
+    val shown = now()
+    if (shown != null) MiniPlayer(shown, player) else HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }

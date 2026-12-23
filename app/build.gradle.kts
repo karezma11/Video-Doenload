@@ -18,8 +18,8 @@ android {
         applicationId = "app.videohook"
         minSdk = 24
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.3.0"
+        versionCode = 7
+        versionName = "1.4.0"
     }
 
     signingConfigs {
@@ -108,6 +108,7 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.session)
+    implementation(libs.media3.transformer)
     implementation(libs.media3.ui.compose)
     implementation(libs.youtubedl.library)
     implementation(libs.youtubedl.ffmpeg)

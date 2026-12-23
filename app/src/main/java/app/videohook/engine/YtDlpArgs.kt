@@ -25,6 +25,8 @@ object YtDlpArgs {
     const val INFO = "[hook-info]"
     const val PARTS = "[hook-parts]"
     const val FORMATS = "[hook-formats]"
+    const val CAPTIONS = "[hook-captions]"
+    const val MACHINE_CAPTIONS = "[hook-machine-captions]"
 
     /** A link to a post with several videos, or to a playlist, stops after this many. */
     const val MAX_VIDEOS_PER_LINK = 20
@@ -45,6 +47,8 @@ object YtDlpArgs {
         add("--no-simulate")
         add("--progress")
         add("--newline")
+        // For sites that cut their videos into pieces.
+        option("--concurrent-fragments", "4")
         option(
             "--progress-template",
             "download:$PROGRESS%(progress.downloaded_bytes)s|" +
@@ -93,15 +97,32 @@ object YtDlpArgs {
         option("--print", "$FORMATS%(formats.:.{width,height,filesize,filesize_approx,vcodec,acodec,ext})j")
     }
 
-    /** For a list of videos. Goes with an address from [searchAddress] or [relatedAddress]. */
-    fun list(): List<String> = buildList {
+    /**
+     * Asks which subtitles there are. Everything people wrote is listed, but of what computers made
+     * only the languages in [machine]: YouTube offers more than a hundred.
+     */
+    fun captions(machine: List<String>, effort: Effort = Effort.FULL): List<String> = buildList {
+        addAll(effort.args)
+        add("--no-playlist")
+        option("--playlist-items", "1")
+        option("--socket-timeout", "20")
+        // Many sites only look for them when they are to be saved. Printing keeps that from happening.
+        add("--write-subs")
+        add("--write-auto-subs")
+        add("--ignore-no-formats-error")
+        option("--print", "$CAPTIONS%(subtitles)j")
+        machine.forEach { option("--print", "$MACHINE_CAPTIONS$it %(automatic_captions.$it)j") }
+    }
+
+    /** For a list of videos. Goes with an address from [searchAddress] or [relatedAddress], or with that of a playlist. */
+    fun list(most: Int = MOST_RESULTS): List<String> = buildList {
         add("--flat-playlist")
         add("--yes-playlist")
-        option("--playlist-items", "1:$MOST_RESULTS")
+        option("--playlist-items", "1:$most")
         // Saves loading a whole page before asking for the list.
         option("--extractor-args", "youtubetab:skip=webpage")
         option("--socket-timeout", "20")
-        option("--print", "$INFO%(.{url,title,duration,channel,live_status,thumbnails})j")
+        option("--print", "$INFO%(.{url,title,duration,channel,live_status,thumbnails,playlist_title,playlist_count})j")
     }
 
     fun searchAddress(words: String) = "ytsearch$SEARCH_RESULTS:$words"
@@ -109,6 +130,8 @@ object YtDlpArgs {
     /** The list YouTube itself makes to go on from a video: more of its kind, starting with the video. */
     fun relatedAddress(videoId: String) = "https://www.youtube.com/watch?v=$videoId&list=RD$videoId"
 
+    /** As much of a playlist as is worth choosing from by hand. */
+    const val MOST_LISTED = 200
     private const val MOST_RESULTS = 25
     private const val STREAM_HEIGHT = 720
     private const val SEARCH_RESULTS = 20

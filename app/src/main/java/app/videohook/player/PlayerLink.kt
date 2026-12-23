@@ -56,6 +56,10 @@ enum class Repeat(val mode: Int) {
 
     /** The one that the button changes to. */
     fun next() = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun of(mode: Int) = entries.first { it.mode == mode }
+    }
 }
 
 /** A [track] of the queue. [index] is its place without shuffling. */
@@ -150,6 +154,9 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
             }
         }
     }
+
+    /** More exact than [now], which only follows twice a second. */
+    fun position(): Long = _player.value?.currentPosition ?: 0
 
     fun seekTo(positionMs: Long) = order { it.seekTo(positionMs) }
     fun back() = order { it.seekBack() }
@@ -249,12 +256,14 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
             playing = player.playWhenReady && error == null && player.playbackState != Player.STATE_ENDED,
             waiting = player.playbackState == Player.STATE_BUFFERING && error == null,
             positionMs = player.currentPosition.coerceAtLeast(0),
-            durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 && !player.isCurrentMediaItemLive },
+            // Before it is opened, only the list knows how long it is.
+            durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 && !player.isCurrentMediaItemLive }
+                ?: track.seconds?.takeIf { player.playbackState == Player.STATE_IDLE }?.let { it * 1000L },
             hasPrevious = player.hasPreviousMediaItem(),
             hasNext = player.hasNextMediaItem(),
             speed = player.playbackParameters.speed,
             shuffle = player.shuffleModeEnabled,
-            repeat = Repeat.entries.first { it.mode == player.repeatMode },
+            repeat = Repeat.of(player.repeatMode),
             shape = if (size.width > 0 && size.height > 0) size.width * size.pixelWidthHeightRatio / size.height else null,
             failure = error?.let(::failure),
         )

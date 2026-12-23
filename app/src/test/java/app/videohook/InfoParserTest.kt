@@ -2,6 +2,7 @@ package app.videohook
 
 import app.videohook.engine.Format
 import app.videohook.engine.InfoParser
+import app.videohook.engine.YtDlpArgs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -105,5 +106,17 @@ class InfoParserTest {
         assertEquals(40619, results[0].seconds)
         assertTrue(results[1].live)
         assertNull(results[1].seconds)
+    }
+
+    @Test
+    fun `a playlist leaves out what can't be played`() {
+        fun line(id: String, length: String) = YtDlpArgs.INFO +
+            """{"url":"https://www.youtube.com/watch?v=$id","title":"$id","duration":$length,"playlist_title":"Songs","playlist_count":182}"""
+        val listing = InfoParser.listing(listOf(line("a", "235"), line("[Private video]", "null"), line("b", "12.0"), line("a", "235")).joinToString("\n"))!!
+        assertEquals("Songs", listing.title)
+        assertEquals(182, listing.count)
+        assertEquals(listOf("a" to 235, "b" to 12), listing.videos.map { it.title to it.seconds })
+        assertNull(InfoParser.listing(line("[Deleted video]", "null")))
+        assertNull(InfoParser.listing(""))
     }
 }

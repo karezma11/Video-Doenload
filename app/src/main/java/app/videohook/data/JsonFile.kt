@@ -3,6 +3,7 @@ package app.videohook.data
 import android.util.AtomicFile
 import android.util.Log
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,8 @@ class JsonFile(file: File, private val scope: CoroutineScope) {
     fun <T> read(parse: (String) -> T): T? {
         if (!storage.baseFile.exists()) return null
         return try {
-            parse(storage.readFully().decodeToString())
+            // Android throws away what is being written when the file is read at the same time.
+            parse(synchronized(storage) { storage.readFully() }.decodeToString())
         } catch (e: Exception) {
             Log.w(TAG, "Could not read ${storage.baseFile.name}", e)
             null
@@ -32,14 +34,17 @@ class JsonFile(file: File, private val scope: CoroutineScope) {
     /** [text] is asked for just before writing, so it holds the latest. */
     fun write(text: () -> String) {
         scope.launch(writer) {
-            var stream: java.io.FileOutputStream? = null
-            try {
-                stream = storage.startWrite()
-                stream.write(text().toByteArray())
-                storage.finishWrite(stream)
-            } catch (e: IOException) {
-                Log.w(TAG, "Could not save ${storage.baseFile.name}", e)
-                storage.failWrite(stream)
+            val bytes = text().toByteArray()
+            synchronized(storage) {
+                var stream: FileOutputStream? = null
+                try {
+                    stream = storage.startWrite()
+                    stream.write(bytes)
+                    storage.finishWrite(stream)
+                } catch (e: IOException) {
+                    Log.w(TAG, "Could not save ${storage.baseFile.name}", e)
+                    storage.failWrite(stream)
+                }
             }
         }
     }

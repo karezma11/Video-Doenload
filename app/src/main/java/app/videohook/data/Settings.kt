@@ -22,6 +22,14 @@ data class Choices(
     val place: Place = Place.DOWNLOADS,
     val theme: ThemeChoice = ThemeChoice.AUTO,
     val language: LanguageChoice = LanguageChoice.AUTO,
+    /** How many downloads run together. */
+    val atOnce: Int = 2,
+    /** Goes on with similar songs after the last one. */
+    val endless: Boolean = true,
+    /** Jumps over the ads inside videos. */
+    val skipAds: Boolean = true,
+    /** Leaving the app keeps a video on the screen, in a small window. */
+    val floating: Boolean = true,
 )
 
 /** What the person chose on the settings page. */
@@ -34,9 +42,21 @@ class Settings(context: Context) {
             place = choice(prefs.getString(PLACE, null), Place.DOWNLOADS),
             theme = choice(prefs.getString(THEME, null), ThemeChoice.AUTO),
             language = choice(prefs.getString(LANGUAGE, null), LanguageChoice.AUTO),
+            atOnce = prefs.getInt(AT_ONCE, 2),
+            endless = prefs.getBoolean(ENDLESS, true),
+            skipAds = prefs.getBoolean(SKIP_ADS, true),
+            floating = prefs.getBoolean(FLOATING, true),
         ),
     )
     val choices: StateFlow<Choices> = _choices.asStateFlow()
+
+    private val _sound = MutableStateFlow(Sound.restore(prefs.getString(SOUND, null)))
+    val sound: StateFlow<Sound> = _sound.asStateFlow()
+
+    fun change(sound: Sound) {
+        _sound.value = sound
+        prefs.edit { putString(SOUND, sound.save()) }
+    }
 
     fun change(choices: Choices) {
         _choices.value = choices
@@ -46,6 +66,10 @@ class Settings(context: Context) {
             putString(PLACE, choices.place.name)
             putString(THEME, choices.theme.name)
             putString(LANGUAGE, choices.language.name)
+            putInt(AT_ONCE, choices.atOnce)
+            putBoolean(ENDLESS, choices.endless)
+            putBoolean(SKIP_ADS, choices.skipAds)
+            putBoolean(FLOATING, choices.floating)
         }
     }
 
@@ -55,6 +79,11 @@ class Settings(context: Context) {
         private const val PLACE = "place"
         private const val THEME = "theme"
         private const val LANGUAGE = "language"
+        private const val AT_ONCE = "at_once"
+        private const val ENDLESS = "endless"
+        private const val SKIP_ADS = "skip_ads"
+        private const val FLOATING = "floating"
+        private const val SOUND = "sound"
 
         private fun prefs(context: Context) = context.getSharedPreferences("choices", Context.MODE_PRIVATE)
 

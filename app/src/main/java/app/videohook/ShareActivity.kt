@@ -32,7 +32,7 @@ class ShareActivity : ComponentActivity() {
         closing = true
     }
 
-    private val finder by lazy { Finder(lifecycleScope, look = app.streams::find, search = app.engine::search) }
+    private val finder by lazy { Finder(lifecycleScope, look = app.streams::find, search = app.engine::search, list = app.engine::playlist) }
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.applied(base))
 
@@ -42,6 +42,12 @@ class ShareActivity : ComponentActivity() {
         val url = Links.firstUrl(intent.getStringExtra(Intent.EXTRA_TEXT))
         if (url == null) {
             Toast.makeText(this, R.string.no_link_shared, Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        // A whole playlist needs more room than this window has.
+        if (Links.playlist(url) != null && Links.videoId(url) == null) {
+            startActivity(MainActivity.showIntent(this, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             finish()
             return
         }

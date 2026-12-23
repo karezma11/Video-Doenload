@@ -6,11 +6,7 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Log
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,8 +29,11 @@ class Thumbs(private val folder: File) {
         _ready.update { it - id }
     }
 
+    /** For a file that was made from another one. */
+    fun copy(picture: File, id: String) = attempt(id) { BitmapFactory.decodeFile(picture.path) }
+
     /** Saves the site's own picture. */
-    fun saveFrom(address: String, id: String) = attempt(id) { decode(download(address)) }
+    fun saveFrom(address: String, id: String) = attempt(id) { decode(Web.read(address)) }
 
     /** For when the site has none, or Android can't read it: a moment from the video, or the song's cover. */
     fun saveFrom(media: File, id: String) = saveFrom(id) { it.setDataSource(media.path) }
@@ -67,7 +66,6 @@ class Thumbs(private val folder: File) {
 
     companion object {
         private const val WIDTH = 640
-        private const val MAX_BYTES = 8_000_000
 
         /** How long a saved file plays, or null when Android can't tell. */
         fun seconds(context: Context, media: Uri): Int? {
@@ -92,29 +90,5 @@ class Thumbs(private val folder: File) {
 
         private fun shrink(bitmap: Bitmap): Bitmap =
             if (bitmap.width <= WIDTH) bitmap else Bitmap.createScaledBitmap(bitmap, WIDTH, bitmap.height * WIDTH / bitmap.width, true)
-
-        @Throws(IOException::class)
-        fun download(address: String): ByteArray {
-            val connection = URL(address).openConnection() as HttpURLConnection
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0")
-            try {
-                if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IOException("HTTP ${connection.responseCode}")
-                val output = ByteArrayOutputStream()
-                connection.inputStream.use { input ->
-                    val buffer = ByteArray(16 * 1024)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                        if (output.size() > MAX_BYTES) throw IOException("Picture too large")
-                    }
-                }
-                return output.toByteArray()
-            } finally {
-                connection.disconnect()
-            }
-        }
     }
 }

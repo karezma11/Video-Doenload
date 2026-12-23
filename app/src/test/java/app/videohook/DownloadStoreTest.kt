@@ -46,6 +46,16 @@ class DownloadStoreTest {
     }
 
     @Test
+    fun `several at once keep their order, and skip what already runs`() = withStore(folder.newFile().also { it.delete() }) { store ->
+        store.add(item("old"))
+        store.add(listOf(item("a"), item("b"), item("c")))
+        assertEquals("old", store.nextQueued()?.id)
+        assertEquals("a", store.nextQueued(except = setOf("old"))?.id)
+        assertEquals("c", store.nextQueued(except = setOf("old", "a", "b"))?.id)
+        assertEquals(null, store.nextQueued(except = setOf("old", "a", "b", "c")))
+    }
+
+    @Test
     fun `keeps finished downloads and pauses unfinished ones after a restart`() {
         val file = File(folder.root, "downloads.json")
         val saved = SavedFile("content://media/external/downloads/7", "video/mp4")

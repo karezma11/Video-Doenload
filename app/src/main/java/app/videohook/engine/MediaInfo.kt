@@ -25,6 +25,9 @@ data class MediaInfo(
     val qualities: List<Quality> = Format.entries.map { Quality(it) },
 )
 
+/** The videos of a playlist. [count] can be more than were asked for. */
+data class Listing(val title: String?, val videos: List<MediaInfo>, val count: Int = videos.size)
+
 /** Reads the lines that [YtDlpArgs.info] and [YtDlpArgs.list] ask yt-dlp to print. */
 object InfoParser {
     // A guess for yt-dlp's best MP3 setting, which adapts to the sound.
@@ -54,13 +57,24 @@ object InfoParser {
         )
     }
 
-    fun results(output: String): List<MediaInfo> = output.lineSequence().mapNotNull { line ->
+    /** Null when there is nothing in it. */
+    fun listing(output: String): Listing? {
+        val about = entries(output).firstOrNull() ?: return null
+        // Private and deleted videos have no length and nothing to play.
+        val videos = results(output).filter { it.seconds != null || it.live }.distinctBy { it.url }
+        return if (videos.isEmpty()) null else Listing(about.text("playlist_title"), videos, maxOf(about.optInt("playlist_count"), videos.size))
+    }
+
+    private fun entries(output: String): Sequence<JSONObject> = output.lineSequence().mapNotNull { line ->
         val text = line.trim().takeIf { it.startsWith(YtDlpArgs.INFO) }?.removePrefix(YtDlpArgs.INFO) ?: return@mapNotNull null
-        val entry = try {
+        try {
             JSONObject(text)
         } catch (_: JSONException) {
-            return@mapNotNull null
+            null
         }
+    }
+
+    fun results(output: String): List<MediaInfo> = entries(output).mapNotNull { entry ->
         MediaInfo(
             url = entry.text("url") ?: return@mapNotNull null,
             title = entry.text("title") ?: return@mapNotNull null,

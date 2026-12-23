@@ -31,6 +31,9 @@ data class Track(
         .setMediaMetadata(metadata())
         .build()
 
+    /** For the player itself. */
+    fun toPlayable(): MediaItem = playable(toMediaItem())
+
     fun metadata(): MediaMetadata =
         MediaMetadata.Builder().setTitle(title).setArtist(author).setArtworkUri(picture?.toUri())
             .setDurationMs(seconds?.let { it * 1000L }).build()
@@ -45,6 +48,9 @@ data class Track(
     companion object {
         private const val STREAM = "videohook"
         private const val PAGE = "url"
+
+        /** Puts the address where the player looks for it. */
+        fun playable(item: MediaItem): MediaItem = item.buildUpon().setUri(item.requestMetadata.mediaUri).build()
 
         fun of(info: MediaInfo) = Track(
             id = info.url, address = info.url, stream = true, title = info.title,

@@ -17,10 +17,13 @@ class DownloadStore(file: File, scope: CoroutineScope) {
     operator fun get(id: String): DownloadItem? = _items.value.firstOrNull { it.id == id }
 
     /** Oldest waiting item, so downloads run in the order they were added. */
-    fun nextQueued(): DownloadItem? = _items.value.lastOrNull { it.status == Status.QUEUED }
+    fun nextQueued(except: Set<String> = emptySet()): DownloadItem? = _items.value.lastOrNull { it.status == Status.QUEUED && it.id !in except }
 
-    fun add(item: DownloadItem) {
-        _items.update { listOf(item) + it }
+    fun add(item: DownloadItem) = add(listOf(item))
+
+    /** The first of [items] is the first to be downloaded. */
+    fun add(items: List<DownloadItem>) {
+        _items.update { items.reversed() + it }
         save()
     }
 
@@ -42,6 +45,6 @@ class DownloadStore(file: File, scope: CoroutineScope) {
     private fun save() = storage.write { _items.value.take(MAX_KEPT).toJsonArray(DownloadItem::toJson).toString() }
 
     private companion object {
-        const val MAX_KEPT = 200
+        const val MAX_KEPT = 1_000
     }
 }
