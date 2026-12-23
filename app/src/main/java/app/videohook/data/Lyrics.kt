@@ -78,9 +78,34 @@ object SongNames {
     /** Whether a song called [found] can be the one in [title]. */
     fun fits(found: String, title: String): Boolean {
         val wanted = words(title)
-        val words = words(found.replace(brackets, " ").ifBlank { found })
-        return words.isNotEmpty() && words.count { it in wanted } * 2 >= words.size
+        val name = found.replace(brackets, " ").ifBlank { found }
+        val words = words(name)
+        return words.isNotEmpty() && words.count { it in wanted } * 2 >= words.size || soundsLike(name, title)
     }
+
+    /** Arabic songs are often written down in Latin letters, such as "Tamally Maak". Vowels differ too much to count. */
+    private fun soundsLike(found: String, title: String): Boolean {
+        if (found.any(::isArabic) == title.any(::isArabic)) return false
+        val sounds = sounds(found)
+        return sounds.length >= LEAST_SOUNDS && sounds in sounds(title)
+    }
+
+    private fun isArabic(letter: Char) = letter in '\u0600'..'\u06FF'
+
+    private fun sounds(text: String): String {
+        val letters = plain(text).mapNotNull(sounds::get)
+        return letters.filterIndexed { index, letter -> index == 0 || letters[index - 1] != letter }.joinToString("")
+    }
+
+    // Letters that people swap when they write one alphabet with the other count as the same.
+    private val sounds = buildMap {
+        mapOf(
+            'b' to "بbp", 't' to "تطt", 's' to "ثسشصs", 'g' to "جغgj", 'k' to "خقكkqc", 'd' to "دضd", 'z' to "ذزظz",
+            'r' to "رr", 'f' to "فfv", 'l' to "لl", 'm' to "مm", 'n' to "نn",
+        ).forEach { (sound, letters) -> letters.forEach { put(it, sound) } }
+    }
+
+    private const val LEAST_SOUNDS = 3
 
     fun words(text: String): Set<String> = plain(text).replace("'", "").replace("’", "").split(others).filter { it.isNotEmpty() }.toSet()
 
@@ -136,8 +161,11 @@ class LyricsFinder(
 
         /** Timed lyrics that fit the length, or else the words alone. */
         fun choose(answer: String, title: String, seconds: Int?): Lyrics? {
-            val found = JSONArray(answer).mapObjects { it }.filter { SongNames.fits(it.optString("trackName"), title) }
             fun distance(json: JSONObject) = if (seconds == null) 0.0 else abs(json.optDouble("duration", 0.0) - seconds)
+            fun isSame(json: JSONObject) = SongNames.fits(json.optString("trackName"), title) &&
+                // Different songs often have the same name.
+                (SongNames.fits(json.optString("artistName"), title) || seconds != null && distance(json) <= SAME_SECONDS)
+            val found = JSONArray(answer).mapObjects { it }.filter(::isSame)
             val timed = found.filter { it.text("syncedLyrics") != null }.minByOrNull(::distance)
             timed?.takeIf { distance(it) <= SAME_SECONDS }?.let { best -> Lyrics.timed(best.text("syncedLyrics")!!).takeIf { it.isTimed }?.let { return it } }
             return found.filter { it.text("plainLyrics") != null }.minByOrNull(::distance)?.text("plainLyrics")?.let(Lyrics::plain)

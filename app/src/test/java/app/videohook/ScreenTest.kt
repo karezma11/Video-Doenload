@@ -53,7 +53,7 @@ abstract class ScreenTest {
     protected val night by lazy { picture("night", 0xFF2A3A4A.toInt(), 0xFF4A6076.toInt()) }
 
     protected fun show(page: Page, dark: Boolean = false, now: NowPlaying? = null, player: PlayerActions = PlayerActions(), content: @Composable (PaddingValues) -> Unit) {
-        compose.setContent { HookTheme(dark) { Pages(page, {}, now, player) { _, padding -> content(padding) } } }
+        compose.setContent { HookTheme(dark) { Pages(page, {}, { now }, player) { _, padding -> content(padding) } } }
         compose.waitForIdle()
         // Pictures load on another thread.
         Thread.sleep(300)

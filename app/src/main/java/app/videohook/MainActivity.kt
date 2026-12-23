@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -234,22 +235,24 @@ class MainActivity : ComponentActivity() {
     private fun Screen() {
         val items by app.store.items.collectAsStateWithLifecycle()
         val update by app.updater.state.collectAsStateWithLifecycle()
-        val now by link.now.collectAsStateWithLifecycle()
+        // Changes twice a second while something plays. What is read from it here only changes with the song.
+        val playing = link.now.collectAsStateWithLifecycle()
+        val track by remember { derivedStateOf { playing.value?.track } }
+        val moving by remember { derivedStateOf { playing.value?.playing == true } }
+        val shape by remember { derivedStateOf { playing.value?.shape } }
         val lists by app.playlists.all.collectAsStateWithLifecycle()
         val favorites = remember(lists) { lists.first().tracks.map { it.key }.toSet() }
-        val marks = Marks(now?.track?.key, favorites)
+        val key = track?.key
+        val marks = remember(key, favorites) { Marks(key, favorites) }
         val playerActions = remember { playerActions() }
 
         Box {
-            val open = playerOpen && now != null
+            val open = playerOpen && track != null
             CompositionLocalProvider(LocalInFront provides !open) {
-                Pages(page, onPage = ::go, now = now, player = playerActions) { shown, padding ->
+                Pages(page, onPage = ::go, now = { playing.value }, player = playerActions) { shown, padding ->
                     Content(shown, padding, items, lists, marks)
                 }
             }
-            // Keeps showing the last one while it slides away.
-            var last by remember { mutableStateOf<NowPlaying?>(null) }
-            now?.let { last = it }
             BackHandler(!open && (page != Page.HOME || finder.find.collectAsStateWithLifecycle().value != Find.Nothing)) {
                 when {
                     page == Page.MUSIC && place != null -> place = place?.parent()
@@ -259,12 +262,16 @@ class MainActivity : ComponentActivity() {
             }
             BackHandler(open) { if (fullscreen) fullscreen = false else playerOpen = false }
             val choices by app.settings.choices.collectAsStateWithLifecycle()
-            val extras = PlayerExtras(
-                sleep = app.sleep.plan.collectAsStateWithLifecycle().value, sleepLeft = app.sleep::left,
-                sound = app.sound.collectAsStateWithLifecycle().value, endless = choices.endless,
-                subtitles = app.subtitles.state.collectAsStateWithLifecycle().value, canFloat = canFloat,
-            )
+            val sleep by app.sleep.plan.collectAsStateWithLifecycle()
+            val sound by app.sound.collectAsStateWithLifecycle()
+            val subtitles by app.subtitles.state.collectAsStateWithLifecycle()
+            val extras = remember(sleep, sound, choices.endless, subtitles) {
+                PlayerExtras(sleep, app.sleep::left, sound, choices.endless, subtitles, canFloat)
+            }
             AnimatedVisibility(open, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+                // Keeps showing the last one while it slides away.
+                var last by remember { mutableStateOf<NowPlaying?>(null) }
+                playing.value?.let { last = it }
                 val shown = last ?: return@AnimatedVisibility
                 if (floating) {
                     FloatingPlayer(shown, extras, playerActions) { modifier -> Video(modifier) }
@@ -272,11 +279,11 @@ class MainActivity : ComponentActivity() {
                     PlayerScreen(shown, shown.track.key in favorites, link.queue, fullscreen, playerActions, extras) { modifier -> Video(modifier) }
                 }
             }
-            LaunchedEffect(now?.track?.key) { app.subtitles.follow(now?.track?.let(app::pageOf)) }
-            LaunchedEffect(open, now?.playing, now?.shape, choices.floating) { offerFloating(now?.shape?.takeIf { open && now?.playing == true && choices.floating }) }
-            LaunchedEffect(now?.id == null) { if (now == null) fullscreen = false }
-            Fullscreen(open && fullscreen)
-            KeepScreenOn(open && now?.playing == true && now?.shape != null)
+            LaunchedEffect(key) { app.subtitles.follow(track?.let(app::pageOf)) }
+            LaunchedEffect(open, moving, shape, choices.floating) { offerFloating(shape?.takeIf { open && moving && choices.floating }) }
+            LaunchedEffect(key == null) { if (key == null) fullscreen = false }
+            Fullscreen(open && fullscreen, shape)
+            KeepScreenOn(open && moving && shape != null)
         }
 
         if (adding.isNotEmpty()) {
@@ -355,9 +362,8 @@ class MainActivity : ComponentActivity() {
 
     /** Lies the phone on its side for wide videos and hides everything around them. */
     @Composable
-    private fun Fullscreen(on: Boolean) {
+    private fun Fullscreen(on: Boolean, shape: Float?) {
         val view = LocalView.current
-        val shape = link.now.collectAsStateWithLifecycle().value?.shape
         LaunchedEffect(on, shape) {
             requestedOrientation = when {
                 !on -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED

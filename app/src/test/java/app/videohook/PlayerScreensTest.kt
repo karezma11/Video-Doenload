@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.doubleClick
@@ -52,6 +55,7 @@ import app.videohook.ui.HookTheme
 import app.videohook.ui.Marks
 import app.videohook.ui.More
 import app.videohook.ui.Page
+import app.videohook.ui.Pages
 import app.videohook.ui.PlayerActions
 import app.videohook.ui.PlayerExtras
 import app.videohook.ui.PlayerScreen
@@ -281,6 +285,31 @@ class PlayerScreensTest : ScreenTest() {
         }
         capture("widget")
         assertEquals("على ضفاف النيل", views[0].findViewById<TextView>(R.id.title).text)
+    }
+
+    @Test
+    fun `the pages stay as they are while the position moves`() {
+        val now = mutableStateOf(song.copy(hasNext = false))
+        val drawn = mutableListOf<String>()
+        compose.setContent { HookTheme { Pages(Page.HOME, {}, { now.value }, PlayerActions()) { _, _ -> drawn += "page" } } }
+        compose.waitForIdle()
+        assertTrue(drawn.isNotEmpty())
+        drawn.clear()
+        now.value = song.copy(positionMs = 95_000, hasNext = true)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("التالي").assertIsEnabled()
+        assertEquals(emptyList<String>(), drawn)
+    }
+
+    @Test
+    fun `the line of time follows the position`() {
+        val now = mutableStateOf(song.copy(positionMs = 1_000))
+        compose.setContent { HookTheme { PlayerScreen(now.value, false, emptyFlow(), false, PlayerActions()) { } } }
+        compose.onNodeWithContentDescription("السابق").assertIsNotEnabled()
+        now.value = song.copy(positionMs = 95_000)
+        compose.waitForIdle()
+        compose.onNodeWithText("1:35").assertIsDisplayed()
+        compose.onNodeWithContentDescription("السابق").assertIsEnabled()
     }
 
     private val views = mutableListOf<android.view.View>()

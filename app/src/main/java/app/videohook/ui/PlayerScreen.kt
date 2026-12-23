@@ -45,10 +45,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -139,8 +142,15 @@ fun PlayerScreen(
     video: @Composable (Modifier) -> Unit,
 ) {
     var more by rememberSaveable { mutableStateOf(false) }
-    if (fullscreen) FullscreenPlayer(now, actions, extras, { more = true }, video) else PagePlayer(now, favorite, queue, actions, extras, { more = true }, video)
-    if (more) MoreSheet(now, extras, actions, onClose = { more = false })
+    // Moves all the time while something plays. Only what shows it follows, so that the rest isn't made again and again.
+    val place = rememberUpdatedState(now.positionMs)
+    val still = now.copy(positionMs = 0)
+    if (fullscreen) {
+        FullscreenPlayer(still, place, actions, extras, { more = true }, video)
+    } else {
+        PagePlayer(still, place, favorite, queue, actions, extras, { more = true }, video)
+    }
+    if (more) MoreSheet(still, extras, actions, onClose = { more = false })
 }
 
 /** Nothing but the video, for the small window over other apps. */
@@ -155,7 +165,7 @@ fun FloatingPlayer(now: NowPlaying, extras: PlayerExtras, actions: PlayerActions
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PagePlayer(
-    now: NowPlaying, favorite: Boolean, queue: Flow<List<Queued>>, actions: PlayerActions, extras: PlayerExtras, onMore: () -> Unit,
+    now: NowPlaying, place: State<Long>, favorite: Boolean, queue: Flow<List<Queued>>, actions: PlayerActions, extras: PlayerExtras, onMore: () -> Unit,
     video: @Composable (Modifier) -> Unit,
 ) {
     var showQueue by rememberSaveable { mutableStateOf(false) }
@@ -165,7 +175,7 @@ private fun PagePlayer(
     fun scene(modifier: Modifier) = Scene(now, lyrics, actions, extras, video, modifier)
 
     @Composable
-    fun about() = About(now, favorite, lyrics, actions, onLyrics = { lyrics = it }, onQueue = { showQueue = true }, onMore = onMore)
+    fun about() = About(now, place, favorite, lyrics, actions, onLyrics = { lyrics = it }, onQueue = { showQueue = true }, onMore = onMore)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 20.dp),
@@ -245,7 +255,7 @@ private fun Scene(now: NowPlaying, lyrics: Boolean, actions: PlayerActions, extr
 /** The name of what is playing, and all buttons for it. */
 @Composable
 private fun About(
-    now: NowPlaying, favorite: Boolean, lyrics: Boolean, actions: PlayerActions,
+    now: NowPlaying, place: State<Long>, favorite: Boolean, lyrics: Boolean, actions: PlayerActions,
     onLyrics: (Boolean) -> Unit, onQueue: () -> Unit, onMore: () -> Unit,
 ) {
     Row(Modifier.column(), verticalAlignment = Alignment.CenterVertically) {
@@ -275,8 +285,8 @@ private fun About(
             tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         ) { actions.onFavorite(now.track) }
     }
-    Timeline(now, actions, Modifier.column().padding(top = 10.dp))
-    Controls(now, actions, MaterialTheme.colorScheme.onSurface, Modifier.column().padding(top = 8.dp))
+    Timeline(now, place, actions, Modifier.column().padding(top = 10.dp))
+    Controls(now, place, actions, MaterialTheme.colorScheme.onSurface, Modifier.column().padding(top = 8.dp))
     Row(Modifier.column().padding(top = 8.dp, bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Toggle(R.drawable.ic_shuffle, R.string.shuffle, now.shuffle, if (now.shuffle) R.string.toggle_on else R.string.toggle_off) { actions.onShuffle(!now.shuffle) }
         Toggle(
@@ -354,7 +364,10 @@ fun QueueList(queue: List<Queued>, now: NowPlaying, actions: PlayerActions, endl
 
 /** Only the video. A tap shows the controls, which leave by themselves while it plays. */
 @Composable
-private fun FullscreenPlayer(now: NowPlaying, actions: PlayerActions, extras: PlayerExtras, onMore: () -> Unit, video: @Composable (Modifier) -> Unit) {
+private fun FullscreenPlayer(
+    now: NowPlaying, place: State<Long>, actions: PlayerActions, extras: PlayerExtras, onMore: () -> Unit,
+    video: @Composable (Modifier) -> Unit,
+) {
     var controls by remember { mutableStateOf(true) }
     LaunchedEffect(controls, now.playing, now.id) {
         if (controls && now.playing) {
@@ -396,8 +409,8 @@ private fun FullscreenPlayer(now: NowPlaying, actions: PlayerActions, extras: Pl
                     Action(R.drawable.ic_more, R.string.more, tint = Color.White, onClick = onMore)
                     Action(R.drawable.ic_fullscreen_exit, R.string.fullscreen_exit, tint = Color.White) { actions.onFullscreen(false) }
                 }
-                Controls(now, actions, Color.White, Modifier.fillMaxWidth())
-                Timeline(now, actions, Modifier.fillMaxWidth(), Color.White)
+                Controls(now, place, actions, Color.White, Modifier.fillMaxWidth())
+                Timeline(now, place, actions, Modifier.fillMaxWidth(), Color.White)
             }
         }
         // Above the line of time while that is there.
@@ -428,12 +441,12 @@ private fun Problem(failure: PlayFailure, actions: PlayerActions) {
 /** Time runs from left to right in every language, like the buttons of a real player. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Timeline(now: NowPlaying, actions: PlayerActions, modifier: Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
+private fun Timeline(now: NowPlaying, place: State<Long>, actions: PlayerActions, modifier: Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         val length = now.durationMs
         var dragged by remember(now.id) { mutableStateOf(false) }
         var target by remember(now.id) { mutableFloatStateOf(0f) }
-        val position = if (dragged) target.toLong() else now.positionMs
+        val position = if (dragged) target.toLong() else place.value
         val name = stringResource(R.string.position)
         val spoken = timeText((position / 1000).toInt())
         val thumb = if (color == Color.White) color else MaterialTheme.colorScheme.primary
@@ -474,10 +487,11 @@ private fun Timeline(now: NowPlaying, actions: PlayerActions, modifier: Modifier
     }
 
 @Composable
-private fun Controls(now: NowPlaying, actions: PlayerActions, color: Color, modifier: Modifier) =
+private fun Controls(now: NowPlaying, place: State<Long>, actions: PlayerActions, color: Color, modifier: Modifier) =
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        val started by remember(place) { derivedStateOf { place.value > 3_000 } }
         Row(modifier, horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            Action(R.drawable.ic_previous, R.string.previous, Modifier.size(52.dp), enabled = now.hasPrevious || now.positionMs > 3_000, tint = color, onClick = actions.onPrevious)
+            Action(R.drawable.ic_previous, R.string.previous, Modifier.size(52.dp), enabled = now.hasPrevious || started, tint = color, onClick = actions.onPrevious)
             Jump(R.drawable.ic_rewind, R.string.rewind, color, actions.onBack)
             FilledIconButton(onClick = actions.onToggle, modifier = Modifier.size(68.dp), shape = CircleShape) {
                 Icon(
@@ -515,33 +529,39 @@ fun MiniPlayer(now: NowPlaying, actions: PlayerActions) {
                 }
             }
         }
-        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Picture(now.track.picture, Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)), icon = if (now.shape != null || now.page != null) R.drawable.ic_library else R.drawable.ic_note)
-            Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
-                Text(
-                    now.track.title,
-                    style = MaterialTheme.typography.titleSmall.anyScript(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    if (now.failure != null) stringResource(R.string.error_play_short) else authorText(now.track),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (now.failure != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (now.waiting && now.playing) {
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
-            } else {
-                Action(if (now.playing) R.drawable.ic_pause else R.drawable.ic_play, if (now.playing) R.string.pause else R.string.play, onClick = actions.onToggle)
-            }
-            // Songs run from left to right in every language, like in the whole player.
-            Action(R.drawable.ic_next, R.string.next, enabled = now.hasNext, onClick = actions.onNext)
-            Action(R.drawable.ic_close, R.string.player_close, tint = MaterialTheme.colorScheme.onSurfaceVariant, onClick = actions.onStop)
-        }
+        // Doesn't change with the position.
+        MiniRow(now.copy(positionMs = 0), actions)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
+private fun MiniRow(now: NowPlaying, actions: PlayerActions) {
+    Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Picture(now.track.picture, Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)), icon = if (now.shape != null || now.page != null) R.drawable.ic_library else R.drawable.ic_note)
+        Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
+            Text(
+                now.track.title,
+                style = MaterialTheme.typography.titleSmall.anyScript(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                if (now.failure != null) stringResource(R.string.error_play_short) else authorText(now.track),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (now.failure != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (now.waiting && now.playing) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
+        } else {
+            Action(if (now.playing) R.drawable.ic_pause else R.drawable.ic_play, if (now.playing) R.string.pause else R.string.play, onClick = actions.onToggle)
+        }
+        // Songs run from left to right in every language, like in the whole player.
+        Action(R.drawable.ic_next, R.string.next, enabled = now.hasNext, onClick = actions.onNext)
+        Action(R.drawable.ic_close, R.string.player_close, tint = MaterialTheme.colorScheme.onSurfaceVariant, onClick = actions.onStop)
     }
 }

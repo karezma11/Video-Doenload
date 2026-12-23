@@ -62,18 +62,34 @@ class WordsTest {
     }
 
     @Test
+    fun `an Arabic song is recognized in Latin letters, and the other way around`() {
+        assertTrue(SongNames.fits("Tamally maak", "تملي معاك عمرو دياب"))
+        assertTrue(SongNames.fits("Saaban alaya", "عمرو دياب - صعبان عليا"))
+        assertTrue(SongNames.fits("أهواك", "Abdel Halim Hafez - Ahwak ahwak kteer").not())
+        assertTrue(SongNames.fits("نور العين", "Amr Diab - Nour El Ein"))
+        assertFalse(SongNames.fits("El alem alla", "تملي معاك عمرو دياب"))
+        assertFalse(SongNames.fits("Kalby ekhtarak", "تملي معاك عمرو دياب"))
+        val album = """[{"trackName":"El alem alla","artistName":"عمرو دياب","duration":247,"plainLyrics":"other"},
+            {"trackName":"Tamally maak","artistName":"عمرو دياب","duration":272,"syncedLyrics":"[00:01.00] far"},
+            {"trackName":"Tamally maak","artistName":"عمرو دياب","duration":269,"syncedLyrics":"[00:01.00] near"}]"""
+        assertEquals("near", LyricsFinder.choose(album, "تملي معاك عمرو دياب", 268)!!.lines.single().text)
+    }
+
+    @Test
     fun `asks for lyrics once, and prefers timed ones of the same length`() = runBlocking {
         val asked = mutableListOf<String>()
         val answer = """[
-            {"trackName":"Something Else","duration":200,"syncedLyrics":"[00:01.00] wrong","plainLyrics":"wrong"},
-            {"trackName":"Blue Morning","duration":260,"syncedLyrics":"[00:01.00] too long","plainLyrics":"long"},
-            {"trackName":"Blue Morning","duration":202,"syncedLyrics":"[00:01.00] right","plainLyrics":"plain"}]"""
+            {"trackName":"Something Else","artistName":"The Quiet Hours","duration":200,"syncedLyrics":"[00:01.00] wrong","plainLyrics":"wrong"},
+            {"trackName":"Blue Morning","artistName":"The Quiet Hours","duration":260,"syncedLyrics":"[00:01.00] too long","plainLyrics":"long"},
+            {"trackName":"Blue Morning","artistName":"The Quiet Hours","duration":202,"syncedLyrics":"[00:01.00] right","plainLyrics":"plain"}]"""
         val finder = LyricsFinder(folder.root) { asked += URLDecoder.decode(it, "UTF-8"); if ("Blue" in it) answer else "[]" }
         val track = Track("1", "content://1", false, "Blue Morning", "The Quiet Hours", seconds = 200)
         assertEquals("right", finder.of(track)!!.lines.single().text)
         assertEquals("right", finder.of(track)!!.lines.single().text)
         assertEquals(listOf("https://lrclib.net/api/search?q=Blue Morning The Quiet Hours"), asked)
-        assertEquals("plain", LyricsFinder.choose(answer, "Blue Morning", 230)!!.lines.single().text)
+        assertEquals("plain", LyricsFinder.choose(answer, "Blue Morning The Quiet Hours", 230)!!.lines.single().text)
+        // The same name, but somebody else sings it and it has another length.
+        assertNull(LyricsFinder.choose(answer, "Blue Morning Nobody", 230))
 
         val unknown = Track("2", "content://2", false, "Slow Train", "Nobody", seconds = 200)
         assertNull(finder.of(unknown))
