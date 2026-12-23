@@ -76,7 +76,9 @@ jobs:
         if: env.VERSION != ''
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
-          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+          # A library server that is busy (429) or down for a moment gets two minutes and not three seconds.
+          ./gradlew --no-daemon -Dorg.gradle.internal.repository.max.tentatives=8 \
+            -Dorg.gradle.internal.repository.initial.backoff=1000 :app:testDebugUnitTest :app:assembleRelease
 
       - name: مراجعة التوقيع
         if: env.VERSION != ''
