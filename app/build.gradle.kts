@@ -10,6 +10,15 @@ plugins {
 val signingFile = rootProject.file("signing/signing.properties")
 val hasSigningKey = signingFile.exists()
 
+// The Android versions that the tests run on. Robolectric would download them in the middle of the tests, and
+// give up when the server is busy. Gradle tries again, and keeps them.
+val androidForTests by tasks.registering(Sync::class) {
+    listOf("11-robolectric-6757853-i7", "14-robolectric-10818077-i7").forEach { version ->
+        from(configurations.detachedConfiguration(dependencies.create("org.robolectric:android-all-instrumented:$version")).apply { isTransitive = false })
+    }
+    into(layout.buildDirectory.dir("android-for-tests"))
+}
+
 android {
     namespace = "app.videohook"
     compileSdk = 36
@@ -78,6 +87,9 @@ android {
             all {
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
                 it.systemProperty("roborazzi.test.record", "true")
+                it.dependsOn(androidForTests)
+                it.systemProperty("robolectric.offline", "true")
+                it.systemProperty("robolectric.dependency.dir", androidForTests.get().destinationDir.path)
             }
         }
     }
