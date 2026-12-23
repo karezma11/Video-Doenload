@@ -248,7 +248,7 @@ class CutActivity : ComponentActivity() {
 
     /** A clip of a download stands with the downloads. One of a song on the phone is found with the other songs. */
     private suspend fun list(saved: SavedFile, name: String, shown: CutState, sound: Boolean, file: File) {
-        val page = app.pageOf(track) ?: return app.songs.refresh()
+        val page = app.store[track.id.substringBefore('/')]?.url ?: return app.songs.refresh()
         val item = DownloadItem(
             UUID.randomUUID().toString(), page, if (sound) Format.AUDIO_M4A else Format.VIDEO_BEST, Status.DONE, title = name,
             files = listOf(saved), addedAt = System.currentTimeMillis(), seconds = ((shown.toMs - shown.fromMs + 500) / 1000).toInt().coerceAtLeast(1),

@@ -18,6 +18,7 @@ import app.videohook.data.Spots
 import app.videohook.data.Status
 import app.videohook.data.Thumbs
 import app.videohook.data.Web
+import app.videohook.edit.Projects
 import app.videohook.engine.DownloadEngine
 import app.videohook.engine.Format
 import app.videohook.engine.Streams
@@ -74,6 +75,8 @@ class HookApp : Application() {
         private set
     lateinit var lastQueue: LastQueue
         private set
+    lateinit var projects: Projects
+        private set
     lateinit var similar: Similar
         private set
     lateinit var lyrics: LyricsFinder
@@ -126,6 +129,7 @@ class HookApp : Application() {
         counts = PlayCounts(File(filesDir, "counts.json"), scope)
         spots = Spots(File(filesDir, "spots.json"), scope)
         lastQueue = LastQueue(filesDir, scope)
+        projects = Projects(File(filesDir, "edit"), scope)
         lyrics = LyricsFinder(File(filesDir, "lyrics"))
         subtitles = Subtitles(scope, ask = { engine.captions(it, CAPTION_LANGUAGES) }, read = Web::text)
         similar = Similar(related = engine::relatedQuietly, search = engine::searchQuietly, source = ::pageOf)
@@ -150,8 +154,8 @@ class HookApp : Application() {
         }
     }
 
-    /** The page that a saved file was downloaded from. */
-    fun pageOf(track: Track): String? = if (track.stream) track.address else store[track.id.substringBefore('/')]?.url
+    /** The page that a saved file was downloaded from. Videos that were made here have none. */
+    fun pageOf(track: Track): String? = if (track.stream) track.address else store[track.id.substringBefore('/')]?.url?.ifEmpty { null }
 
     /** Read again each time, since the language can change while the app runs. */
     private fun suggestionWords(reason: Reason, about: String?): String = Settings.applied(this).run {

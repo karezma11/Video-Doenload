@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Turns projects into videos without touching a screen. For trying templates, and for making their pictures. -->
+        <activity
+            android:name=".edit.SamplesActivity"
+            android:exported="true" />
+        <activity
+            android:name=".edit.PreviewsActivity"
+            android:exported="true" />
+    </application>
+
+</manifest>
