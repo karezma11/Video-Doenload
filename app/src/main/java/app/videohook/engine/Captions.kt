@@ -51,7 +51,7 @@ object Captions {
 
     private val xml = Regex("""<text start="([\d.]+)"(?: dur="([\d.]+)")?[^>]*>(.*?)</text>""", RegexOption.DOT_MATCHES_ALL)
     private val times = Regex("""(?:(\d+):)?(\d{1,2}):(\d{1,2})[.,](\d{3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})[.,](\d{3})""")
-    private val marks = Regex("""<[^>]*>|\{\\[^}]*}""")
+    private val marks = Regex("""<[^>]*>|\{\\[^}]*\}""")
 
     /** Understands YouTube's own form, WebVTT and SubRip. Two lines never overlap, since they would hide each other. */
     fun read(text: String): List<Cue> {
@@ -81,7 +81,9 @@ object Captions {
         // YouTube writes "&amp;#39;" for an apostrophe.
         repeat(2) {
             text = text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&nbsp;", " ")
-                .replace(Regex("&#(\\d+);")) { match -> match.groupValues[1].toInt().toChar().toString() }
+                .replace(Regex("&#(\\d+);")) { match ->
+                    match.groupValues[1].toIntOrNull()?.takeIf(Character::isValidCodePoint)?.let { String(Character.toChars(it)) }.orEmpty()
+                }
         }
         return text.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
     }

@@ -13,6 +13,7 @@ import app.videohook.player.Similar
 import app.videohook.player.Sponsors
 import app.videohook.player.Track
 import app.videohook.engine.MediaInfo
+import java.io.File
 import java.io.IOException
 import java.net.URLDecoder
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +37,16 @@ import org.robolectric.annotation.Config
 class WordsTest {
     @get:Rule
     val folder = TemporaryFolder()
+
+    /** Android refuses a pattern with a loose brace, and the app ends. Java, which runs these tests, doesn't mind. */
+    @Test
+    fun `every pattern is one that Android understands`() {
+        val pattern = Regex("""Regex\(\s*"{3}(.*?)"{3}""", RegexOption.DOT_MATCHES_ALL)
+        val fine = listOf("""\\p\{\w+\}|\\.""", """\[[^\]]*\]""", """\{\d+(,\d*)?\}""").map(::Regex)
+        val found = File("src/main/java").walk().filter { it.extension == "kt" }.flatMap { pattern.findAll(it.readText()) }.map { it.groupValues[1] }.toList()
+        assertTrue(found.size > 10)
+        assertEquals(emptyList<String>(), found.filter { text -> fine.fold(text) { rest, part -> rest.replace(part, "") }.any { it in "{}" } })
+    }
 
     @Test
     fun `reads timed lyrics`() {
@@ -109,8 +120,8 @@ class WordsTest {
         assertEquals(listOf(Cue(1_000, 2_500, "Hello & welcome\nto the sea"), Cue(2_500, 4_000, "Next")), Captions.read(vtt))
         val srt = "1\n00:00:01,000 --> 00:00:02,000\n{\\an8}مرحبًا\n\n2\n01:00:00,000 --> 01:00:01,000\nBye"
         assertEquals(listOf(Cue(1_000, 2_000, "مرحبًا"), Cue(3_600_000, 3_601_000, "Bye")), Captions.read(srt))
-        val youtube = """<?xml version="1.0"?><transcript><text start="1.5" dur="2">It&amp;#39;s</text><text start="9">late</text></transcript>"""
-        assertEquals(listOf(Cue(1_500, 3_500, "It's"), Cue(9_000, 12_000, "late")), Captions.read(youtube))
+        val youtube = """<?xml version="1.0"?><transcript><text start="1.5" dur="2">It&amp;#39;s</text><text start="9">late &amp;#128075;</text></transcript>"""
+        assertEquals(listOf(Cue(1_500, 3_500, "It's"), Cue(9_000, 12_000, "late 👋")), Captions.read(youtube))
         val cues = Captions.read(srt)
         assertNull(Captions.at(cues, 500))
         assertEquals("مرحبًا", Captions.at(cues, 1_500))
