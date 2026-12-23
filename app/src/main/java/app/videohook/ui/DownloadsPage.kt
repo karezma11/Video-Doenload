@@ -59,6 +59,7 @@ class DownloadsActions(
     val onOpen: (DownloadItem) -> Unit = {},
     val onShare: (DownloadItem) -> Unit = {},
     val onCut: (DownloadItem) -> Unit = {},
+    val onEdit: (DownloadItem) -> Unit = {},
     val onPause: (id: String) -> Unit = {},
     val onResume: (id: String) -> Unit = {},
     val onCancel: (id: String) -> Unit = {},
@@ -206,7 +207,7 @@ private fun ItemRow(
             }
             Text(
                 state ?: facts(
-                    Links.site(item.url), formatText(resources, item.format),
+                    Links.site(item.url).ifEmpty { stringResource(R.string.page_editor) }, formatText(resources, item.format),
                     item.files.size.takeIf { it > 1 }?.let { resources.getQuantityString(R.plurals.files_count, it, it.toString()) },
                 ),
                 style = MaterialTheme.typography.bodySmall,
@@ -246,6 +247,7 @@ private fun ItemRow(
                     done -> {
                         choice(R.string.play, onPlay)
                         choice(R.string.list_add_to) { actions.onAdd(item) }
+                        if (item.files.any { it.mimeType.startsWith("video/") }) choice(R.string.edit) { actions.onEdit(item) }
                         if (item.files.size == 1) choice(R.string.cut) { actions.onCut(item) }
                         choice(R.string.share) { actions.onShare(item) }
                         choice(R.string.open_elsewhere) { actions.onOpen(item) }

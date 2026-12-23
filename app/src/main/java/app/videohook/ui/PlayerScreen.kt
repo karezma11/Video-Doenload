@@ -122,6 +122,7 @@ class PlayerActions(
     /** Leaves the video in a small window. */
     val onFloat: () -> Unit = {},
     val onCut: (Track) -> Unit = {},
+    val onEdit: (Track) -> Unit = {},
     val findLyrics: suspend (Track) -> Lyrics? = { null },
     /** Where it is right now, for what has to be on time. */
     val position: () -> Long = { 0 },

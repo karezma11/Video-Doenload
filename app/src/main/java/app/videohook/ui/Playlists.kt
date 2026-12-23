@@ -129,9 +129,9 @@ private fun LineRow(name: String, about: String?, onClick: () -> Unit, start: @C
     }
 }
 
-/** Asks for the name of a playlist, which can't be empty. */
+/** Asks for a name, which can't be empty. */
 @Composable
-fun NameDialog(title: Int, before: String, onDone: (String) -> Unit, onClose: () -> Unit) {
+fun NameDialog(title: Int, before: String, onDone: (String) -> Unit, onClose: () -> Unit, label: Int = R.string.list_name) {
     var name by rememberSaveable { mutableStateOf(before) }
     val focus = remember { FocusRequester() }
     val done = {
@@ -147,7 +147,7 @@ fun NameDialog(title: Int, before: String, onDone: (String) -> Unit, onClose: ()
             OutlinedTextField(
                 name,
                 onValueChange = { name = it.take(60) },
-                label = { Text(stringResource(R.string.list_name)) },
+                label = { Text(stringResource(label)) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 textStyle = MaterialTheme.typography.bodyMedium.anyScript(),

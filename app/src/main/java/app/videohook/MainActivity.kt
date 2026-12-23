@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -65,6 +66,8 @@ import app.videohook.ui.AddToListSheet
 import app.videohook.ui.Dial
 import app.videohook.ui.DownloadsActions
 import app.videohook.ui.DownloadsPage
+import app.videohook.ui.EditorActions
+import app.videohook.ui.EditorPage
 import app.videohook.ui.FloatingPlayer
 import app.videohook.ui.HomeActions
 import app.videohook.ui.HomePage
@@ -112,6 +115,14 @@ class MainActivity : ComponentActivity() {
     }
     private var askedAt = 0L
 
+    private val chooseFiles = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { files ->
+        val (template, style) = wanted
+        if (files.isNotEmpty()) startActivity(EditorActivity.begin(this, files, template, style))
+    }
+
+    /** The template or the person's own style that files are chosen for. */
+    private var wanted: Pair<String?, String?> = null to null
+
     private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(::saveBackup) }
     private val openBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(::restoreBackup) }
 
@@ -144,6 +155,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState != null) {
             page = Page.entries[savedInstanceState.getInt(PAGE)]
             place = MusicPlace.restore(savedInstanceState.getString(PLACE))
+            savedInstanceState.getStringArray(WANTED)?.let { (template, style) -> wanted = template to style }
             playerOpen = savedInstanceState.getBoolean(PLAYER)
             fullscreen = savedInstanceState.getBoolean(FULLSCREEN)
         } else {
@@ -246,6 +258,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(PAGE, page.ordinal)
+        outState.putStringArray(WANTED, arrayOf(wanted.first, wanted.second))
         outState.putString(PLACE, place?.save())
         outState.putBoolean(PLAYER, playerOpen)
         outState.putBoolean(FULLSCREEN, fullscreen)
@@ -371,6 +384,12 @@ class MainActivity : ComponentActivity() {
                 MusicPage(phone, lists, recent, most, marks, place, padding, remember { musicActions() })
             }
 
+            Page.EDITOR -> {
+                val projects by app.projects.all.collectAsStateWithLifecycle()
+                val styles by app.projects.styles.collectAsStateWithLifecycle()
+                EditorPage(projects, styles, padding, remember { editorActions() })
+            }
+
             Page.DOWNLOADS -> {
                 val pictures by app.thumbs.ready.collectAsStateWithLifecycle()
                 val mayDownload by app.mayDownload.collectAsStateWithLifecycle()
@@ -471,6 +490,26 @@ class MainActivity : ComponentActivity() {
         onCut = ::cut,
     )
 
+    private fun edit(files: List<Uri>, name: String?) {
+        app.player?.pause()
+        startActivity(EditorActivity.begin(this, files, name = name).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
+    }
+
+    /** Chooses the files of a new video, which begins with a template, a style of the person's own, or neither. */
+    private fun choose(template: String? = null, style: String? = null) {
+        wanted = template to style
+        chooseFiles.launch(EditorActivity.EVERYTHING)
+    }
+
+    private fun editorActions() = EditorActions(
+        onNew = { choose() },
+        onTemplate = { choose(template = it.name) },
+        onStyle = { choose(style = it.id) },
+        onProject = { startActivity(EditorActivity.open(this, it)) },
+        onRemove = app.projects::remove,
+        onForget = app.projects::forget,
+    )
+
     private fun cut(track: Track) {
         app.player?.pause()
         startActivity(CutActivity.intent(this, track).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
@@ -560,6 +599,7 @@ class MainActivity : ComponentActivity() {
         onOpen = { item -> item.files.firstOrNull()?.let { launch(Files.viewIntent(it)) } },
         onShare = { launch(Files.shareIntent(it.files)) },
         onCut = { cut(Track.of(it, app.thumbs).first()) },
+        onEdit = { item -> edit(item.files.filter { !it.mimeType.startsWith("audio/") }.map { it.uri.toUri() }, item.title) },
         onPause = app::pause,
         onResume = app::resume,
         onCancel = app::cancel,
@@ -620,6 +660,7 @@ class MainActivity : ComponentActivity() {
         onCaptions = app.subtitles::choose,
         onFloat = { link.now.value?.shape?.let(::float) },
         onCut = ::cut,
+        onEdit = { edit(listOf(it.address.toUri()), it.title) },
         findLyrics = app.lyrics::of,
         position = link::position,
         notices = app.notices,
@@ -696,6 +737,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val PAGE = "page"
         private const val PLACE = "place"
+        private const val WANTED = "wanted"
         private const val PLAYER = "player"
         private const val FULLSCREEN = "fullscreen"
         private const val ACTION_PLAYER = "app.videohook.PLAYER"

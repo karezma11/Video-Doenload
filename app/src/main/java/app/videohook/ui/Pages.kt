@@ -29,6 +29,7 @@ import app.videohook.player.NowPlaying
 enum class Page(val icon: Int, val title: Int) {
     HOME(R.drawable.ic_home, R.string.page_home),
     MUSIC(R.drawable.ic_note, R.string.page_music),
+    EDITOR(R.drawable.ic_editor, R.string.page_editor),
     DOWNLOADS(R.drawable.ic_download, R.string.page_downloads),
     SETTINGS(R.drawable.ic_settings, R.string.page_settings),
 }

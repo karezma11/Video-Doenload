@@ -126,6 +126,12 @@ fun More(now: NowPlaying, extras: PlayerExtras, actions: PlayerActions, onClose:
                         actions.onFloat()
                     }
                 }
+                if (now.page == null && now.shape != null) {
+                    Choice(R.drawable.ic_editor, R.string.edit, null) {
+                        onClose()
+                        actions.onEdit(now.track)
+                    }
+                }
                 if (now.page == null) {
                     Choice(R.drawable.ic_cut, R.string.cut, null) {
                         onClose()

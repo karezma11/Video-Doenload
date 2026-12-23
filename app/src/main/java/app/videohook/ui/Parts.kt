@@ -192,7 +192,7 @@ fun TextStyle.anyScript(): TextStyle = copy(
 )
 
 /** Several facts in one line. The marks around each keep Arabic and Latin ones from trading places. */
-fun facts(vararg parts: String?): String = parts.filterNotNull().joinToString(" · ") { "\u2068$it\u2069" }
+fun facts(vararg parts: String?): String = parts.filterNot { it.isNullOrBlank() }.joinToString(" · ") { "\u2068$it\u2069" }
 
 /** Keeps lines readable on tablets and in landscape. */
 fun Modifier.column() = widthIn(max = 640.dp).fillMaxWidth()
@@ -291,4 +291,13 @@ fun EmptyText(text: String, modifier: Modifier = Modifier) {
         textAlign = TextAlign.Center,
         modifier = modifier.column().padding(horizontal = 20.dp, vertical = 56.dp),
     )
+}
+
+/** Places something from the left edge in every language. [place] gets the size of the space and of the thing itself. */
+fun Modifier.physicalOffset(place: (width: Int, height: Int, ownWidth: Int, ownHeight: Int) -> Pair<Int, Int>) = layout { measurable, constraints ->
+    val thing = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        val (x, y) = place(constraints.maxWidth, constraints.maxHeight, thing.width, thing.height)
+        thing.place(x, y)
+    }
 }
