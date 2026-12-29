@@ -43,6 +43,7 @@ import app.videohook.update.AppUpdater
 import app.videohook.widget.PlayerWidget
 import java.io.File
 import java.util.UUID
+import app.videohook.speech.Scribe
 import app.videohook.tv.Television
 import app.videohook.tv.TvFiles
 import kotlinx.coroutines.CoroutineScope
@@ -114,6 +115,7 @@ class HookApp : Application() {
         private set
     lateinit var subtitles: Subtitles
         private set
+    val scribe by lazy { Scribe(this, scope) }
     val sponsors = Sponsors()
     val sleep = SleepTimer()
     val sound get() = settings.sound
