@@ -43,7 +43,8 @@ class Importer(private val context: Context) {
     suspend fun layer(file: Uri, folder: File, atMs: Long, untilMs: Long): Layer? {
         val clip = clips(listOf(file), folder).firstOrNull() ?: return null
         val picture = Stills.of(context, clip, dressed = false) ?: return null
-        val layer = Layer(clip.address, if (clip.photo) Layer.Kind.PHOTO else Layer.Kind.VIDEO, picture.width.toFloat() / picture.height, if (clip.photo) 0 else clip.lengthMs)
+        val silent = clip.photo || withContext(Dispatchers.IO) { isSilent(clip.address) }
+        val layer = Layer(clip.address, if (clip.photo) Layer.Kind.PHOTO else Layer.Kind.VIDEO, picture.width.toFloat() / picture.height, if (clip.photo) 0 else clip.lengthMs, volume = if (silent) 0f else 1f)
         return layer.lasting(atMs, if (clip.photo) minOf(atMs + 3_000, untilMs) else minOf(atMs + clip.lengthMs, untilMs))
     }
 
@@ -69,19 +70,41 @@ class Importer(private val context: Context) {
         null
     }
 
-    /** [project] with clips that are no longer than their files are played. Those of older projects can be. */
-    suspend fun exact(project: Project): Project = withContext(Dispatchers.IO) {
+    /**
+     * [project] with clips that are no longer than their files are played, which those of older projects can be,
+     * and without the sound of files that have none, for which the whole video would fail.
+     */
+    suspend fun exact(project: Project): Project = heard(project).let { heard -> withContext(Dispatchers.IO) { inTime(heard) } }
+
+    private fun inTime(project: Project): Project {
         val lengths = project.clips.filter { !it.photo && it.fromMs + it.takeMs >= it.lengthMs }.map(Clip::address).distinct().associateWith { playedLength(it.toUri()) }
-        if (project.clips.none { (lengths[it.address] ?: it.lengthMs) < it.lengthMs }) return@withContext project
-        project.copy(clips = project.clips.map { clip -> lengths[clip.address]?.let(clip::within) ?: clip })
+        if (project.clips.none { (lengths[it.address] ?: it.lengthMs) < it.lengthMs }) return project
+        return project.copy(clips = project.clips.map { clip -> lengths[clip.address]?.let(clip::within) ?: clip })
     }
 
-    /** The length of the video or sound in [file], in milliseconds. */
-    fun lengthOf(file: Uri): Long? {
+    /** [project] without the sound of files that have none. */
+    suspend fun heard(project: Project): Project = withContext(Dispatchers.IO) {
+        val silent = project.heard.map(Sound::address).distinct().filter(::isSilent).toSet()
+        if (silent.isEmpty()) return@withContext project
+        project.copy(sounds = project.sounds.filter { it.address !in silent }, layers = project.layers.map { if (it.address in silent) it.copy(volume = 0f) else it })
+    }
+
+    /** The length of the video or sound in [file], in milliseconds. Null when that is less than [least]. */
+    fun lengthOf(file: Uri, least: Long = Clip.SHORTEST_MS): Long? = about(file) { it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { ms -> ms >= least } }
+
+    /** Whether there is nothing to be heard in the file at [address]. */
+    fun isSilent(address: String): Boolean = try {
+        about(address.toUri()) { it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) } == null
+    } catch (e: RuntimeException) {
+        Log.w(TAG, "Nothing is known about $address", e)
+        false
+    }
+
+    private fun <T> about(file: Uri, ask: (MediaMetadataRetriever) -> T): T {
         val retriever = MediaMetadataRetriever()
-        return try {
+        try {
             retriever.setDataSource(context, file)
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it >= Clip.SHORTEST_MS }
+            return ask(retriever)
         } finally {
             retriever.release()
         }

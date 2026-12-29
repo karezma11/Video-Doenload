@@ -137,6 +137,19 @@ class MakersTest {
     }
 
     @Test
+    fun `the smallest frame at an edge can be pulled in every direction`() {
+        // These numbers are not exact, so that such a frame is a little larger than the room that is left.
+        for (turned in listOf(Crop(0f, 1 - Crop.LEAST, 1f, 1f), Crop(0f, 0f, 1f, 0.92f), Crop(1 - 0.92f - Crop.LEAST, 0f, 1 - 0.92f, 1f), Crop(0.92f, 0.92f, 1f, 1f))) {
+            for (sides in listOf(Sides(true, false, false, false), Sides(false, true, false, false), Sides(false, false, true, false), Sides(false, false, false, true), Sides(true, true, true, true))) {
+                for (shape in listOf(null, 1f, 0.5f)) for (by in listOf(-1f, 0f, 1f)) {
+                    val part = pulled(turned, sides, by, by, shape)
+                    assertTrue("$part", part.left >= -0.01f && part.top >= -0.01f && part.width > 0 && part.height > 0)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `angles near to a quarter turn go there`() {
         assertEquals(listOf(0f, 90f, 45f, -90f, 0f, -170f), listOf(2f, 91.5f, 45f, 272f, 361f, 190f).map(::straight))
     }
