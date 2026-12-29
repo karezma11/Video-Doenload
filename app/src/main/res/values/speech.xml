@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Writing down what is said. -->
+<resources>
+    <string name="speech_add">Write captions</string>
+    <string name="speech_title">Captions</string>
+    <string name="speech_writing">Writing captions…</string>
+    <string name="speech_writing_about">This happens on the phone itself and can take longer than the video on some phones.</string>
+    <string name="speech_nothing">Nobody seems to speak in this video.</string>
+    <string name="speech_failed">The captions could not be written.</string>
+    <string name="speech_line">Line %1$d of %2$d</string>
+    <string name="speech_previous">Previous line</string>
+    <string name="speech_next">Next line</string>
+    <string name="speech_hear">Hear this line</string>
+    <string name="speech_correct">Some words will be wrong. Look through the lines and correct them here.</string>
+    <string name="speech_place">Place</string>
+    <string name="speech_top">Top</string>
+    <string name="speech_middle">Middle</string>
+    <string name="speech_bottom">Bottom</string>
+    <string name="speech_again">Write them again</string>
+    <string name="speech_remove">Remove the captions</string>
+    <string name="speech_model_title">Writing down speech on the phone</string>
+    <string name="speech_model_about">This needs a file of %1$s that is downloaded once and then made smaller on the phone, to %2$s.</string>
+    <string name="speech_model_private">It understands Egyptian Arabic and the English words in it. No sound leaves the phone.</string>
+    <string name="speech_model_fetch">Download the file</string>
+    <string name="speech_model_coming">%1$s is here. The download goes on when this is closed.</string>
+    <string name="speech_model_failed">The file could not be downloaded. Check the connection and try again. The download goes on from where it stopped.</string>
+    <string name="speech_model_forget">Delete the file for writing down speech</string>
+</resources>

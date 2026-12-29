@@ -389,7 +389,7 @@ private val Words.whenShown
     }
 
 /** Colors that can be read over most pictures. */
-private val INKS = listOf(
+internal val INKS = listOf(
     0xFFFFFFFF, 0xFF11181A, 0xFFF6D27A, 0xFFE9B44C, 0xFFDB7440, 0xFFE5392F, 0xFFC8506A, 0xFFF3B9C9, 0xFF9B7BD0, 0xFF3F6FB5, 0xFF7FD6F0, 0xFF4FA3A5, 0xFF6BAF6B, 0xFFF7F3EA,
 ).map { it.toInt() }
 
@@ -409,9 +409,11 @@ private fun WordTools(state: EditorState, now: Long, actions: EditorScreenAction
     }
     Row(Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Add(R.string.words_add, ::add)
+        if (project.speech == null) Add(R.string.speech_add, actions.onSpeech) else Choice(stringResource(R.string.speech_title), state.words == Project.SPEECH) { actions.onWords(Project.SPEECH) }
         project.words.forEachIndexed { index, words -> Choice(words.text.replace('\n', ' ').trim().take(22).ifEmpty { "…" }, index == state.words) { actions.onWords(index) } }
     }
     val index = state.words
+    if (index == Project.SPEECH) return SpeechTools(state, now, actions)
     val words = index?.let(project.words::getOrNull) ?: return About(R.string.words_empty)
     fun change(topic: String? = null, change: (Words) -> Words) = actions.onChange(topic?.let { "$it $index" }) { it.withWords(index, change) }
 
@@ -428,15 +430,7 @@ private fun WordTools(state: EditorState, now: Long, actions: EditorScreenAction
             actions.onChange(null) { it.copy(words = it.words.filterIndexed { at, _ -> at != index }) }
         }
     }
-    Heading(R.string.words_font)
-    Row(Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val abc = stringResource(R.string.words_font_sample)
-        Face.entries.forEach { face -> Choice(abc, face == words.face, remember(face) { FontFamily(Font(face.font)) }) { change { it.copy(face = face) } } }
-    }
-    Heading(R.string.words_style)
-    Chips(Ink.entries, words.ink, { it.title }) { ink -> change { it.copy(ink = ink) } }
-    Colors(R.string.words_color, INKS, words.color) { color -> change { it.copy(color = color) } }
-    Level(R.string.words_size, percent(words.size / 0.1f), words.size, Words.SIZES, actions.onSettle) { size -> change("size") { it.copy(size = size) } }
+    Lettering(words, actions.onSettle, ::change)
     val time = project.time(words)
     val since = (now - time.first).coerceIn(0, (time.last - time.first).coerceAtLeast(0))
     val spot = words.keys.at(since, words.rest)

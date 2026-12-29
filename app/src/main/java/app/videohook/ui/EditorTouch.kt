@@ -51,6 +51,11 @@ private fun held(state: EditorState, painter: Painter, ms: Long): Held? {
     when (state.tool) {
         Tool.WORDS -> {
             val index = state.words ?: return null
+            if (index == Project.SPEECH) {
+                val said = project.saidAt(ms) ?: return null
+                val (width, height) = painter.part(said, project.shape.ratio)
+                return Held(said.rest, width, height) { new -> { it.withSpeech { old -> old.copy(size = said.size).put(0, new) } } }
+            }
             val words = project.words.getOrNull(index) ?: return null
             val since = (ms - project.time(words).first).coerceAtLeast(0)
             val spot = words.keys.at(since, words.rest)
@@ -93,7 +98,7 @@ private fun Project.under(at: Offset, ms: Long, tool: Tool, painter: Painter): I
         Tool.WORDS -> words.indices.lastOrNull { index ->
             val time = time(words[index])
             ms in time && words[index].run { keys.at(ms - time.first, rest) }.let { spot -> painter.part(words[index], shape.ratio).let { hit(spot, it.first * spot.size, it.second * spot.size) } }
-        }
+        } ?: saidAt(ms)?.let { said -> Project.SPEECH.takeIf { painter.part(said, shape.ratio).let { hit(said.rest, it.first, it.second) } } }
 
         else -> null
     }

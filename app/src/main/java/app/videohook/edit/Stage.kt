@@ -311,7 +311,7 @@ private class StageProgram(private val context: Context, private val stage: Stag
         }
         if (project.sparks == Sparks.BARS) sparks(project, ms, beat)
         project.layers.forEachIndexed { at, layer -> if (ms in layer.atMs until layer.endMs) layer(at, layer, ms) }
-        project.words.forEach { words ->
+        (project.words + listOfNotNull(project.saidAt(ms))).forEach { words ->
             val time = project.time(words)
             if (ms !in time) return@forEach
             val since = ms - time.first

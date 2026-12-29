@@ -89,6 +89,13 @@ data class Clip(
     /** How long it is on the screen. */
     val shownMs: Long get() = if (photo) takeMs else (takeMs * stretch / speed).roundToLong()
 
+    /** How long the first [takenMs] of what is used of the file are shown. */
+    fun shownAfter(takenMs: Long): Long {
+        if (photo) return takenMs
+        val each = takeMs / speeds.size.toDouble()
+        return (speeds.withIndex().sumOf { (part, fast) -> (takenMs - part * each).coerceIn(0.0, each) / fast } / speed).roundToLong()
+    }
+
     /** Shown for [ms], as far as the file is long enough. */
     fun lasting(ms: Long): Clip {
         if (photo) return copy(takeMs = ms.coerceIn(SHORTEST_MS, LONGEST_PHOTO_MS))
@@ -239,6 +246,8 @@ data class Project(
     val layout: Layout = Layout.FULL,
     val clips: List<Clip> = emptyList(),
     val words: List<Words> = emptyList(),
+    /** What is said, written down. */
+    val speech: Speech? = null,
     /** What lies over the clips, the lowest first. */
     val layers: List<Layer> = emptyList(),
     val song: Song? = null,
@@ -275,6 +284,16 @@ data class Project(
         val from = (if (words.fromMs < 0) lengthMs + words.fromMs else words.fromMs).coerceAtLeast(0)
         val to = if (words.toMs <= 0) lengthMs else minOf(words.toMs, lengthMs)
         return from until to
+    }
+
+    /** When each line of the [speech] is shown. */
+    val said: List<Said> by lazy(::sayings)
+
+    /** The line that is shown at [ms], as words like all others. */
+    fun saidAt(ms: Long): Words? {
+        val said = said.lastOrNull { it.fromMs <= ms }?.takeIf { ms < it.toMs } ?: return null
+        val text = speech?.lines?.getOrNull(said.index)?.text?.trim().orEmpty()
+        return if (text.isEmpty()) null else speech?.style?.copy(text = text, clip = null, fromMs = said.fromMs, toMs = said.toMs)
     }
 
     /** The beats that can be heard while the video plays, in its own time. */
@@ -419,13 +438,16 @@ data class Project(
     }
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("shape", shape.name).put("layout", layout.name)
-        .put("clips", clips.toJsonArray(Clip::toJson)).put("words", words.toJsonArray(Words::toJson)).put("layers", layers.toJsonArray(Layer::toJson))
+        .put("clips", clips.toJsonArray(Clip::toJson)).put("words", words.toJsonArray(Words::toJson)).putOpt("speech", speech?.toJson()).put("layers", layers.toJsonArray(Layer::toJson))
         .putOpt("song", song?.toJson()).put("sounds", sounds.toJsonArray(Sound::toJson)).putOpt("cover", coverMs).put("onBeat", onBeat)
         .put("look", look.name).put("strength", strength.toDouble()).put("frame", frame.name).put("tint", tint).put("sparks", sparks.name).put("grain", grain.toDouble())
         .putOpt("template", template).put("material", material.toJsonArray(Clip::toJson)).put("changedAt", changedAt)
 
     companion object {
         const val SHORTEST_ON_BEAT_MS = 280L
+
+        /** Stands for the [speech] where one of the [words] is chosen by its place. */
+        const val SPEECH = -1
 
         /** A moment that is taken out of a video is at least this long. */
         const val LEAST_MOMENT_MS = 1_200L
@@ -434,6 +456,7 @@ data class Project(
             return Project(
                 id = json.text("id") ?: return null, name = json.optString("name"), shape = json.one("shape", Shape.TALL), layout = json.one("layout", Layout.FULL),
                 clips = json.optJSONArray("clips").mapObjects(Clip::fromJson), words = json.optJSONArray("words").mapObjects(Words::fromJson),
+                speech = json.optJSONObject("speech")?.let(Speech::fromJson),
                 layers = json.optJSONArray("layers").mapObjects(Layer::fromJson), sounds = json.optJSONArray("sounds").mapObjects(Sound::fromJson),
                 coverMs = if (json.has("cover")) json.optLong("cover") else null,
                 song = json.optJSONObject("song")?.let(Song::fromJson), onBeat = json.optBoolean("onBeat"),

@@ -82,7 +82,7 @@ data class EditorState(
     val project: Project,
     /** The clip that is shown, and that the tools change. */
     val clip: Int = 0,
-    /** The words that are being changed. */
+    /** The words that are being changed, or [Project.SPEECH]. */
     val words: Int? = null,
     /** What lies over the clips and is being changed. */
     val layer: Int? = null,
@@ -98,6 +98,8 @@ data class EditorState(
     val busy: Int? = null,
     /** How much of the video is ready, while it is being saved. */
     val saving: Float? = null,
+    /** How much of what is said has been written down, while that goes on. */
+    val writing: Float? = null,
     /** The video was just saved, or the moving picture with [gif]. */
     val saved: Boolean = false,
     val gif: Boolean = false,
@@ -123,6 +125,9 @@ class EditorScreenActions(
     val onTool: (Tool) -> Unit = {},
     val onClip: (Int) -> Unit = {},
     val onWords: (Int?) -> Unit = {},
+    /** Writes down what is said. */
+    val onSpeech: () -> Unit = {},
+    val onStopSpeech: () -> Unit = {},
     val onLayer: (Int?) -> Unit = {},
     val onAddLayer: () -> Unit = {},
     val onSticker: () -> Unit = {},
@@ -193,6 +198,7 @@ fun EditorScreen(state: EditorState, styles: List<Style>, position: () -> Long, 
         }
     }
     if (state.saving != null) Saving(state.saving, state.gif, actions)
+    if (state.writing != null) WritingDialog(state.writing, actions.onStopSpeech)
     if (state.saved) {
         AlertDialog(
             onDismissRequest = actions.onDone,

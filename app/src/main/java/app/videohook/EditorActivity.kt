@@ -21,6 +21,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,11 +65,15 @@ import app.videohook.edit.Screen
 import app.videohook.edit.Shape
 import app.videohook.edit.Song
 import app.videohook.edit.Sound
+import app.videohook.edit.Speech
 import app.videohook.edit.Spot
 import app.videohook.edit.Stills
 import app.videohook.edit.Style
 import app.videohook.edit.Template
+import app.videohook.edit.letters
+import app.videohook.edit.spoken
 import app.videohook.player.Track
+import app.videohook.speech.Scribe
 import app.videohook.ui.CropScreen
 import app.videohook.ui.EditorScreen
 import app.videohook.ui.EditorScreenActions
@@ -77,6 +82,7 @@ import app.videohook.ui.HookTheme
 import app.videohook.ui.NoiseSheet
 import app.videohook.ui.SaveSheet
 import app.videohook.ui.SongSheet
+import app.videohook.ui.SpeechModelSheet
 import app.videohook.ui.StickerSheet
 import app.videohook.ui.Tool
 import app.videohook.ui.asClip
@@ -116,6 +122,9 @@ class EditorActivity : ComponentActivity() {
         data object Stickers : Sheet
         data object Noises : Sheet
         data class Save(val possible: List<Quality>) : Sheet
+
+        /** Before speech can be written down for the first time. */
+        data object Model : Sheet
 
         /** The [picture] of the layer at this place, or of the clip without one. */
         class Crop(val layer: Int?, val picture: Bitmap, val dress: Dress) : Sheet
@@ -209,6 +218,12 @@ class EditorActivity : ComponentActivity() {
                 shown.project, position.coerceIn(0, last()), Quality.entries.find { it.name == app.settings.movieQuality } ?: Quality.FULL, open.possible,
                 onCover = { cover -> change("cover") { it.copy(coverMs = cover) } }, onSave = { whenAllowed { save(it) } }, onClose = { sheet = null },
             )
+
+            Sheet.Model -> {
+                val model by app.scribe.model.collectAsStateWithLifecycle()
+                SpeechModelSheet(model, onFetch = app.scribe::fetch, onStop = app.scribe::stopFetching, onDismiss = { sheet = null })
+                LaunchedEffect(model) { if (model == Scribe.Model.Ready) writeSpeech() }
+            }
 
             is Sheet.Crop -> {
                 BackHandler { sheet = null }
@@ -476,7 +491,7 @@ class EditorActivity : ComponentActivity() {
         update {
             it.copy(
                 project = project, canUndo = now.canUndo, canRedo = now.canRedo, broken = false,
-                clip = it.clip.coerceIn(0, (project.clips.size - 1).coerceAtLeast(0)), words = it.words?.takeIf { at -> at in project.words.indices },
+                clip = it.clip.coerceIn(0, (project.clips.size - 1).coerceAtLeast(0)), words = it.words?.takeIf { at -> at in project.words.indices || at == Project.SPEECH && project.speech != null },
                 layer = it.layer?.takeIf { at -> at in project.layers.indices }, sound = it.sound?.takeIf { at -> at in project.sounds.indices },
             )
         }
@@ -650,6 +665,45 @@ class EditorActivity : ComponentActivity() {
         sheet = null
         val index = state?.clip ?: 0
         change { project -> if (layer == null) project.change(index) { it.copy(dress = dress) } else project.withLayer(layer) { it.copy(dress = dress) } }
+    }
+
+    // What is said
+
+    private var writing: Job? = null
+
+    private fun writeSpeech() {
+        sheet = null
+        val project = editor?.project ?: return
+        if (state?.playing == true) toggle()
+        if (app.scribe.model.value != Scribe.Model.Ready) {
+            sheet = Sheet.Model
+            return
+        }
+        if (writing?.isActive == true) return
+        update { it.copy(writing = 0f) }
+        keepScreenOn(true)
+        writing = lifecycleScope.launch {
+            try {
+                val parts = project.spoken().filter { withContext(Dispatchers.IO) { !importer.isSilent(it.first) } }
+                val whole = parts.sumOf { it.second.last - it.second.first }.coerceAtLeast(1).toFloat()
+                var before = 0L
+                val lines = parts.flatMap { (address, part) ->
+                    val words = app.scribe.write(address, part.first, part.last) { done -> runOnUiThread { update { it.copy(writing = it.writing?.let { _ -> (before + done * (part.last - part.first)) / whole }) } } }
+                    before += part.last - part.first
+                    Speech.lines(address, words, project.shape.letters)
+                }
+                if (lines.isEmpty()) return@launch say(R.string.speech_nothing)
+                change { it.copy(speech = Speech(lines, it.speech?.style ?: Speech.STYLE)) }
+                update { it.copy(words = Project.SPEECH, tool = Tool.WORDS) }
+                editor?.project?.said?.firstOrNull()?.let { if (position !in it.fromMs until it.toMs) seek(it.fromMs + 100) }
+            } catch (e: IOException) {
+                Log.w(TAG, "Nothing was written down", e)
+                say(R.string.speech_failed)
+            } finally {
+                update { it.copy(writing = null) }
+                keepScreenOn(false)
+            }
+        }
     }
 
     // Sound
@@ -898,6 +952,8 @@ class EditorActivity : ComponentActivity() {
             val time = index?.let { project?.words?.getOrNull(it) }?.let { project!!.time(it) }
             if (time != null && !time.isEmpty() && position !in time) seek(time.first + minOf(900, (time.last - time.first) / 2))
         },
+        onSpeech = ::writeSpeech,
+        onStopSpeech = { writing?.cancel() },
         onLayer = ::chooseLayer,
         onAddLayer = { chooseLayer.launch(EVERYTHING) },
         onSticker = { sheet = Sheet.Stickers },

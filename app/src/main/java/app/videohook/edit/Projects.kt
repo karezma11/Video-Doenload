@@ -91,7 +91,7 @@ class Projects(folder: File, private val scope: CoroutineScope) {
         // The words stay as they are, but what was filmed is nobody else's concern.
         val slots = project.clips.map { it.copy(address = "slot:", photo = true, lengthMs = Clip.LONGEST_PHOTO_MS, takeMs = it.shownMs, dress = Dress.NONE) }
             .mapIndexed { index, slot -> slot.copy(pace = project.clips[index].pace, drawn = project.clips[index].drawn, speed = project.clips[index].speed, fromMs = 0) }
-        _styles.update { listOf(Style(newId(), name, project).let { style -> style.copy(project = project.copy(id = style.id, name = "", clips = slots, layers = emptyList(), song = null, sounds = emptyList(), coverMs = null)) }) + it }
+        _styles.update { listOf(Style(newId(), name, project).let { style -> style.copy(project = project.copy(id = style.id, name = "", clips = slots, speech = null, layers = emptyList(), song = null, sounds = emptyList(), coverMs = null)) }) + it }
         writeStyles()
     }
 
