@@ -270,12 +270,20 @@ data class Project(
     val material: List<Clip> = emptyList(),
     /** The moment that stands for the whole video. Null leaves that to the phone. */
     val coverMs: Long? = null,
+    /** Makes this the video of a song with one photo. */
+    val songPhoto: SongPhoto? = null,
     val changedAt: Long = 0,
 ) {
     /** When each clip begins, and after them when the video ends. */
     val starts: List<Long> by lazy { clips.runningFold(0L) { at, clip -> at + clip.shownMs } }
 
     val lengthMs: Long get() = starts.last()
+
+    /** Whether flowers are around the photo of a song and not in the corners, where its words are. */
+    val blooms: Boolean get() = frame == Frame.FLOWERS && songPhoto?.scene?.isWhole == false
+
+    /** Whether pictures are cut out of the clips before anything is shown, so that their colors are part of those. */
+    val hasCards: Boolean get() = layout != Layout.FULL || songPhoto?.run { !scene.isWhole || isDeep } == true
 
     /** The clip that is shown at [ms]. */
     fun clipAt(ms: Long): Int = (starts.indexOfLast { it <= ms }).coerceIn(0, (clips.size - 1).coerceAtLeast(0))
@@ -297,6 +305,9 @@ data class Project(
         val text = speech?.lines?.getOrNull(said.index)?.text?.trim().orEmpty()
         return if (text.isEmpty()) null else speech?.style?.copy(text = text, clip = null, fromMs = said.fromMs, toMs = said.toMs)
     }
+
+    /** The lines of the [songPhoto] that are sung while the video plays. */
+    val sung: List<SungLine> by lazy { songPhoto?.sung(song?.fromMs ?: 0, lengthMs).orEmpty() }
 
     /** The beats that can be heard while the video plays, in its own time. */
     val beats: List<Long> by lazy { song?.run { beats.map { it - fromMs }.filter { it in 0..lengthMs } }.orEmpty() }
@@ -421,7 +432,7 @@ data class Project(
     /** Without anything that a template did to it. */
     fun plain(): Project = Project(
         id, name, shape, clips = material.ifEmpty { clips }.map { it.copy(speed = 1f, pace = Pace.EVEN, drawn = emptyList(), volume = 1f, motion = Motion.NONE, cut = Cut.NONE, effect = Effect.NONE) },
-        speech = speech, song = song, layers = layers, sounds = sounds, coverMs = coverMs, changedAt = changedAt,
+        speech = speech, song = song, layers = layers, sounds = sounds, coverMs = coverMs, songPhoto = songPhoto, changedAt = changedAt,
     )
 
     /** Lets every clip end on a beat, near to where it ends now. */
@@ -443,7 +454,7 @@ data class Project(
         .put("clips", clips.toJsonArray(Clip::toJson)).put("words", words.toJsonArray(Words::toJson)).putOpt("speech", speech?.toJson()).put("layers", layers.toJsonArray(Layer::toJson))
         .putOpt("song", song?.toJson()).put("sounds", sounds.toJsonArray(Sound::toJson)).putOpt("cover", coverMs).put("onBeat", onBeat)
         .put("look", look.name).put("strength", strength.toDouble()).put("frame", frame.name).put("tint", tint).put("sparks", sparks.name).put("grain", grain.toDouble())
-        .putOpt("template", template).put("material", material.toJsonArray(Clip::toJson)).put("changedAt", changedAt)
+        .putOpt("template", template).putOpt("songPhoto", songPhoto?.toJson()).put("material", material.toJsonArray(Clip::toJson)).put("changedAt", changedAt)
 
     companion object {
         const val SHORTEST_ON_BEAT_MS = 280L
@@ -464,7 +475,7 @@ data class Project(
                 song = json.optJSONObject("song")?.let(Song::fromJson), onBeat = json.optBoolean("onBeat"),
                 look = json.one("look", Look.NONE), strength = json.float("strength", 1f), frame = json.one("frame", Frame.NONE), tint = json.optInt("tint"),
                 sparks = json.one("sparks", Sparks.NONE), grain = json.float("grain", 0f), template = json.text("template"),
-                material = json.optJSONArray("material").mapObjects(Clip::fromJson), changedAt = json.optLong("changedAt"),
+                material = json.optJSONArray("material").mapObjects(Clip::fromJson), songPhoto = json.optJSONObject("songPhoto")?.let(SongPhoto::fromJson), changedAt = json.optLong("changedAt"),
             )
         }
     }

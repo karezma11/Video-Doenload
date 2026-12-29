@@ -122,7 +122,7 @@ internal class Studio(private val folder: File, private val painter: Painter, pr
         val shares = around.blurred(radius)
         // Lights become larger than dark places, like in a lens.
         val colors = listOf(16, 8, 0).map { shift ->
-            Plane(wide, high, FloatArray(points.size) { ((points[it] shr shift) and 0xFF).let { c -> c * c } * around.values[it] }).blurred(radius).with(shares) { sum, share -> sqrt(sum / share.coerceAtLeast(1e-6f)) }
+            Plane(wide, high, FloatArray(points.size) { ((points[it] shr shift) and 0xFF).let { c -> c * c } * around.values[it] }).blurred(radius).with(shares) { sum, share -> sqrt(sum.coerceAtLeast(0f) / share.coerceAtLeast(1e-6f)) }
         }
         for (i in points.indices) points[i] = Color.rgb(colors[0].values[i].roundToInt().coerceIn(0, 255), colors[1].values[i].roundToInt().coerceIn(0, 255), colors[2].values[i].roundToInt().coerceIn(0, 255))
         return Bitmap.createBitmap(points, wide, high, Bitmap.Config.ARGB_8888)

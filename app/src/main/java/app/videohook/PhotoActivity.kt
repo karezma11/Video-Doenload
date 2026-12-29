@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.videohook.data.Settings
 import app.videohook.photo.PhotoModel
@@ -73,6 +74,10 @@ class PhotoActivity : ComponentActivity() {
         onBack = ::finish, onUndo = model::undo, onRedo = model::redo, onSave = { output -> permission.whenAllowed { model.save(output) } },
         onShare = {
             model.state.value?.saved?.let { startActivity(Files.shareIntent(listOf(it))) }
+            model.savedSeen()
+        },
+        onSong = {
+            model.state.value?.saved?.let { startActivity(EditorActivity.sing(this, it.uri.toUri())) }
             model.savedSeen()
         },
         onDone = model::savedSeen, onStop = model::stopWorking, onTool = model::use, onChange = model::change, onSettle = model::settle, onStroke = model::stroke, onTap = model::tap,

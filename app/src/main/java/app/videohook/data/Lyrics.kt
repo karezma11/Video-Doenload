@@ -99,6 +99,16 @@ object SongNames {
         ).map { it.tidy() }.filter { it.length > 1 }.distinct()
     }
 
+    /** The name of a song and of who sings it, as they can stand below a photo. */
+    fun shown(title: String, author: String): Pair<String, String> {
+        val parts = title.replace(brackets, " ").ifBlank { title }.split(separator).map { it.replace(noise, " ").tidy() }.filter { it.isNotEmpty() }.ifEmpty { listOf(title.trim()) }
+        val name = author.replace(channel, " ").tidy()
+        if (parts.size < 2) return parts.first() to name
+        // Whoever is named beside the song sings it, on whichever side that is. Otherwise singers come first.
+        val singer = parts.take(2).firstOrNull { name.isNotEmpty() && (words(it).all(words(name)::contains) || words(name).all(words(it)::contains)) } ?: parts.first()
+        return parts.first { it !== singer } to singer
+    }
+
     /** Whether a song called [found] can be the one in [title]. */
     fun fits(found: String, title: String): Boolean {
         val wanted = words(title)

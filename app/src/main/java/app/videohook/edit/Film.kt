@@ -2,11 +2,8 @@ package app.videohook.edit
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
-import android.graphics.Paint
-import android.graphics.Rect
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Log
@@ -26,6 +23,8 @@ import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
+import app.videohook.photo.Minds
+import app.videohook.photo.PeopleFinder
 import kotlin.math.roundToInt
 
 /** A [project] as the phone's player and encoder understand it: [composition] is drawn by [stage]. */
@@ -40,12 +39,12 @@ class Projector(private val context: Context) {
 
     /**
      * [part] of the full size, such as 0.5 to watch it while it is edited. [cards] come from the function
-     * of that name.
+     * of that name, and [bands] from the song of a [SongPhoto].
      */
-    fun film(project: Project, part: Float, smooth: Boolean, cards: Map<Int, Bitmap>): Film {
+    fun film(project: Project, part: Float, smooth: Boolean, cards: Map<Int, Bitmap>, bands: Bands? = null): Film {
         val (width, height) = project.shape.run { even(width * part) to even(height * part) }
         val starts = project.clips.runningFold(0L) { at, clip -> at + shownUs(clip) }.toLongArray()
-        val stage = Stage(project, starts, cards, width, height, smooth)
+        val stage = Stage(project, starts, cards, width, height, smooth, bands)
         val clips = project.clips.map { clip ->
             val sound = if (clip.photo || clip.volume == 1f) emptyList() else listOf(GainProcessor(Volume(clip.volume)))
             item(clip).setEffects(Effects(cleaning(clip.clean && !clip.photo && clip.volume > 0) + sound, listOf(stage))).build()
@@ -110,7 +109,8 @@ class Projector(private val context: Context) {
     }
 
     /** The photos of a layout that keeps them on the screen. Takes a while, so call it on another thread. */
-    fun cards(project: Project, part: Float): Map<Int, Bitmap> {
+    suspend fun cards(project: Project, part: Float): Map<Int, Bitmap> {
+        project.songPhoto?.let { return cards(project, it, part) }
         if (project.layout == Layout.FULL) return emptyMap()
         val painter = Painter(context)
         val short = minOf(project.shape.width, project.shape.height) * part
@@ -123,6 +123,26 @@ class Projector(private val context: Context) {
                 put(index, if (project.layout.isPrint) painter.card(photo, 0.05f, 0.17f) else painter.rounded(photo, project.layout.round))
             }
         }
+    }
+
+    /** The photo as its scene needs it, or else the people in it and what is behind them. */
+    private suspend fun cards(project: Project, song: SongPhoto, part: Float): Map<Int, Bitmap> {
+        val clip = project.clips.firstOrNull() ?: return emptyMap()
+        val short = minOf(project.shape.width, project.shape.height) * part
+        if (song.scene.photoRatio != null) {
+            val whole = photo(clip, (short * 0.9f).roundToInt()) ?: return emptyMap()
+            return Painter(context).card(project, clip.dress.on(whole))?.let { mapOf(SongShow.PHOTO to it) }.orEmpty()
+        }
+        if (!song.isDeep) return emptyMap()
+        val whole = photo(clip, short.roundToInt()) ?: return emptyMap()
+        val shown = crop(clip.dress.on(whole), project.shape.ratio, project.look.grade, project.strength, clip.focus)
+        val mask = try {
+            Minds(context).withPeople { PeopleFinder.find(shown, it) }
+        } catch (e: Minds.Lost) {
+            Log.w("Projector", "Nobody can be found on this phone", e)
+            null
+        } ?: return emptyMap()
+        return mapOf(SongShow.BACK to Depth.behind(shown, mask), SongShow.PERSON to Depth.people(shown, mask))
     }
 
     private fun photo(clip: Clip, size: Int): Bitmap? = photos["${clip.address} ${clip.fromMs} $size"] ?: try {
@@ -142,17 +162,6 @@ class Projector(private val context: Context) {
         } finally {
             retriever.release()
         }
-    }
-
-    private fun crop(photo: Bitmap, shape: Float, grade: Grade, strength: Float): Bitmap {
-        val wide = photo.width.toFloat() / photo.height > shape
-        val width = if (wide) (photo.height * shape).roundToInt() else photo.width
-        val height = if (wide) photo.height else (photo.width / shape).roundToInt()
-        val left = (photo.width - width) / 2
-        val top = (photo.height - height) / 2
-        val result = createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1))
-        Canvas(result).drawBitmap(photo, Rect(left, top, left + width, top + height), Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = grade.filter(strength) })
-        return result
     }
 
     internal companion object {

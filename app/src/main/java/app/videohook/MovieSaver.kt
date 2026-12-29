@@ -15,6 +15,7 @@ import app.videohook.data.SavedFile
 import app.videohook.data.Settings
 import app.videohook.data.Status
 import app.videohook.data.Tags
+import app.videohook.edit.Bands
 import app.videohook.edit.Gif
 import app.videohook.edit.Importer
 import app.videohook.edit.Project
@@ -126,7 +127,8 @@ class MovieSaver(private val app: HookApp) {
     private suspend fun write(project: Project, part: Float, file: File, onProgress: (Float) -> Unit) {
         val projector = Projector(app)
         val cards = withContext(Dispatchers.Default) { projector.cards(project, part) }
-        Cutter(app).write(projector.film(project, part, smooth = false, cards).composition, file, onProgress)
+        val bands = project.songPhoto?.let { project.song?.let { song -> Bands.of(app, song, project.lengthMs) } }
+        Cutter(app).write(projector.film(project, part, smooth = false, cards, bands).composition, file, onProgress)
     }
 
     private suspend fun movie(project: Project, quality: Quality, folder: File): SavedFile {

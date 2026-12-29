@@ -57,7 +57,7 @@ import app.videohook.data.monthText
 import app.videohook.photo.Shot
 
 /** What the page for editing shows. */
-enum class EditTab(val title: Int) { VIDEO(R.string.tab_edit_video), PHOTOS(R.string.tab_edit_photos) }
+enum class EditTab(val title: Int) { VIDEO(R.string.tab_edit_video), PHOTOS(R.string.tab_edit_photos), ALBUMS(R.string.tab_edit_albums) }
 
 class PhotosActions(
     val onNew: () -> Unit = {},

@@ -17,12 +17,13 @@ internal class Plane(val width: Int, val height: Int, val values: FloatArray = F
         val wide = FloatArray(values.size)
         parallel(height) { y ->
             val row = y * width
-            var sum = 0f
+            // Small numbers would get lost beside large ones that come and go, if this was not more exact than they are.
+            var sum = 0.0
             for (x in 0 until minOf(radius, width)) sum += values[row + x]
             for (x in 0 until width) {
                 if (x + radius < width) sum += values[row + x + radius]
                 if (x - radius - 1 >= 0) sum -= values[row + x - radius - 1]
-                wide[row + x] = sum / (minOf(x + radius, width - 1) - maxOf(x - radius, 0) + 1)
+                wide[row + x] = (sum / (minOf(x + radius, width - 1) - maxOf(x - radius, 0) + 1)).toFloat()
             }
         }
         val result = FloatArray(values.size)
@@ -30,13 +31,13 @@ internal class Plane(val width: Int, val height: Int, val values: FloatArray = F
         parallel((width + BLOCK - 1) / BLOCK) { block ->
             val from = block * BLOCK
             val count = minOf(BLOCK, width - from)
-            val sums = FloatArray(count)
+            val sums = DoubleArray(count)
             for (y in 0 until minOf(radius, height)) for (i in 0 until count) sums[i] += wide[y * width + from + i]
             for (y in 0 until height) {
                 if (y + radius < height) for (i in 0 until count) sums[i] += wide[(y + radius) * width + from + i]
                 if (y - radius - 1 >= 0) for (i in 0 until count) sums[i] -= wide[(y - radius - 1) * width + from + i]
-                val share = 1f / (minOf(y + radius, height - 1) - maxOf(y - radius, 0) + 1)
-                for (i in 0 until count) result[y * width + from + i] = sums[i] * share
+                val share = 1.0 / (minOf(y + radius, height - 1) - maxOf(y - radius, 0) + 1)
+                for (i in 0 until count) result[y * width + from + i] = (sums[i] * share).toFloat()
             }
         }
         return Plane(width, height, result)

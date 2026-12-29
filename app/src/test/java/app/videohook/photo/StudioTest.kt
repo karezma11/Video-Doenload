@@ -92,6 +92,21 @@ class StudioTest {
     }
 
     @Test
+    fun `a large subject before a bright background can be blurred behind`() {
+        // Thousands of points that count almost nothing are beside others that are as bright as they can be.
+        val chance = java.util.Random(4)
+        val (wide, high) = 640 to 457
+        val photo = createBitmap(wide, high).apply { setPixels(IntArray(wide * high) { if (chance.nextInt(3) == 0) Color.BLACK else Color.WHITE }, 0, wide, 0, 0, wide, high) }
+        keep("large.png", createBitmap(wide, high).apply { Canvas(this).drawRect(150f, 10f, 500f, 457f, Paint().apply { color = Color.WHITE }) })
+        val subject = Area(Area.Kind.FOUND, file = "large.png")
+        for (blur in listOf(0f, 0.45f, 1f)) {
+            val shown = studio.show(Shot("large", "large", wide, high, backdrop = Backdrop(subject, Backdrop.Kind.BLUR, blur = blur)), photo)
+            // Two of three points are white, and light is added up and not its numbers.
+            near(0xFFD0D0D0.toInt(), shown.getPixel(60, 200), if (blur == 0f) 60 else 24)
+        }
+    }
+
+    @Test
     fun `parts that were chosen stay where they are when the photo is cropped`() {
         val left = Touch(Area(Area.Kind.CIRCLE, 0.1f, 0.5f, 0.2f, 0.2f, soft = 0f), Adjust.PLAIN.with(Dial.EXPOSURE, 1f))
         val shot = plain.copy(touches = listOf(left))

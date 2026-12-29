@@ -53,7 +53,7 @@ class Painter(private val context: Context) {
     private val faces = HashMap<Face, Typeface>()
     private val frames = Frames(context.getString(R.string.frame_live), ::face)
 
-    private fun face(face: Face): Typeface = faces.getOrPut(face) { ResourcesCompat.getFont(context, face.font) ?: Typeface.DEFAULT_BOLD }
+    internal fun face(face: Face): Typeface = faces.getOrPut(face) { ResourcesCompat.getFont(context, face.font) ?: Typeface.DEFAULT_BOLD }
 
     /** Words are drawn whole, line by line, or up to a word. */
     class Script(val parts: List<String>)
@@ -83,20 +83,20 @@ class Painter(private val context: Context) {
         val height = (layout.height + 2 * edge).toInt().coerceAtLeast(1)
     }
 
-    /** How large the words are in a video that is [width] by [height]. */
-    fun size(words: Words, width: Int, height: Int): Pair<Int, Int> {
-        val lines = script(words).parts.map { lay(words, it, width, height) }
+    /** How large the words are in a video that is [width] by [height]. They take no more than [room] of its width. */
+    fun size(words: Words, width: Int, height: Int, room: Float = ROOM): Pair<Int, Int> {
+        val lines = script(words).parts.map { lay(words, it, width, height, room) }
         return (lines.maxOfOrNull { it.width } ?: 0) to (lines.maxOfOrNull { it.height } ?: 0)
     }
 
-    private fun lay(words: Words, text: String, width: Int, height: Int): Laid {
+    private fun lay(words: Words, text: String, width: Int, height: Int, part: Float): Laid {
         val size = words.size * minOf(width, height)
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             typeface = face(words.face)
             textSize = size
             color = words.color
         }
-        val room = (width * 0.86f - size * 0.8f).toInt().coerceAtLeast(1)
+        val room = (width * part - size * 0.8f).toInt().coerceAtLeast(1)
         // Some fonts leave far more room between lines than others.
         val spacing = if (words.face == Face.AMIRI || words.face == Face.RUQAA) 1f else minOf(1.12f, 1.36f * size / paint.fontSpacing)
         fun lay(width: Int) = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
@@ -106,10 +106,10 @@ class Painter(private val context: Context) {
     }
 
     /** [words] for a video that is [width] by [height], as far as [step]. Null when there is nothing to draw. */
-    fun words(words: Words, step: Int, width: Int, height: Int): Bitmap? {
+    fun words(words: Words, step: Int, width: Int, height: Int, room: Float = ROOM): Bitmap? {
         val script = script(words).parts
         val text = (if (words.entry == Entry.LINES) script.getOrNull(step - 1) else script.firstOrNull()) ?: return null
-        val laid = lay(words, text, width, height)
+        val laid = lay(words, text, width, height, room)
         val (layout, paint, size, edge) = laid
         val bitmap = createBitmap(laid.width, laid.height)
         val canvas = Canvas(bitmap)
@@ -354,5 +354,10 @@ class Painter(private val context: Context) {
             drawBitmap(photo, side, side, Paint(Paint.FILTER_BITMAP_FLAG))
         }
         return bitmap
+    }
+
+    private companion object {
+        /** Words leave some place free beside them. */
+        const val ROOM = 0.86f
     }
 }

@@ -100,9 +100,11 @@ object Stills {
             val halfY = picture.height * scale / 2
             canvas.withClip(place) { drawBitmap(picture, null, RectF(place.centerX() - halfX, place.centerY() - halfY, place.centerX() + halfX, place.centerY() + halfY), Paint(paint).apply { this.alpha = alpha }) }
         }
-        val window = project.frame.window(project.shape.ratio)
-        if (project.frame != Frame.NONE) put(RectF(0f, 0f, width.toFloat(), height.toFloat()), 110)
-        put(RectF(window.left * width, window.top * height, window.right * width, window.bottom * height))
+        if (project.songPhoto == null) {
+            val window = project.frame.window(project.shape.ratio)
+            if (project.frame != Frame.NONE) put(RectF(0f, 0f, width.toFloat(), height.toFloat()), 110)
+            put(RectF(window.left * width, window.top * height, window.right * width, window.bottom * height))
+        }
         fun draw(bitmap: Bitmap, place: Place) {
             val halfX = place.width * width / 2
             val halfY = place.height * height / 2
@@ -110,11 +112,17 @@ object Stills {
                 drawBitmap(bitmap, null, RectF(place.x * width - halfX, place.y * height - halfY, place.x * width + halfX, place.y * height + halfY), Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = (place.alpha.coerceIn(0f, 1f) * 255).toInt() })
             }
         }
-        project.sparks.kind?.let { kind ->
+        fun air() {
+            val kind = project.sparks.kind ?: return
             val sheets = kind.colors.map { painter.spark(kind, it, 48) }
             for (i in 0 until kind.count) kind.place(i, 1.4f, project.shape.ratio).let { if (it.alpha > 0) draw(sheets[i % sheets.size], it) }
         }
-        painter.frame(project.frame, width, height, project.tint)?.let { canvas.drawBitmap(it, 0f, 0f, null) }
+        if (project.songPhoto != null) {
+            painter.sketch(canvas, project, picture, ::air)
+        } else {
+            air()
+            painter.frame(project.frame, width, height, project.tint)?.let { canvas.drawBitmap(it, 0f, 0f, null) }
+        }
         if (words) project.words.take(3).forEach { line ->
             painter.words(line.copy(entry = if (line.entry == Entry.LINES) Entry.LINES else Entry.NONE), 1, width, height)
                 ?.let { draw(it, Place(line.x, line.y, it.width.toFloat() / width, it.height.toFloat() / height)) }

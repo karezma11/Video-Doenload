@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.videohook.R
 import app.videohook.edit.Project
+import app.videohook.edit.SongTemplate
 import app.videohook.edit.Style
 import app.videohook.edit.Template
 
@@ -76,7 +77,20 @@ enum class Tool(val icon: Int, val title: Int) {
     SPEED(R.drawable.ic_speed, R.string.tool_speed),
     MOTION(R.drawable.ic_motion, R.string.tool_motion),
     SHAPE(R.drawable.ic_shape, R.string.tool_shape),
+
+    // Only a photo with a song has these.
+    SCENE(R.drawable.ic_vinyl, R.string.tool_scene),
+    SONG(R.drawable.ic_note, R.string.tool_song),
+    VERSE(R.drawable.ic_lyrics, R.string.tool_verse),
+    RIPPLE(R.drawable.ic_equalizer, R.string.tool_ripple),
+    PHOTO(R.drawable.ic_image, R.string.tool_photo),
 }
+
+/** The tools for this project, the most important first. */
+internal val Project.tools: List<Tool> get() = if (songPhoto == null) CLIP_TOOLS else SONG_TOOLS
+
+private val CLIP_TOOLS = Tool.entries.filter { it < Tool.SCENE }
+private val SONG_TOOLS = listOf(Tool.TEMPLATES, Tool.SONG, Tool.VERSE, Tool.SCENE, Tool.RIPPLE, Tool.SPARKS, Tool.MOTION, Tool.PHOTO, Tool.LOOK, Tool.WORDS, Tool.LAYERS, Tool.FRAME, Tool.SHAPE)
 
 data class EditorState(
     val project: Project,
@@ -107,6 +121,11 @@ data class EditorState(
     val broken: Boolean = false,
     /** Another video is being saved, for which the preview waits. */
     val held: Boolean = false,
+    /** The words of the song are being looked for, and what came of that when it needs to be said. */
+    val looking: Boolean = false,
+    val verseNews: Int? = null,
+    /** Nobody was found in the photo, so nobody can move before the rest of it. */
+    val nobody: Boolean = false,
 )
 
 class EditorScreenActions(
@@ -160,6 +179,9 @@ class EditorScreenActions(
     val onStyle: (Style) -> Unit = {},
     val onKeep: (name: String) -> Unit = {},
     val onSong: () -> Unit = {},
+    val onSongTemplate: (SongTemplate) -> Unit = {},
+    /** Looks for the words of the song. */
+    val onVerse: () -> Unit = {},
     val onBeat: (Boolean) -> Unit = {},
 )
 
@@ -191,11 +213,11 @@ fun EditorScreen(state: EditorState, styles: List<Style>, position: () -> Long, 
                 }
                 if (!typing) {
                     PlayRow(state, position, actions)
-                    Strip(state, actions)
+                    if (project.songPhoto == null) Strip(state, actions)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Box(Modifier.height(panel).widthIn(max = 640.dp).fillMaxWidth()) { Panel(state, styles, favorites, position, actions) }
-                if (!typing) ToolRow(Tool.entries, state.tool, { it.icon }, { it.title }, actions.onTool)
+                if (!typing) ToolRow(project.tools, state.tool, { it.icon }, { it.title }, actions.onTool)
             }
         }
     }

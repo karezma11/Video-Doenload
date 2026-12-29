@@ -104,6 +104,9 @@ import app.videohook.ui.DeleteDialog
 import app.videohook.ui.Dial
 import app.videohook.ui.DownloadsActions
 import app.videohook.ui.DownloadsPage
+import app.videohook.ui.AlbumsActions
+import app.videohook.ui.AlbumsPage
+import app.videohook.album.PageLayout
 import app.videohook.ui.EditTab
 import app.videohook.ui.EditorActions
 import app.videohook.ui.EditorPage
@@ -193,7 +196,14 @@ class MainActivity : ComponentActivity() {
         if (answers.values.none { it } && SystemClock.elapsedRealtime() - askedAt < 500) openAppSettings()
         app.photos.refresh()
     }
+    private val choosePhotoToSing = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let { photo -> startActivity(EditorActivity.sing(this, photo)) } }
     private val choosePhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let { photo -> startActivity(PhotoActivity.begin(this, photo)) } }
+    private val chooseForAlbum = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(AlbumActivity.MOST)) { photos ->
+        if (photos.isNotEmpty()) startActivity(AlbumActivity.begin(this, photos))
+    }
+    private val chooseForCollage = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PageLayout.MOST)) { photos ->
+        if (photos.size > 1) startActivity(AlbumActivity.begin(this, photos, isCollage = true)) else if (photos.isNotEmpty()) Toast.makeText(this, R.string.collage_few, Toast.LENGTH_LONG).show()
+    }
     private val choosePhotos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PhotoBatchActivity.MOST)) { photos ->
         if (photos.isNotEmpty()) startActivity(PhotoBatchActivity.begin(this, photos))
     }
@@ -593,6 +603,11 @@ class MainActivity : ComponentActivity() {
                         val gallery by app.photos.gallery.collectAsStateWithLifecycle()
                         LaunchedEffect(Unit) { app.photos.refresh() }
                         PhotosPage(shots, gallery, { app.shots.thumb(it.id).toUri().toString() }, padding, remember { photosActions() }, tabs)
+                    }
+
+                    EditTab.ALBUMS -> {
+                        val albums by app.albums.all.collectAsStateWithLifecycle()
+                        AlbumsPage(albums, { app.albums.thumb(it.id).toUri().toString() }, padding, remember { albumsActions() }, tabs)
                     }
                 }
             }
@@ -1027,8 +1042,17 @@ class MainActivity : ComponentActivity() {
         chooseFiles.launch(EditorActivity.EVERYTHING)
     }
 
+    private fun albumsActions() = AlbumsActions(
+        onNew = { chooseForAlbum.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onCollage = ::beginCollage, onOpen = { startActivity(AlbumActivity.open(this, it)) }, onRemove = app.albums::remove,
+    )
+
+    private fun beginCollage() = chooseForCollage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+
     private fun photosActions() = PhotosActions(
         onNew = { choosePhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onSong = { choosePhotoToSing.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onCollage = ::beginCollage,
         onBatch = { choosePhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         onShot = { startActivity(PhotoActivity.open(this, it)) },
         onRemove = app.shots::remove,

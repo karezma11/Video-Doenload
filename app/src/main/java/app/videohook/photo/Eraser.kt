@@ -100,8 +100,8 @@ internal object Eraser {
                 if (px in box[0]..box[2] && py in box[1]..box[3] && alpha.values[y * SIDE + x] > 0.02f) solid[y * SIDE + x] = 1f
             }
         })
-        // A little more than what was painted, since edges leave traces.
-        val gone = inside.map { -it }.least(2).map { -it }
+        // More than what was painted, since the model leaves a thin line where its work begins.
+        val gone = inside.map { -it }.least(EDGE).map { -it }
         val points = IntArray(SIDE * SIDE).also { part.getPixels(it, 0, SIDE, 0, 0, SIDE, SIDE) }
         val input = FloatArray(4 * SIDE * SIDE)
         val count = SIDE * SIDE
@@ -113,7 +113,8 @@ internal object Eraser {
             input[3 * count + i] = ((points[i] and 0xFF) / 127.5f - 1) * keep
         }
         val output = mind(input)[0]
-        val soft = gone.map { -it }.least(1).map { -it }.mean(2)
+        // That line is left out again: what was made ends softly just before it.
+        val soft = inside.map { -it }.least(EDGE - 3).map { -it }.mean(2)
         fun color(at: Int) = ((output[at] + 1) * 127.5f).roundToInt().coerceIn(0, 255)
         for (i in 0 until count) points[i] = Color.argb((soft.values[i] * 255).roundToInt().coerceIn(0, 255), color(i), color(count + i), color(2 * count + i))
         val picture = Bitmap.createBitmap(points, SIDE, SIDE, Bitmap.Config.ARGB_8888)
@@ -121,6 +122,7 @@ internal object Eraser {
     }
 
     private const val NEAR = 0.02f
+    private const val EDGE = 6
 
     /** In steps, or most points of a large photo would be left out. */
     private fun small(picture: Bitmap): Bitmap {

@@ -32,11 +32,13 @@ import kotlin.math.sin
  *
  * @param startsUs when each clip begins, as exactly as the player counts it, and when the last one ends
  * @param cards photos that stay on the screen, by the index of their clip
+ * @param bands what is heard of the song of a [SongPhoto]
  * @param smooth false leaves out pictures that come faster than anyone needs
  */
 @OptIn(UnstableApi::class)
 class Stage(
     @Volatile var project: Project, val startsUs: LongArray, @Volatile var cards: Map<Int, Bitmap>, val width: Int, val height: Int, val smooth: Boolean,
+    @Volatile var bands: Bands? = null,
 ) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = StageProgram(context, this)
 }
@@ -48,6 +50,7 @@ private class StageProgram(private val context: Context, private val stage: Stag
     private val height = stage.height
     private val ratio = width.toFloat() / height
     private val painter = Painter(context)
+    private val show by lazy { SongShow(painter, width, height) }
     private val soften = GlProgram(Shaders.POINTS, Shaders.SOFTEN)
     private val lay = GlProgram(Shaders.LAY_POINTS, Shaders.LAY)
     private val swarm = GlProgram(Shaders.SWARM_POINTS, Shaders.SWARM)
@@ -241,7 +244,7 @@ private class StageProgram(private val context: Context, private val stage: Stag
         val cut = if (index > 0 && since < clip.cut.ms) clip.cut else Cut.NONE
         val beat = beat(project, ms, since)
         val move = clip.motion.at(since / 1000f, clip.shownMs / 1000f, beat)
-        val window = if (project.layout == Layout.FULL) project.frame.window(ratio) else Window.WHOLE
+        val window = if (project.layout == Layout.FULL && project.songPhoto?.scene?.isWhole != false) project.frame.window(ratio) else Window.WHOLE
         val grade = project.look.grade
         val tint = project.tint.takeIf { it != 0 } ?: project.frame.tint.takeIf { it != 0 } ?: EFFECT_TINT
         val scene = scene(cut, clip.effect)
@@ -259,7 +262,7 @@ private class StageProgram(private val context: Context, private val stage: Stag
         set("uRound", window.round)
         set("uWhole", if (clip.fill == Fill.BLUR) 1f else 0f)
         set("uFocus", clip.focus)
-        set("uOnlySoft", if (project.layout == Layout.FULL) 0f else 1f)
+        set("uOnlySoft", if (project.layout == Layout.FULL && project.songPhoto?.scene?.isWhole != false) 0f else 1f)
         set("uBack", Color.red(tint) / 255f, Color.green(tint) / 255f, Color.blue(tint) / 255f, if (project.layout != Layout.FULL && project.tint != 0) 1f else 0f)
         set("uTint", Color.red(tint) / 255f, Color.green(tint) / 255f, Color.blue(tint) / 255f)
         set("uMove", move.scale, move.x, -move.y, move.turn * PI.toFloat() / 180)
@@ -281,7 +284,7 @@ private class StageProgram(private val context: Context, private val stage: Stag
     }
 
     /** How many seconds ago the last beat was. Without a song, one comes every half a second. */
-    private fun beat(project: Project, ms: Long, since: Long): Float = project.beats.lastOrNull { it <= ms }?.let { (ms - it) / 1000f } ?: (since % NO_SONG_BEAT_MS / 1000f)
+    private fun beat(project: Project, ms: Long, since: Long): Float = (if (project.songPhoto == null) project.beats else stage.bands?.hits ?: project.beats).lastOrNull { it <= ms }?.let { (ms - it) / 1000f } ?: (since % NO_SONG_BEAT_MS / 1000f)
 
     private fun sparks(project: Project, ms: Long, beat: Float) {
         val kind = project.sparks.kind ?: return
@@ -294,13 +297,18 @@ private class StageProgram(private val context: Context, private val stage: Stag
 
     private fun overlays(project: Project, index: Int, ms: Long) {
         val beat = beat(project, ms, ms)
+        val song = project.songPhoto?.let { show.at(project, it, stage.cards, stage.bands, ms) }
         // What is drawn can stay see-through, but the video can't.
         GLES20.glColorMask(true, true, true, false)
         if (project.layout != Layout.FULL) cards(project, index, ms)
+        song?.behind?.forEach(::draw)
+        // People stand before what is in the air, and things behind it.
+        if (project.songPhoto?.isDeep == false) song?.before?.forEach(::draw)
         // Bars belong to the sound and not to the picture, so no frame may hide them.
         if (project.sparks != Sparks.BARS) sparks(project, ms, beat)
+        if (project.songPhoto?.isDeep == true) song?.before?.forEach(::draw)
         // Pictures that share the screen have no window, so only what lies along the edges goes with them.
-        if (project.layout == Layout.FULL || project.frame.window(ratio) === Window.WHOLE) {
+        if (!project.blooms && (project.layout == Layout.FULL && project.songPhoto?.scene?.isWhole != false || project.frame.window(ratio) === Window.WHOLE)) {
             draw(sheet(project.frame to project.tint) { painter.frame(project.frame, width, height, project.tint) }, Place(0.5f, 0.5f, 1f, 1f))
             if (project.frame == Frame.FINDER && ms % 1200 < 700) {
                 val side = minOf(width, height) * 0.032f
@@ -310,6 +318,7 @@ private class StageProgram(private val context: Context, private val stage: Stag
             if (project.frame == Frame.PLAYER) played(project, ms)
         }
         if (project.sparks == Sparks.BARS) sparks(project, ms, beat)
+        song?.written?.forEach(::draw)
         project.layers.forEachIndexed { at, layer -> if (ms in layer.atMs until layer.endMs) layer(at, layer, ms) }
         (project.words + listOfNotNull(project.saidAt(ms))).forEach { words ->
             val time = project.time(words)
@@ -443,6 +452,11 @@ private class StageProgram(private val context: Context, private val stage: Stag
             val card = cards[i] ?: continue
             draw(sheet(card) { card }, layout.place(i, project.clips.size, ms - project.starts[i], ratio, card.width.toFloat() / card.height, at))
         }
+    }
+
+    private fun draw(piece: Piece) {
+        val sheet = sheet(piece.key, piece.paint)
+        if (piece.places.size == 1) draw(sheet, piece.places.first()) else draw(sheet, piece.places)
     }
 
     private fun draw(sheet: Sheet, place: Place) {

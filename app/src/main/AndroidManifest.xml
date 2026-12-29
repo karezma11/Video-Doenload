@@ -116,6 +116,11 @@
         </activity>
 
         <activity
+            android:name=".AlbumActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
+            android:exported="false" />
+
+        <activity
             android:name=".CutActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="false" />

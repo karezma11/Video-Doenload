@@ -94,11 +94,13 @@ import app.videohook.edit.Stills
 import app.videohook.edit.Style
 import app.videohook.edit.Template
 import app.videohook.edit.Tune
+import app.videohook.edit.Window
 import app.videohook.edit.Words
 import app.videohook.edit.at
 import app.videohook.edit.font
 import app.videohook.edit.grade
 import app.videohook.edit.matrix
+import app.videohook.edit.window
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -107,7 +109,12 @@ import kotlin.math.roundToInt
 internal fun Panel(state: EditorState, styles: List<Style>, favorites: List<String>, position: () -> Long, actions: EditorScreenActions) {
     val clip = state.project.clips.getOrNull(state.clip) ?: return
     when (state.tool) {
-        Tool.TEMPLATES -> Templates(state, clip, styles, favorites, actions)
+        Tool.TEMPLATES -> if (state.project.songPhoto == null) Templates(state, clip, styles, favorites, actions) else SongTemplates(state, clip, actions)
+        Tool.SCENE -> ToolPage { SceneTools(state, clip, actions) }
+        Tool.SONG -> ToolPage { SongPartTools(state, actions) }
+        Tool.VERSE -> ToolPage { VerseTools(state, actions) }
+        Tool.RIPPLE -> ToolPage { RippleTools(state, actions) }
+        Tool.PHOTO -> ToolPage { SongPhotoTools(state, clip, actions) }
         Tool.CLIP -> ToolPage { ClipTools(state, clip, actions) }
         Tool.WORDS -> ToolPage { WordTools(state, stillAt(state, position), actions) }
         Tool.LAYERS -> ToolPage { LayerTools(state, stillAt(state, position), actions) }
@@ -136,7 +143,9 @@ internal fun Panel(state: EditorState, styles: List<Style>, favorites: List<Stri
         }
 
         Tool.FRAME -> Column {
-            Sketches(Frame.entries, state.project.frame, { it.title }, { state.project.copy(frame = it, sparks = Sparks.NONE) }, clip, Modifier.weight(1f)) { frame ->
+            // A scene fills the video, so only frames without a window of their own go around it.
+            val frames = if (state.project.songPhoto?.scene?.isWhole != false) Frame.entries else Frame.entries.filter { it.window(state.project.shape.ratio) === Window.WHOLE }
+            Sketches(frames, state.project.frame, { it.title }, { state.project.copy(frame = it, sparks = Sparks.NONE) }, clip, Modifier.weight(1f)) { frame ->
                 actions.onChange(null) { it.copy(frame = frame) }
             }
             if (state.project.frame.tint != 0) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { Tints(state.project, actions) }
@@ -160,6 +169,7 @@ internal fun Panel(state: EditorState, styles: List<Style>, favorites: List<Stri
         }
 
         Tool.MOTION -> ToolPage {
+            if (state.project.songPhoto != null) return@ToolPage SongMotionTools(state, clip, actions)
             Chips(Motion.entries, clip.motion, { it.title }, wrapped = true) { motion -> actions.changeClip(state) { it.copy(motion = motion) }; actions.onShow() }
             ForAll { actions.onChange(null) { project -> project.copy(clips = project.clips.map { it.copy(motion = clip.motion) }) } }
         }
@@ -521,6 +531,7 @@ private fun <T> Sketches(options: List<T>, chosen: T, title: (T) -> Int, project
 private fun ShapeTools(state: EditorState, clip: Clip, actions: EditorScreenActions) {
     val project = state.project
     Chips(Shape.entries, project.shape, { it.title }) { shape -> actions.onChange(null) { it.copy(shape = shape) } }
+    if (project.songPhoto != null) return
     if (project.layout == Layout.FULL) {
         Heading(R.string.fill_title)
         Chips(Fill.entries, clip.fill, { it.title }) { fill -> actions.onChange(null) { all -> all.copy(clips = all.clips.map { it.copy(fill = fill) }) } }

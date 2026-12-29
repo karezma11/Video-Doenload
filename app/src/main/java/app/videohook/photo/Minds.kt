@@ -22,6 +22,9 @@ class Minds internal constructor(private val open: (Piece?, String?) -> OpenMind
     /** What finds people comes with the app, so there is no [Piece] for it. */
     constructor(context: Context, kit: Kit) : this({ piece, part -> if (piece == null) Model(context) else Model(kit.file(piece), part) })
 
+    /** Only finds people. */
+    constructor(context: Context) : this({ _, _ -> Model(context) })
+
     /** A [Mind] that has to be closed. */
     internal interface OpenMind : Mind, AutoCloseable
 

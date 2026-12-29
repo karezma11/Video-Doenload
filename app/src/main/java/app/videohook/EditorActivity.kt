@@ -45,7 +45,9 @@ import androidx.media3.ui.compose.PlayerSurface
 import app.videohook.data.PhoneMusic
 import app.videohook.data.PhoneSongs
 import app.videohook.data.Settings
+import app.videohook.data.SongNames
 import app.videohook.data.Status
+import app.videohook.edit.Bands
 import app.videohook.edit.Beats
 import app.videohook.edit.Clip
 import app.videohook.edit.Cut
@@ -65,14 +67,19 @@ import app.videohook.edit.Screen
 import app.videohook.edit.Shape
 import app.videohook.edit.Silences
 import app.videohook.edit.Song
+import app.videohook.edit.SongPhoto
+import app.videohook.edit.SongTemplate
 import app.videohook.edit.Sound
 import app.videohook.edit.Speech
 import app.videohook.edit.Spot
+import app.videohook.edit.Stage
 import app.videohook.edit.Stills
 import app.videohook.edit.Style
 import app.videohook.edit.Template
 import app.videohook.edit.letters
+import app.videohook.edit.sings
 import app.videohook.edit.spoken
+import app.videohook.edit.sung
 import app.videohook.edit.without
 import app.videohook.player.Track
 import app.videohook.speech.Scribe
@@ -166,7 +173,7 @@ class EditorActivity : ComponentActivity() {
     private val askForSongs = registerForActivityResult(ActivityResultContracts.RequestPermission()) { app.songs.refresh() }
     private val chooseMore = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { files -> if (files.isNotEmpty()) add(files) }
     private val chooseOther = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(::replace) }
-    private val chooseSong = registerForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
+    private val chooseSongFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
         file?.let { use(trackOf(it), alone = true) }
     }
     private val chooseSound = registerForActivityResult(ActivityResultContracts.OpenDocument()) { file -> file?.let { use(trackOf(it), alone = false) } }
@@ -249,7 +256,7 @@ class EditorActivity : ComponentActivity() {
             (downloaded + (music as? PhoneMusic.Ready)?.songs.orEmpty().map { it.track }).distinctBy { it.address }
         }
         SongSheet(
-            songs, onPick = { use(it, alone) }, onFile = { (if (alone) chooseSong else chooseSound).launch(arrayOf("audio/*", "video/*")) },
+            songs, onPick = { use(it, alone) }, onFile = { (if (alone) chooseSongFile else chooseSound).launch(arrayOf("audio/*", "video/*")) },
             onAllow = if (music is PhoneMusic.NotAllowed) ({ askForSongs.launch(PhoneSongs.PERMISSION) }) else null, onClose = { sheet = null },
         )
     }
@@ -281,6 +288,7 @@ class EditorActivity : ComponentActivity() {
     // Opening
 
     private suspend fun begin(files: List<Uri>) {
+        if (intent.getBooleanExtra(EXTRA_SONG, false)) return beginSong(files)
         val clips = importer.clips(files, app.projects.photosOf(id))
         if (clips.isEmpty()) {
             say(R.string.editor_nothing)
@@ -301,6 +309,18 @@ class EditorActivity : ComponentActivity() {
         toggle()
     }
 
+    /** Only one photo, that a song will be chosen for. */
+    private suspend fun beginSong(files: List<Uri>) {
+        val photo = importer.clips(files.take(1), app.projects.photosOf(id)).firstOrNull()?.takeIf(Clip::photo)
+        if (photo == null) {
+            say(R.string.editor_nothing)
+            return finish()
+        }
+        unsaved = true
+        start(SongTemplate.entries.first().on(Project(id, clips = listOf(photo.lasting(SongPhoto.USUAL_MS)), shape = Shape.TALL, songPhoto = SongPhoto()), ::getString))
+        chooseSong()
+    }
+
     private suspend fun open(known: Project, at: Long, clip: Int) {
         val present = importer.present(known)
         if (present.clips.isEmpty()) {
@@ -310,6 +330,7 @@ class EditorActivity : ComponentActivity() {
         if (present != known) say(R.string.editor_missing)
         position = at.coerceIn(0, present.lengthMs)
         start(present, clip)
+        if (present.song == null && intent.getBooleanExtra(EXTRA_SONG, false)) chooseSong()
     }
 
     private fun start(project: Project, clip: Int = -1) {
@@ -336,7 +357,9 @@ class EditorActivity : ComponentActivity() {
             val project = editor?.project ?: return@launch
             if (project.clips.isEmpty() || state?.saving != null || state?.held == true || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
             val cards = withContext(Dispatchers.Default) { projector.cards(project, part) }
-            val next = projector.film(project, part, smooth = true, cards)
+            val bands = project.song?.takeIf { project.songPhoto != null }?.let { Bands.cached(it, project.lengthMs) }
+            val next = projector.film(project, part, smooth = true, cards, bands)
+            update { it.copy(nobody = project.songPhoto?.isDeep == true && cards.isEmpty()) }
             val shown = player ?: newPlayer()
             film = next
             reel = Reel.of(project)
@@ -347,7 +370,15 @@ class EditorActivity : ComponentActivity() {
             shown.prepare()
             // Something may have changed while the cards were cut.
             redraw()
+            if (bands == null) follow(next.stage, project)
         }
+    }
+
+    /** Lets what is drawn on [stage] move with the song of [project], as soon as someone has listened to it. */
+    private suspend fun follow(stage: Stage, project: Project) {
+        val song = project.song?.takeIf { project.songPhoto != null } ?: return
+        stage.bands = Bands.of(this, song, project.lengthMs) ?: return
+        redraw()
     }
 
     private fun newPlayer(): CompositionPlayer {
@@ -508,7 +539,7 @@ class EditorActivity : ComponentActivity() {
         when {
             stage == null || Reel.of(project) != reel -> mount(250)
             // The colors are part of the cards.
-            project.layout != Layout.FULL && (project.look != stage.project.look || project.strength != stage.project.strength || project.clips.map(Clip::dress) != stage.project.clips.map(Clip::dress)) -> mount(250)
+            project.hasCards && (project.look != stage.project.look || project.strength != stage.project.strength || project.clips.map { it.dress to it.focus } != stage.project.clips.map { it.dress to it.focus }) -> mount(250)
             else -> {
                 stage.project = project
                 redraw()
@@ -848,6 +879,49 @@ class EditorActivity : ComponentActivity() {
         update { it.copy(sound = editor?.project?.sounds?.lastIndex) }
     }
 
+    private fun chooseSong() {
+        app.songs.refresh()
+        sheet = Sheet.Music(alone = true)
+    }
+
+    private var finding: Job? = null
+
+    /** What the song of a photo was chosen as, which its words are kept with. */
+    private var heard: Track? = null
+
+    /** Lets [song] play with the photo from its beginning, and looks for its words. */
+    private fun sing(track: Track, song: Song) {
+        val (title, singer) = SongNames.shown(track.title, track.author)
+        heard = track
+        failures = 0
+        change { it.sings(song, title, singer) }
+        position = 0
+        showUntil = null
+        update { it.copy(playing = true) }
+        player?.playWhenReady = true
+        findVerse()
+    }
+
+    private fun findVerse() {
+        val project = editor?.project ?: return
+        val song = project.song ?: return
+        val track = heard?.takeIf { it.address == song.address } ?: Track(song.address, song.address, stream = false, title = song.title, author = project.songPhoto?.singer.orEmpty())
+        finding?.cancel()
+        finding = lifecycleScope.launch {
+            update { it.copy(looking = true, verseNews = null) }
+            val news = try {
+                val found = app.lyrics.of(track)
+                val late = app.lyrics.delay(track)
+                if (found != null) change { if (it.song?.address == song.address) it.sung(found.lines, late) else it }
+                if (found == null) R.string.verse_missing else if (found.isTimed) null else R.string.verse_untimed
+            } catch (e: IOException) {
+                Log.i(TAG, "No words", e)
+                R.string.verse_offline
+            }
+            update { it.copy(looking = false, verseNews = news) }
+        }
+    }
+
     private fun nameOf(file: Uri): String =
         contentResolver.query(file, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }?.substringBeforeLast('.').orEmpty()
 
@@ -860,6 +934,7 @@ class EditorActivity : ComponentActivity() {
             val length = lengthOf(track.address.toUri()) ?: return@launch say(R.string.editor_nothing)
             if (withContext(Dispatchers.IO) { importer.isSilent(track.address) }) return@launch say(R.string.sound_none)
             val song = Song(track.address, track.title, length)
+            if (editor?.project?.songPhoto != null) return@launch sing(track, song)
             val first = editor?.project?.song == null
             val quiet = first && Template.named(editor?.project?.template)?.sound == false
             change { project -> project.copy(song = song, clips = if (quiet) project.clips.map { it.copy(volume = if (it.photo) it.volume else 0f) } else project.clips) }
@@ -1014,17 +1089,16 @@ class EditorActivity : ComponentActivity() {
         onSplit = ::split,
         onSilences = ::findSilences,
         onAdd = { chooseMore.launch(EVERYTHING) },
-        onReplace = { chooseOther.launch(EVERYTHING) },
+        onReplace = { chooseOther.launch(if (editor?.project?.songPhoto == null) EVERYTHING else PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         onTemplate = { template -> apply { if (template == null) it.plain() else template.on(it, ::getString) } },
         onStyle = { style -> apply { style.on(it) } },
         onKeep = { name ->
             editor?.project?.let { app.projects.keep(name, it) }
             say(R.string.template_kept)
         },
-        onSong = {
-            app.songs.refresh()
-            sheet = Sheet.Music(alone = true)
-        },
+        onSong = ::chooseSong,
+        onSongTemplate = { template -> apply { template.on(it, ::getString) } },
+        onVerse = ::findVerse,
         onBeat = ::onBeat,
     )
 
@@ -1039,6 +1113,7 @@ class EditorActivity : ComponentActivity() {
         private const val EXTRA_TEMPLATE = "template"
         private const val EXTRA_STYLE = "style"
         private const val EXTRA_NAME = "name"
+        private const val EXTRA_SONG = "song"
         private const val POSITION = "position"
         private const val CLIP = "clip"
         private const val SONG_FROM = "song from"
@@ -1046,7 +1121,11 @@ class EditorActivity : ComponentActivity() {
         /** Photos and videos, in the order they are tapped where Android can do that. */
         val EVERYTHING: PickVisualMediaRequest = PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageAndVideo).setOrderedSelection(true).build()
 
-        fun open(context: Context, project: String): Intent = Intent(context, EditorActivity::class.java).putExtra(EXTRA_PROJECT, project)
+        /** Goes on with a project, or [withSong] asks for the song of it first. */
+        fun open(context: Context, project: String, withSong: Boolean = false): Intent = Intent(context, EditorActivity::class.java).putExtra(EXTRA_PROJECT, project).putExtra(EXTRA_SONG, withSong)
+
+        /** Begins with a [photo] that a song will play with. */
+        fun sing(context: Context, photo: Uri): Intent = Intent(context, EditorActivity::class.java).putParcelableArrayListExtra(EXTRA_FILES, arrayListOf(photo)).putExtra(EXTRA_SONG, true)
 
         /** Begins with [files], and with a [Template] or a [Style] of the person's own when there is one. */
         fun begin(context: Context, files: List<Uri>, template: String? = null, style: String? = null, name: String? = null): Intent =
