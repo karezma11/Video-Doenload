@@ -136,6 +136,7 @@ internal fun LayerTools(state: EditorState, position: Long, actions: EditorScree
     if (layer.kind != Layer.Kind.STICKER) {
         Heading(R.string.cutout_title)
         Chips(Cutout.entries, layer.cutout, { it.title }) { cutout -> change { it.copy(cutout = cutout) } }
+        SwitchRow(R.string.person_title, R.string.person_about, layer.person, { on -> change { it.only(on) } }, sides = 0.dp)
         SwitchRow(R.string.screen_title, R.string.screen_about, layer.screen != null, { on -> if (on) actions.onScreen(index) else change { it.copy(screen = null) } }, sides = 0.dp)
         layer.screen?.let { screen ->
             Colors(R.string.screen_title, (listOf(screen.color) + listOf(Screen.GREEN, 0xFF1F5FD0.toInt(), -1, 0xFF000000.toInt())).distinct(), screen.color) { color -> change { it.copy(screen = screen.copy(color = color)) } }

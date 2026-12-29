@@ -132,6 +132,7 @@ dependencies {
     implementation(libs.taglib)
     implementation(libs.jcifs)
     implementation(libs.bouncycastle)
+    implementation(libs.litert)
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)

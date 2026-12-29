@@ -60,24 +60,38 @@ data class Screen(
 
     companion object {
         const val GREEN = 0xFF17B34A.toInt()
+        private const val EDGES = 300
 
         /** The color that is found the most along the upper edges of [picture], as far as it is a color at all. */
         fun of(picture: Bitmap): Screen {
             val counts = HashMap<Int, IntArray>()
-            fun count(x: Int, y: Int) {
-                val color = picture.getPixel(x.coerceIn(0, picture.width - 1), y.coerceIn(0, picture.height - 1))
+            edges(picture).forEach { color ->
                 val (red, green, blue) = Triple(Color.red(color), Color.green(color), Color.blue(color))
-                if (maxOf(red, green, blue) - minOf(red, green, blue) < 48) return
+                if (maxOf(red, green, blue) - minOf(red, green, blue) < 48) return@forEach
                 counts.getOrPut((red / 40) * 64 + (green / 40) * 8 + blue / 40) { IntArray(4) }.let { it[0]++; it[1] += red; it[2] += green; it[3] += blue }
-            }
-            for (step in 0 until 100) {
-                val inside = picture.height * 2 / 100
-                count(picture.width * step / 100, inside)
-                count(picture.width * 2 / 100, picture.height * step / 140)
-                count(picture.width * 98 / 100, picture.height * step / 140)
             }
             val (count, red, green, blue) = counts.values.maxByOrNull { it[0] } ?: return Screen()
             return Screen(Color.rgb(red / count, green / count, blue / count))
+        }
+
+        /** The color of the screen that someone in [picture] stands in front of. Null when it is any other place. */
+        fun behind(picture: Bitmap): Screen? = of(picture).takeIf { edges(picture).count(::isPainted) > EDGES * 0.6f }
+
+        /** Neither the sky nor leaves are as green or as blue as what is made to be hidden. */
+        private fun isPainted(color: Int): Boolean {
+            val (red, green, blue) = Triple(Color.red(color), Color.green(color), Color.blue(color))
+            return green > maxOf(red, blue) * 1.6f && green > 70 || blue > maxOf(red, green) * 1.6f && blue > 70
+        }
+
+        /** The colors along the upper edges of [picture]. */
+        private fun edges(picture: Bitmap): List<Int> = List(EDGES) { at ->
+            val step = at / 3
+            val (x, y) = when (at % 3) {
+                0 -> picture.width * step / 100 to picture.height * 2 / 100
+                1 -> picture.width * 2 / 100 to picture.height * step / 140
+                else -> picture.width * 98 / 100 to picture.height * step / 140
+            }
+            picture.getPixel(x.coerceIn(0, picture.width - 1), y.coerceIn(0, picture.height - 1))
         }
 
         fun fromJson(json: JSONObject) = Screen(json.optInt("color", GREEN), json.float("reach", 0.35f), json.float("soft", 0.25f))
@@ -107,6 +121,8 @@ data class Layer(
     val cutout: Cutout = Cutout.PLAIN,
     /** The color that is not drawn. */
     val screen: Screen? = null,
+    /** Only the people in it are drawn. It is never on together with a [screen]. */
+    val person: Boolean = false,
     val volume: Float = 1f,
 ) {
     enum class Kind { PHOTO, VIDEO, STICKER }
@@ -137,6 +153,12 @@ data class Layer(
     /** At [spot] when the project is at [ms]. As soon as it has keys, each place gets its own. */
     fun put(ms: Long, spot: Spot): Layer = if (keys.isEmpty()) copy(spot = spot) else copy(keys = keys.with((ms - atMs).coerceIn(0, takeMs), spot))
 
+    /** Without a color, or with all of them. */
+    fun without(screen: Screen?): Layer = copy(screen = screen, person = person && screen == null)
+
+    /** Without what is behind the people in it, if [person] is true. */
+    fun only(person: Boolean): Layer = copy(person = person, screen = screen.takeIf { !person })
+
     /** Shown from [from] to [to], as far as its file is long enough. */
     fun lasting(from: Long, to: Long): Layer {
         val length = (to - from).coerceAtLeast(Clip.SHORTEST_MS).let { if (kind == Kind.VIDEO) it.coerceAtMost((lengthMs / speed).toLong()) else it }
@@ -145,7 +167,7 @@ data class Layer(
 
     fun toJson(): JSONObject = JSONObject().put("address", address).put("kind", kind.name).put("ratio", ratio.toDouble()).put("length", lengthMs).put("from", fromMs)
         .put("at", atMs).put("take", takeMs).put("speed", speed.toDouble()).put("dress", dress.toJson()).put("spot", spot.toJson()).put("keys", keys.toJsonArray(Key::toJson)).put("cutout", cutout.name)
-        .putOpt("screen", screen?.toJson()).put("volume", volume.toDouble())
+        .putOpt("screen", screen?.toJson()).put("person", person).put("volume", volume.toDouble())
 
     companion object {
         fun fromJson(json: JSONObject): Layer? {
@@ -154,7 +176,7 @@ data class Layer(
                 lengthMs = json.optLong("length"), fromMs = json.optLong("from"), atMs = json.optLong("at"), takeMs = json.optLong("take", 3_000),
                 speed = json.float("speed", 1f).takeIf { it > 0 } ?: 1f, dress = json.optJSONObject("dress")?.let(Dress::fromJson) ?: Dress.NONE,
                 spot = json.optJSONObject("spot")?.let(Spot::fromJson) ?: Spot(), keys = json.optJSONArray("keys").mapObjects(Key::fromJson), cutout = json.one("cutout", Cutout.PLAIN),
-                screen = json.optJSONObject("screen")?.let(Screen::fromJson), volume = json.float("volume", 1f),
+                screen = json.optJSONObject("screen")?.let(Screen::fromJson), person = json.optBoolean("person"), volume = json.float("volume", 1f),
             )
         }
     }

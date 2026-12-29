@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Taking away what is behind people. -->
+<resources>
+    <string name="person_title">إزالة الخلفية وراء الأشخاص</string>
+    <string name="person_about">أفضل نتيجة عند قربهم من الكاميرا</string>
+</resources>

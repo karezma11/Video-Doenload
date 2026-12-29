@@ -11,6 +11,7 @@ media3 = "1.11.2"
 taglib = "1.0.5"
 jcifs = "2.1.10"
 bouncycastle = "1.87"
+litert = "1.4.2"
 junit = "4.13.2"
 robolectric = "4.16"
 roborazzi = "1.50.0"
@@ -37,6 +38,7 @@ youtubedl-library = { module = "io.github.junkfood02.youtubedl-android:library",
 youtubedl-ffmpeg = { module = "io.github.junkfood02.youtubedl-android:ffmpeg", version.ref = "youtubedl" }
 jcifs = { module = "eu.agno3.jcifs:jcifs-ng", version.ref = "jcifs" }
 bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
 taglib = { module = "io.github.kyant0:taglib", version.ref = "taglib" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }

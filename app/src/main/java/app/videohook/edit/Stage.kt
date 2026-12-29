@@ -54,7 +54,10 @@ private class StageProgram(private val context: Context, private val stage: Stag
 
     /** For what lies over the clips: pictures and videos. */
     private val over by lazy { GlProgram(Shaders.LAY_POINTS, Shaders.LAYER).also(::prepare) }
+    private val overPerson by lazy { GlProgram(Shaders.LAY_POINTS, Shaders.PERSON).also(::prepare) }
     private val readers = HashMap<String, Reading>()
+    private val finder = lazy { PersonFinder(context) }
+    private val masks = HashMap<String, PersonMask>()
 
     /** The clip after [Dress] was put on it, in the size that takes. */
     private var dressed: Canvas? = null
@@ -153,7 +156,11 @@ private class StageProgram(private val context: Context, private val stage: Stag
         val clip = project.clips.getOrNull(index) ?: return
         val output = IntArray(1).also { GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, it, 0) }[0]
         GLES20.glDisable(GLES20.GL_BLEND)
-        project.layers.forEachIndexed { at, layer -> if (layer.kind == Layer.Kind.VIDEO && ms in layer.atMs until layer.endMs) read(at, layer, ms) }
+        project.layers.forEachIndexed { at, layer ->
+            if (ms !in layer.atMs until layer.endMs) return@forEachIndexed
+            if (layer.kind == Layer.Kind.VIDEO) read(at, layer, ms)
+            if (layer.person) find(at, layer)
+        }
         val texture = dress(clip.dress, inputTexture)
         blur(texture)
         GlUtil.focusFramebufferUsingCurrentContext(output, width, height)
@@ -333,15 +340,28 @@ private class StageProgram(private val context: Context, private val stage: Stag
         reader.show(us, if (!stage.smooth) SAVING_PATIENCE_MS else if (reader.hasPicture) WATCHING_PATIENCE_MS else FIRST_PATIENCE_MS)
     }
 
+    /** The people in the picture of a [layer]. */
+    private fun find(at: Int, layer: Layer) {
+        val picture = pictureOf(at, layer) ?: return
+        val mask = masks.getOrPut(nameOf(at, layer)) { PersonMask(finder.value) }
+        mask.used = frames
+        mask.follow(picture, readers[nameOf(at, layer)]?.reader?.pictureUs ?: 0, layer.shown, upsideDown = layer.kind != Layer.Kind.VIDEO, exact = !stage.smooth)
+    }
+
+    /** Null when there is none yet, or when its file is gone. */
+    private fun pictureOf(at: Int, layer: Layer): Int? = if (layer.kind == Layer.Kind.VIDEO) {
+        readers[nameOf(at, layer)]?.reader?.takeIf { it.hasPicture }?.picture
+    } else {
+        sheet(layer.kind to layer.address) { painter.layer(layer, minOf(width, height)) }.texture
+    }
+
     private fun layer(at: Int, layer: Layer, ms: Long) {
         val spot = layer.spotAt(ms)
         if (spot.alpha <= 0.004f) return
         val video = layer.kind == Layer.Kind.VIDEO
-        val texture = if (video) {
-            readers[nameOf(at, layer)]?.reader?.takeIf { it.hasPicture }?.picture
-        } else {
-            sheet(layer.kind to layer.address) { painter.layer(layer, minOf(width, height)) }.texture
-        } ?: return
+        val texture = pictureOf(at, layer) ?: return
+        val mask = if (layer.person) masks[nameOf(at, layer)]?.texture else null
+        val over = if (mask == null) over else overPerson
         val dress = layer.shown
         val own = dress.ratio(layer.ratio)
         val (wide, high) = layer.size(spot, ratio)
@@ -350,6 +370,7 @@ private class StageProgram(private val context: Context, private val stage: Stag
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         over.use()
         over.setSamplerTexIdUniform("uPicture", texture, 0)
+        mask?.let { over.setSamplerTexIdUniform("uMask", it, 1) }
         over.setFloatUniform("uFlipped", if (video) 0f else 1f)
         over.wear(dress)
         over.setFloatUniform("uAlpha", spot.alpha.coerceIn(0f, 1f))
@@ -465,6 +486,7 @@ private class StageProgram(private val context: Context, private val stage: Stag
     private fun forget() {
         // Phones have few decoders, so one goes back as soon as its layer is gone.
         readers.entries.removeAll { (_, reading) -> (frames - reading.used > 20).also { if (it) reading.reader?.release() } }
+        masks.values.removeAll { mask -> (frames - mask.used > 20).also { if (it) mask.release() } }
         if (sheets.size <= KEPT_SHEETS) return
         sheets.entries.removeAll { (_, sheet) -> (frames - sheet.used > 90).also { if (it) sheet.texture?.let(GlUtil::deleteTexture) } }
     }
@@ -474,6 +496,9 @@ private class StageProgram(private val context: Context, private val stage: Stag
         try {
             readers.values.forEach { it.reader?.release() }
             readers.clear()
+            masks.values.forEach(PersonMask::release)
+            masks.clear()
+            if (finder.isInitialized()) finder.value.release()
             (scenes.values + soften + lay + swarm).forEach(GlProgram::delete)
             (soft + kept + listOfNotNull(dressed)).forEach(Canvas::delete)
             sheets.values.forEach { sheet -> sheet.texture?.let(GlUtil::deleteTexture) }
