@@ -90,7 +90,7 @@ class SpeechFilesTest {
 
     @Test
     fun `what is missing in a file is counted too, so that words keep their time`() {
-        fun Places.given(vararg parts: Pair<Int, Long>) = parts.map { (count, atMs) -> place(count, atMs * 1000).let { Triple(missing.toInt(), it.first, it.last + 1) } }
+        fun Places.given(vararg parts: Pair<Int, Long>) = parts.map { (count, atMs) -> place(count, atMs * 1000).let { if (it.isEmpty()) Triple(missing.toInt(), 0, 0) else Triple(missing.toInt(), it.first, it.last + 1) } }
         // The sound begins half a second after the picture, and has a hole of 200 ms. A few milliseconds don't matter.
         assertEquals(
             listOf(Triple(500, 0, 100), Triple(0, 0, 100), Triple(200, 0, 100), Triple(0, 0, 100)),
