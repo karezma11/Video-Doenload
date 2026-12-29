@@ -97,7 +97,11 @@ data class Clip(
     }
 
     /** The same out of a file that turned out to be [ms] long. */
-    fun within(ms: Long): Clip = if (ms >= lengthMs) this else copy(lengthMs = ms, takeMs = minOf(takeMs, (ms - fromMs).coerceAtLeast(minOf(SHORTEST_MS, ms))), fromMs = fromMs.coerceAtMost((ms - SHORTEST_MS).coerceAtLeast(0)))
+    fun within(ms: Long): Clip {
+        if (ms >= lengthMs) return this
+        val take = minOf(takeMs, (ms - fromMs).coerceAtLeast(minOf(SHORTEST_MS, ms)))
+        return copy(lengthMs = ms, takeMs = take, fromMs = fromMs.coerceAtMost(ms - take))
+    }
 
     fun toJson(): JSONObject = JSONObject().put("address", address).put("photo", photo).put("length", lengthMs).put("from", fromMs).put("take", takeMs)
         .put("speed", speed.toDouble()).put("pace", pace.name).put("drawn", JSONArray(drawn.map(Float::toDouble))).put("volume", volume.toDouble()).put("fill", fill.name)

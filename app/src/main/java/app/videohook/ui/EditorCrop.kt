@@ -61,14 +61,14 @@ internal data class Sides(val left: Boolean, val top: Boolean, val right: Boolea
 /** [crop] after a finger has pulled [sides] of it by these parts of the picture. With a [shape], a part of the width per part of the height, it keeps that. */
 internal fun pulled(crop: Crop, sides: Sides, x: Float, y: Float, shape: Float?): Crop {
     if (sides.left && sides.right && sides.top && sides.bottom) {
-        val left = (crop.left + x).coerceIn(0f, 1 - crop.width)
-        val top = (crop.top + y).coerceIn(0f, 1 - crop.height)
+        val left = (crop.left + x).coerceIn(0f, (1 - crop.width).coerceAtLeast(0f))
+        val top = (crop.top + y).coerceIn(0f, (1 - crop.height).coerceAtLeast(0f))
         return Crop(left, top, left + crop.width, top + crop.height)
     }
-    val left = if (sides.left) (crop.left + x).coerceIn(0f, crop.right - Crop.LEAST) else crop.left
-    val top = if (sides.top) (crop.top + y).coerceIn(0f, crop.bottom - Crop.LEAST) else crop.top
-    val right = if (sides.right) (crop.right + x).coerceIn(crop.left + Crop.LEAST, 1f) else crop.right
-    val bottom = if (sides.bottom) (crop.bottom + y).coerceIn(crop.top + Crop.LEAST, 1f) else crop.bottom
+    val left = if (sides.left) (crop.left + x).coerceIn(0f, (crop.right - Crop.LEAST).coerceAtLeast(0f)) else crop.left
+    val top = if (sides.top) (crop.top + y).coerceIn(0f, (crop.bottom - Crop.LEAST).coerceAtLeast(0f)) else crop.top
+    val right = if (sides.right) (crop.right + x).coerceIn((crop.left + Crop.LEAST).coerceAtMost(1f), 1f) else crop.right
+    val bottom = if (sides.bottom) (crop.bottom + y).coerceIn((crop.top + Crop.LEAST).coerceAtMost(1f), 1f) else crop.bottom
     if (shape == null) return Crop(left, top, right, bottom)
     // The opposite sides stay where they are, and the smaller change decides.
     val roomX = if (sides.left) crop.right else 1 - crop.left

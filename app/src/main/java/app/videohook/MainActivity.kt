@@ -1001,7 +1001,7 @@ class MainActivity : ComponentActivity() {
         onTemplate = { choose(template = it.name) },
         onStyle = { choose(style = it.id) },
         onProject = { startActivity(EditorActivity.open(this, it)) },
-        onRemove = app.projects::remove,
+        onRemove = { app.projects.remove(it, app.movies.jobOf(it)) },
         onForget = app.projects::forget,
         onFavorite = app.projects::toggleFavorite,
     )

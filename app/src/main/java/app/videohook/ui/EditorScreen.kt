@@ -103,6 +103,8 @@ data class EditorState(
     val gif: Boolean = false,
     /** The preview can't go on. */
     val broken: Boolean = false,
+    /** Another video is being saved, for which the preview waits. */
+    val held: Boolean = false,
 )
 
 class EditorScreenActions(
@@ -169,7 +171,9 @@ fun EditorScreen(state: EditorState, styles: List<Style>, position: () -> Long, 
                     Box(Modifier.aspectRatio(project.shape.ratio).background(Color.Black)) {
                         preview(Modifier.fillMaxSize())
                         Touch(state, position, actions)
-                        if (state.broken) {
+                        if (state.held) {
+                            Text(stringResource(R.string.editor_still_saving), Modifier.align(Alignment.Center).padding(16.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                        } else if (state.broken) {
                             Column(Modifier.align(Alignment.Center).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(stringResource(R.string.editor_broken), color = Color.White, style = MaterialTheme.typography.bodyMedium)
                                 TextButton(onClick = actions.onRetry) { Text(stringResource(R.string.retry), color = Color.White) }

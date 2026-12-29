@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -62,7 +63,10 @@ class MovieSaver(private val app: HookApp) {
         val done: Float = 0f,
         val saved: SavedFile? = null,
         val failed: Boolean = false,
+        private val id: UUID = UUID.randomUUID(),
     ) {
+        fun isSameAs(other: Work?) = other?.id == id
+
         val isOver get() = saved != null || failed
     }
 
@@ -73,17 +77,21 @@ class MovieSaver(private val app: HookApp) {
     private var job: Job? = null
 
     fun start(project: Project, output: Output) {
-        if (job?.isActive == true) return
-        _work.value = Work(project.id, nameOf(project), output.gif != null)
+        val before = job
+        if (before?.isActive == true) return
+        val own = Work(project.id, nameOf(project), output.gif != null)
+        _work.value = own
         SavingService.start(app)
         job = app.scope.launch {
+            // One that was stopped still has its encoder for a moment.
+            before?.join()
             val folder = File(app.cacheDir, "cut/${UUID.randomUUID()}").apply { mkdirs() }
             try {
                 val exact = Importer(app).exact(project)
                 val saved = if (output.gif == null) movie(exact, output.quality, folder) else gif(exact, output.gif, folder)
                 _work.update { it?.copy(done = 1f, saved = saved) }
             } catch (e: CancellationException) {
-                _work.value = null
+                _work.update { if (own.isSameAs(it)) null else it }
                 throw e
             } catch (e: Exception) {
                 // Encoders and storage each have their own ways to fail.
@@ -94,6 +102,9 @@ class MovieSaver(private val app: HookApp) {
             }
         }
     }
+
+    /** What still needs the files of the project [id], if anything does. */
+    fun jobOf(id: String): Job? = job?.takeIf { _work.value?.project == id }
 
     fun stop() {
         job?.cancel()
@@ -125,6 +136,8 @@ class MovieSaver(private val app: HookApp) {
         return withContext(Dispatchers.IO) {
             project.coverMs?.let { cover(file, it.coerceIn(0, (project.lengthMs - 1).coerceAtLeast(0))) }
             val saved = MediaSaver(app, app.settings.choices.value.place).save(file)
+            if (!isActive) Files.delete(app, saved)
+            ensureActive()
             val item = DownloadItem(
                 UUID.randomUUID().toString(), url = "", Format.VIDEO_BEST, Status.DONE, title = name, files = listOf(saved), addedAt = System.currentTimeMillis(),
                 seconds = ((project.lengthMs + 500) / 1000).toInt().coerceAtLeast(1),
@@ -164,7 +177,11 @@ class MovieSaver(private val app: HookApp) {
                 }
                 gif?.end() ?: throw IOException("No pictures in the video")
             }
-            withContext(Dispatchers.IO) { MediaSaver(app).savePicture(made) }
+            withContext(Dispatchers.IO) {
+                val saved = MediaSaver(app).savePicture(made)
+                if (!isActive) Files.delete(app, saved)
+                saved
+            }
         }
     }
 

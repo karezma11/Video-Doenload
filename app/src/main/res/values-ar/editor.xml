@@ -394,6 +394,7 @@
     <string name="sound_recording_about">يُعرض الفيديو بلا صوت حتى يُسجَّل صوتك وحده.</string>
     <string name="sound_record_stop">إيقاف التسجيل</string>
     <string name="sound_record_failed">تعذّر التسجيل. قد يكون تطبيق آخر يستخدم الميكروفون.</string>
+    <string name="sound_none">لا يوجد صوت في هذا الملف.</string>
     <string name="sound_record_allow">اسمح باستخدام الميكروفون لتسجيل صوتك.</string>
     <string name="sound_volume">مستوى الصوت</string>
     <string name="sound_part">الجزء المسموع</string>
