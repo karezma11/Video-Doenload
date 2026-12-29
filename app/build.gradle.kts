@@ -22,6 +22,7 @@ val androidForTests by tasks.registering(Sync::class) {
 android {
     namespace = "app.videohook"
     compileSdk = 36
+    ndkVersion = "27.3.13750724"
 
     defaultConfig {
         applicationId = "app.videohook"
@@ -29,6 +30,21 @@ android {
         targetSdk = 35
         versionCode = 14
         versionName = "1.9.0"
+        externalNativeBuild {
+            cmake {
+                // Phones of the coming years read memory in larger pages, for which libraries have to be laid out.
+                arguments += listOf("-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
+                targets += "videohook"
+            }
+        }
+    }
+
+    // Writes down speech and cleans sound. README.md tells where its parts come from.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     signingConfigs {
