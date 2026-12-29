@@ -24,6 +24,9 @@ data class Track(
     /** The same for every address of a YouTube video, so that a list holds it once. */
     val key: String get() = if (stream) Links.videoId(address) ?: id else id
 
+    /** Whether it is something that was said. Those don't belong with what someone listens to. */
+    val isRecording: Boolean get() = id.startsWith(RECORDING)
+
     fun toMediaItem(): MediaItem = MediaItem.Builder()
         .setMediaId(id)
         // The service gets items without their address, except for what stands in the request.
@@ -46,6 +49,9 @@ data class Track(
         if (stream) Uri.Builder().scheme(STREAM).authority("page").appendQueryParameter(PAGE, address).build() else address.toUri()
 
     companion object {
+        /** How the [id] of a recording on the phone begins. */
+        const val RECORDING = "recording/"
+
         private const val STREAM = "videohook"
         private const val PAGE = "url"
 

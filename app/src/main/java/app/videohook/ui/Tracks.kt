@@ -51,6 +51,8 @@ class TrackActions(
     val onDownload: (page: String) -> Unit = {},
     val onShare: (Track) -> Unit = {},
     val onCut: (Track) -> Unit = {},
+    /** Takes a song on the phone for a recording, or the other way around. */
+    val onMove: (Track) -> Unit = {},
 )
 
 /** What is special about some of the tracks in a list, by [Track.key]. */
@@ -71,6 +73,7 @@ fun TrackMenu(open: Boolean, onClose: () -> Unit, track: Track, marks: Marks, ac
             if (PhoneSongs.isSong(track.address)) {
                 add(R.string.cut to { actions.onCut(track) })
                 add(R.string.share to { actions.onShare(track) })
+                add((if (track.isRecording) R.string.recording_to_songs else R.string.song_to_recordings) to { actions.onMove(track) })
             }
         }
         choices.forEach { (name, action) ->
@@ -119,7 +122,7 @@ fun Modifier.row() = column().clip(RoundedCornerShape(12.dp))
 fun TrackLine(track: Track, playing: Boolean, modifier: Modifier, end: @Composable RowScope.() -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     Row(modifier.heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
-        Picture(track.picture, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), icon = if (track.stream) R.drawable.ic_library else R.drawable.ic_note)
+        Picture(track.picture, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), icon = if (track.stream) R.drawable.ic_library else soundIcon(track))
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 track.title,
@@ -141,6 +144,9 @@ fun TrackLine(track: Track, playing: Boolean, modifier: Modifier, end: @Composab
     }
 }
 
+/** What stands for a sound without a picture. */
+fun soundIcon(track: Track) = if (track.isRecording) R.drawable.ic_mic else R.drawable.ic_note
+
 @Composable
 fun authorText(track: Track): String = track.author.ifEmpty { stringResource(R.string.unknown_artist) }
 
@@ -156,7 +162,7 @@ fun TrackCard(track: Track, marks: Marks, actions: TrackActions, width: Dp, shap
     ) {
         Picture(
             track.picture, Modifier.fillMaxWidth().aspectRatio(shape).clip(RoundedCornerShape(12.dp)),
-            icon = if (track.stream) R.drawable.ic_library else R.drawable.ic_note, large = true,
+            icon = if (track.stream) R.drawable.ic_library else soundIcon(track), large = true,
         ) {
             if (shape > 1) track.seconds?.let { Badge(timeText(it)) }
         }

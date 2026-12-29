@@ -18,6 +18,7 @@ import app.videohook.data.Spots
 import app.videohook.data.Status
 import app.videohook.data.Thumbs
 import app.videohook.data.Web
+import app.videohook.data.withoutRecordings
 import app.videohook.edit.Projects
 import app.videohook.engine.DownloadEngine
 import app.videohook.engine.Format
@@ -136,7 +137,8 @@ class HookApp : Application() {
         suggestions = Suggestions(
             File(filesDir, "suggestions.json"), scope,
             related = engine::relatedQuietly, search = engine::searchQuietly, words = ::suggestionWords,
-            played = { history.tracks.value }, liked = { playlists[Playlists.FAVORITES]!!.tracks },
+            played = { history.tracks.value.withoutRecordings(songs.music.value) },
+            liked = { playlists[Playlists.FAVORITES]!!.tracks.withoutRecordings(songs.music.value) },
         )
         updater = AppUpdater(this)
         Notifications.createChannels(this)

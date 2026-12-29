@@ -203,6 +203,22 @@
     <string name="suggest_new_words">new songs official video</string>
     <string name="suggest_calm_words">calm relaxing music</string>
     <string name="suggest_classic_words">greatest songs of all time official</string>
+    <string name="tab_recordings">Recordings</string>
+    <string name="recordings_whatsapp">WhatsApp</string>
+    <string name="recordings_calls">Calls</string>
+    <string name="recordings_voice">Recorder</string>
+    <string name="recordings_empty">There are no recordings. Voice messages and recorded calls appear here, away from the songs.</string>
+    <string name="recording_whatsapp">WhatsApp recording</string>
+    <string name="recording_call">Recorded call</string>
+    <string name="recording_voice">Voice recording</string>
+    <string name="recording_to_songs">Move to songs</string>
+    <string name="song_to_recordings">Move to recordings</string>
+    <string name="moved_to_songs">Moved to the songs.</string>
+    <string name="moved_to_recordings">Moved to the recordings.</string>
+    <plurals name="recordings_count">
+        <item quantity="one">%1$s recording</item>
+        <item quantity="other">%1$s recordings</item>
+    </plurals>
     <plurals name="songs_count">
         <item quantity="one">%1$s song</item>
         <item quantity="other">%1$s songs</item>

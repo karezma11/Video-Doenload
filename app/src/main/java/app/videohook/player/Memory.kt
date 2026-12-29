@@ -92,7 +92,7 @@ class Memory(private val app: HookApp, private val player: ExoPlayer, private va
         val track = player.currentMediaItem?.let(Track::of) ?: return
         look()
         heardMs += everyMs
-        if (!counted && heardMs >= minOf(ENOUGH_MS, player.duration.takeIf { it > 0 }?.div(2) ?: ENOUGH_MS)) {
+        if (!counted && !track.isRecording && heardMs >= minOf(ENOUGH_MS, player.duration.takeIf { it > 0 }?.div(2) ?: ENOUGH_MS)) {
             counted = true
             app.counts.count(track)
         }

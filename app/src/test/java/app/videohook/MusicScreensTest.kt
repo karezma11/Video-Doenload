@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import app.videohook.data.PhoneMusic
 import app.videohook.data.Playlist
 import app.videohook.data.Playlists
+import app.videohook.data.Recording
 import app.videohook.data.Song
 import app.videohook.engine.Format
 import app.videohook.player.NowPlaying
@@ -60,7 +62,13 @@ class MusicScreensTest : ScreenTest() {
         Song(5, "Blue Morning", "The Quiet Hours", "Early", 3, 241, 70),
         Song(6, "Slow Train", "The Quiet Hours", "Early", 3, 198, 71),
     )
-    private val phone = PhoneMusic.Ready(songs)
+    private val recordings = listOf(
+        Song(11, "24 ديسمبر، 8:15 م", "تسجيل من واتساب", seconds = 34, recording = Recording.WHATSAPP),
+        Song(12, "Call with Mona", "مكالمة مسجّلة", seconds = 412, recording = Recording.CALL),
+        Song(13, "23 ديسمبر، 11:02 ص", "تسجيل من واتساب", seconds = 128, recording = Recording.WHATSAPP),
+        Song(14, "محاضرة الأحد", "تسجيل صوتي", seconds = 3_720, recording = Recording.VOICE),
+    )
+    private val phone = PhoneMusic.Ready(songs, recordings)
 
     private fun video(id: String, title: String, author: String, picture: String?, seconds: Int = 230) =
         "https://www.youtube.com/watch?v=$id".let { Track(it, it, true, title, author, picture, seconds) }
@@ -333,5 +341,46 @@ class MusicScreensTest : ScreenTest() {
         compose.onNodeWithContentDescription("التالي").performClick()
         compose.onAllNodesWithText("على ضفاف النيل").onFirst().performClick()
         assertEquals(listOf<Any>("next", "open"), done)
+    }
+
+    @Test
+    fun `recordings have a place of their own, and play alone`() {
+        val moved = mutableListOf<Track>()
+        music(actions = MusicActions(tracks = TrackActions(onPlay = { list, start, _ -> done += list.size to list[start].title }, onMove = { moved += it })))
+        compose.onAllNodesWithText("Call with Mona").assertCountEquals(0)
+        compose.onNodeWithText("التسجيلات").performClick()
+        capture("music-recordings")
+        compose.onAllNodesWithText("على ضفاف النيل").assertCountEquals(1) // Only what is playing, at the bottom.
+        compose.onNodeWithText("المكالمات").performClick()
+        compose.onNodeWithText("تسجيل واحد").assertIsDisplayed()
+        compose.onAllNodesWithText("محاضرة الأحد").assertCountEquals(0)
+        compose.onNodeWithText("Call with Mona").performClick()
+        assertEquals(listOf<Any>(1 to "Call with Mona"), done)
+        compose.onAllNodesWithContentDescription("المزيد").onFirst().performClick()
+        compose.onNodeWithText("نقل إلى الأغاني").performClick()
+        assertEquals(listOf(recordings[1].track), moved)
+    }
+
+    @Test
+    fun `a search finds recordings after the songs`() {
+        music()
+        compose.onNodeWithContentDescription("البحث في الموسيقى").performClick()
+        compose.onNodeWithContentDescription("البحث في الموسيقى").performTextInput("mona")
+        compose.onNodeWithText("Call with Mona").assertIsDisplayed()
+        compose.onNodeWithText("التسجيلات").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a phone without recordings says what would be there`() {
+        music(phone = PhoneMusic.Ready(songs))
+        compose.onNodeWithText("التسجيلات").performClick()
+        compose.onNodeWithText("لا توجد تسجيلات", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a recording has no lyrics`() {
+        compose.setContent { HookTheme(false) { PlayerScreen(now.copy(track = recordings[0].track), false, emptyFlow(), false, PlayerActions()) { Box(it) } } }
+        capture("player-recording")
+        compose.onAllNodesWithContentDescription("كلمات الأغنية").assertCountEquals(0)
     }
 }

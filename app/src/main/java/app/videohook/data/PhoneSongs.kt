@@ -11,6 +11,9 @@ import android.os.Looper
 import android.provider.MediaStore.Audio.Media
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.core.os.ConfigurationCompat
+import app.videohook.R
 import app.videohook.player.Track
 import java.text.CollationKey
 import java.text.Collator
@@ -25,7 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A song that is on the phone. */
+/** A song that is on the phone, or a recording. */
 data class Song(
     val id: Long,
     val title: String,
@@ -36,11 +39,16 @@ data class Song(
     val seconds: Int = 0,
     /** In seconds, as Android keeps it. */
     val addedAt: Long = 0,
+    /** Null for a song. */
+    val recording: Recording? = null,
 ) {
     val address: String get() = ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, id).toString()
 
     // The address of the song also stands for its cover. See SongCovers.
-    val track: Track get() = Track(id = address, address = address, stream = false, title = title, author = artist.orEmpty(), picture = address, seconds = seconds.takeIf { it > 0 })
+    val track: Track get() = Track(
+        id = if (recording == null) address else "${Track.RECORDING}$id", address = address, stream = false,
+        title = title, author = artist.orEmpty(), picture = address.takeIf { recording == null }, seconds = seconds.takeIf { it > 0 },
+    )
 
     /** What a search looks through. */
     val words: String by lazy { plain("$title ${artist.orEmpty()} ${album.orEmpty()}") }
@@ -57,11 +65,20 @@ sealed interface PhoneMusic {
     data object NotAllowed : PhoneMusic
     data object Loading : PhoneMusic
 
-    /** The [songs] come in the order of their names. */
-    data class Ready(val songs: List<Song>) : PhoneMusic
+    /** The [songs] come in the order of their names, and the latest of the [recordings] first. */
+    data class Ready(val songs: List<Song>, val recordings: List<Song> = emptyList()) : PhoneMusic {
+        private val spoken by lazy { recordings.map { it.address }.toSet() }
+
+        /** Also knows the ones that were played or kept when they still counted as songs. */
+        fun isRecording(track: Track) = track.isRecording || track.address in spoken
+    }
 }
 
 val PhoneMusic.songs: List<Song> get() = (this as? PhoneMusic.Ready)?.songs.orEmpty()
+val PhoneMusic.recordings: List<Song> get() = (this as? PhoneMusic.Ready)?.recordings.orEmpty()
+
+/** Leaves the songs and videos of what was played. */
+fun List<Track>.withoutRecordings(phone: PhoneMusic): List<Track> = filterNot { it.isRecording || phone is PhoneMusic.Ready && phone.isRecording(it) }
 
 /** The order for names in the language of the app, where أ comes near ا and É near E. */
 fun <T> List<T>.sortedByName(name: (T) -> String?): List<T> {
@@ -114,6 +131,9 @@ class PhoneSongs(private val context: Context, private val scope: CoroutineScope
     private var reading: Job? = null
     private var watching = false
 
+    /** What the person moved from the songs to the recordings, or the other way around. */
+    private val moved = context.getSharedPreferences("recordings", Context.MODE_PRIVATE)
+
     fun isAllowed() = ContextCompat.checkSelfPermission(context, PERMISSION) == PackageManager.PERMISSION_GRANTED
 
     /** Call it when the app opens and after the person answered. */
@@ -136,25 +156,61 @@ class PhoneSongs(private val context: Context, private val scope: CoroutineScope
         read()
     }
 
+    /** Takes a song for a recording from now on, or a recording for a song. The file stays where it is. */
+    fun move(track: Track) {
+        // A playlist can still hold one as a song that has long been a recording.
+        if (!track.isRecording && (music.value as? PhoneMusic.Ready)?.isRecording(track) == true) return
+        val id = track.address.substringAfterLast('/')
+        val ids = moved.getStringSet(MOVED, null).orEmpty()
+        moved.edit { putStringSet(MOVED, if (id in ids) ids - id else ids + id) }
+        read()
+    }
+
     private fun read(after: Long = 0) {
         reading?.cancel()
         reading = scope.launch {
             delay(after)
-            _music.value = PhoneMusic.Ready(withContext(Dispatchers.IO) { query() })
+            _music.value = withContext(Dispatchers.IO) {
+                val (songs, recordings) = query().partition { it.recording == null }
+                PhoneMusic.Ready(songs.sortedByName { it.title }, recordings.sortedByDescending { it.addedAt })
+            }
         }
     }
 
     private fun query(): List<Song> {
-        val folder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Media.RELATIVE_PATH else Media.DATA
-        val columns = arrayOf(Media._ID, Media.TITLE, Media.ARTIST, Media.ALBUM, Media.ALBUM_ID, Media.DURATION, Media.DATE_ADDED, folder)
-        val songs = mutableListOf<Song>()
+        val columns = arrayOf(
+            Media._ID, Media.TITLE, Media.ARTIST, Media.ALBUM, Media.ALBUM_ID, Media.DURATION, Media.DATE_ADDED, Media.DATE_MODIFIED, Media.DATA,
+        )
+        // Newer versions of Android tell some recordings apart by themselves.
+        val wanted = "${Media.IS_MUSIC} != 0" + if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) " OR ${Media.IS_RECORDING} != 0" else ""
+        val texts = Settings.applied(context).resources
+        val times = SentTimes(ConfigurationCompat.getLocales(texts.configuration)[0] ?: Locale.getDefault())
+        val movedIds = moved.getStringSet(MOVED, null).orEmpty()
+        val found = mutableListOf<Song>()
         try {
-            context.contentResolver.query(Media.EXTERNAL_CONTENT_URI, columns, "${Media.IS_MUSIC} != 0", null, null)?.use { row ->
+            context.contentResolver.query(Media.EXTERNAL_CONTENT_URI, columns, wanted, null, null)?.use { row ->
                 while (row.moveToNext()) {
-                    if (isSpeech(row.getString(7).orEmpty())) continue
-                    songs += Song(
+                    val path = row.getString(8).orEmpty()
+                    val name = path.substringAfterLast('/')
+                    val song = Song(
                         id = row.getLong(0), title = row.getString(1).orEmpty(), artist = known(row.getString(2)), album = known(row.getString(3)),
                         albumId = row.getLong(4), seconds = (row.getLong(5) / 1000).toInt(), addedAt = row.getLong(6),
+                    )
+                    val folder = path.substringBeforeLast('/', "")
+                    val place = recordingOf(folder, name, song.artist)
+                    val recording = when {
+                        song.id.toString() !in movedIds -> place
+                        place == null -> recordingOf(folder, name, artist = null) ?: Recording.VOICE
+                        else -> null
+                    }
+                    if (recording == null) {
+                        found += song
+                        continue
+                    }
+                    val sent = times.of(name, row.getLong(7), song.addedAt)
+                    found += song.copy(
+                        title = sent?.let(times::text) ?: song.title, artist = texts.getString(recording.text),
+                        addedAt = sent?.seconds ?: song.addedAt, recording = recording,
                     )
                 }
             }
@@ -162,7 +218,7 @@ class PhoneSongs(private val context: Context, private val scope: CoroutineScope
             // Some phones' lists fail in their own ways, and the rest of the app works without.
             Log.w("PhoneSongs", "Could not read the songs", e)
         }
-        return songs.sortedByName { it.title }
+        return found
     }
 
     companion object {
@@ -172,10 +228,14 @@ class PhoneSongs(private val context: Context, private val scope: CoroutineScope
         /** Android calls a missing name this. */
         private fun known(name: String?) = name?.trim()?.takeUnless { it.isEmpty() || it == "<unknown>" }
 
-        private val speech = Regex("(.*voice notes|(voice|sound|call)[ _-]?rec.*|recordings?|calls?)", RegexOption.IGNORE_CASE)
+        private const val MOVED = "moved"
 
-        /** Voice messages and recorded calls count as music for older versions of Android. */
-        fun isSpeech(folder: String) = folder.split('/').any(speech::matches)
+        private val Recording.text: Int
+            get() = when (this) {
+                Recording.WHATSAPP -> R.string.recording_whatsapp
+                Recording.CALL -> R.string.recording_call
+                Recording.VOICE -> R.string.recording_voice
+            }
 
         fun isSong(address: String) = address.startsWith(Media.EXTERNAL_CONTENT_URI.toString())
     }

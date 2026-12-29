@@ -56,7 +56,9 @@ import app.videohook.data.PhoneSongs
 import app.videohook.data.Playlist
 import app.videohook.data.SavedFile
 import app.videohook.data.Settings
+import app.videohook.data.recordings
 import app.videohook.data.songs
+import app.videohook.data.withoutRecordings
 import app.videohook.engine.Links
 import app.videohook.engine.MediaInfo
 import app.videohook.player.NowPlaying
@@ -373,15 +375,18 @@ class MainActivity : ComponentActivity() {
                 val suggestions by app.suggestions.state.collectAsStateWithLifecycle()
                 // The first song that was played makes better ones possible.
                 LaunchedEffect(Unit) { app.suggestions.refresh() }
-                HomePage(text, find, choices.format, HomeStart(recent, suggestions), marks, padding, remember { homeActions() })
+                val phone by app.songs.music.collectAsStateWithLifecycle()
+                val listened = remember(recent, phone) { recent.withoutRecordings(phone) }
+                HomePage(text, find, choices.format, HomeStart(listened, suggestions), marks, padding, remember { homeActions() })
             }
 
             Page.MUSIC -> {
                 val phone by app.songs.music.collectAsStateWithLifecycle()
                 val recent by app.history.tracks.collectAsStateWithLifecycle()
                 val counts by app.counts.all.collectAsStateWithLifecycle()
-                val most = remember(counts) { counts.take(MOST_PLAYED).map { it.track } }
-                MusicPage(phone, lists, recent, most, marks, place, padding, remember { musicActions() })
+                val listened = remember(recent, phone) { recent.withoutRecordings(phone) }
+                val most = remember(counts, phone) { counts.map { it.track }.withoutRecordings(phone).take(MOST_PLAYED) }
+                MusicPage(phone, lists, listened, most, marks, place, padding, remember { musicActions() })
             }
 
             Page.EDITOR -> {
@@ -489,6 +494,10 @@ class MainActivity : ComponentActivity() {
         onDownload = ::offerDownload,
         onShare = { launch(Files.shareIntent(listOf(SavedFile(it.address, "audio/*")))) },
         onCut = ::cut,
+        onMove = { track ->
+            app.songs.move(track)
+            say(getString(if (track.isRecording) R.string.moved_to_songs else R.string.moved_to_recordings))
+        },
     )
 
     private fun edit(files: List<Uri>, name: String?) {
@@ -536,7 +545,7 @@ class MainActivity : ComponentActivity() {
 
     private fun restoreBackup(from: Uri) {
         lifecycleScope.launch {
-            val songs = withTimeoutOrNull(10_000) { app.songs.music.first { it != PhoneMusic.Loading } }?.songs.orEmpty()
+            val songs = withTimeoutOrNull(10_000) { app.songs.music.first { it != PhoneMusic.Loading } }?.let { it.songs + it.recordings }.orEmpty()
             val backup = withContext(Dispatchers.IO) {
                 try {
                     contentResolver.openInputStream(from)?.use { it.readBytes().decodeToString() }?.let { text ->

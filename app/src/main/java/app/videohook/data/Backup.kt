@@ -72,7 +72,9 @@ data class Backup(
         /** The song on this phone that [track] stands for: the same one, or one with the same names and length. */
         fun find(track: Track, songs: List<Song>): Track? {
             fun isSame(song: Song) = plain(song.title) == plain(track.title) && plain(song.artist.orEmpty()) == plain(track.author)
-            songs.firstOrNull { it.address == track.address && isSame(it) }?.let { return it.track }
+            // The title of a recording is made up here, and can change.
+            fun isSameRecording(song: Song) = song.recording != null && track.isRecording && song.seconds == track.seconds
+            songs.firstOrNull { it.address == track.address && (isSame(it) || isSameRecording(it)) }?.let { return it.track }
             return songs.firstOrNull { isSame(it) && kotlin.math.abs(it.seconds - (track.seconds ?: it.seconds)) <= 2 }?.track
         }
     }

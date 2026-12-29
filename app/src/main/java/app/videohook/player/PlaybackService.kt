@@ -215,7 +215,7 @@ class PlaybackService : MediaSessionService() {
 
         override fun onEvents(player: Player, events: Player.Events) {
             if (player.isPlaying && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
-                player.currentMediaItem?.let(Track::of)?.let(app.history::played)
+                player.currentMediaItem?.let(Track::of)?.takeUnless { it.isRecording }?.let(app.history::played)
             }
             if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_TIMELINE_CHANGED)) showButtons()
             val track = player.currentMediaItem?.let(Track::of)

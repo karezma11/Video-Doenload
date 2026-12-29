@@ -212,6 +212,26 @@
     <string name="suggest_new_words">أحدث الأغاني العربية الجديدة</string>
     <string name="suggest_calm_words">موسيقى هادئة للاسترخاء والتركيز</string>
     <string name="suggest_classic_words">أغاني الزمن الجميل</string>
+    <string name="tab_recordings">التسجيلات</string>
+    <string name="recordings_whatsapp">واتساب</string>
+    <string name="recordings_calls">المكالمات</string>
+    <string name="recordings_voice">المسجّل</string>
+    <string name="recordings_empty">لا توجد تسجيلات. تظهر هنا الرسائل الصوتية والمكالمات المسجّلة، بعيدًا عن الأغاني.</string>
+    <string name="recording_whatsapp">تسجيل من واتساب</string>
+    <string name="recording_call">مكالمة مسجّلة</string>
+    <string name="recording_voice">تسجيل صوتي</string>
+    <string name="recording_to_songs">نقل إلى الأغاني</string>
+    <string name="song_to_recordings">نقل إلى التسجيلات</string>
+    <string name="moved_to_songs">نُقل إلى الأغاني.</string>
+    <string name="moved_to_recordings">نُقل إلى التسجيلات.</string>
+    <plurals name="recordings_count">
+        <item quantity="zero">لا توجد تسجيلات</item>
+        <item quantity="one">تسجيل واحد</item>
+        <item quantity="two">تسجيلان</item>
+        <item quantity="few">%1$s تسجيلات</item>
+        <item quantity="many">%1$s تسجيلًا</item>
+        <item quantity="other">%1$s تسجيل</item>
+    </plurals>
     <plurals name="songs_count">
         <item quantity="zero">لا توجد أغانٍ</item>
         <item quantity="one">أغنية واحدة</item>

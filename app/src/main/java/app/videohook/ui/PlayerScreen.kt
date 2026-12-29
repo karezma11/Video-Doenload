@@ -173,7 +173,7 @@ private fun PagePlayer(
     var lyrics by rememberSaveable { mutableStateOf(false) }
 
     @Composable
-    fun scene(modifier: Modifier) = Scene(now, lyrics, actions, extras, video, modifier)
+    fun scene(modifier: Modifier) = Scene(now, lyrics && !now.track.isRecording, actions, extras, video, modifier)
 
     @Composable
     fun about() = About(now, place, favorite, lyrics, actions, onLyrics = { lyrics = it }, onQueue = { showQueue = true }, onMore = onMore)
@@ -244,7 +244,7 @@ private fun Scene(now: NowPlaying, lyrics: Boolean, actions: PlayerActions, extr
                 val shape = if (PhoneSongs.isSong(now.track.address)) 1f else 16f / 9f
                 Picture(
                     now.track.picture, Modifier.widthIn(max = 460.dp).aspectRatio(shape).then(frame),
-                    icon = R.drawable.ic_note, large = true, iconSize = 72.dp,
+                    icon = soundIcon(now.track), large = true, iconSize = 72.dp,
                 )
                 if (now.waiting) Box(Modifier.background(Color(0x73000000), CircleShape).padding(8.dp)) { Waiting(Color.White) }
             }
@@ -298,7 +298,7 @@ private fun About(
                 Repeat.ONE -> R.string.repeat_one
             },
         ) { actions.onRepeat(now.repeat.next()) }
-        Toggle(R.drawable.ic_lyrics, R.string.lyrics, lyrics, if (lyrics) R.string.toggle_on else R.string.toggle_off) { onLyrics(!lyrics) }
+        if (!now.track.isRecording) Toggle(R.drawable.ic_lyrics, R.string.lyrics, lyrics, if (lyrics) R.string.toggle_on else R.string.toggle_off) { onLyrics(!lyrics) }
         now.page?.let { page -> Action(R.drawable.ic_download, R.string.download, tint = MaterialTheme.colorScheme.onSurfaceVariant) { actions.onDownload(page) } }
         Action(R.drawable.ic_queue, R.string.queue, tint = MaterialTheme.colorScheme.onSurfaceVariant, onClick = onQueue)
         Action(R.drawable.ic_more, R.string.more, tint = MaterialTheme.colorScheme.onSurfaceVariant, onClick = onMore)
@@ -539,7 +539,7 @@ fun MiniPlayer(now: NowPlaying, actions: PlayerActions) {
 @Composable
 private fun MiniRow(now: NowPlaying, actions: PlayerActions) {
     Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Picture(now.track.picture, Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)), icon = if (now.shape != null || now.page != null) R.drawable.ic_library else R.drawable.ic_note)
+        Picture(now.track.picture, Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)), icon = if (now.shape != null || now.page != null) R.drawable.ic_library else soundIcon(now.track))
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
             Text(
                 now.track.title,

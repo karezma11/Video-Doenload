@@ -12,7 +12,7 @@ class Similar(
     private val source: (Track) -> String?,
 ) {
     /** Whether YouTube can be asked at all. For other sites there is nobody to ask. */
-    fun has(track: Track) = videoId(track) != null || PhoneSongs.isSong(track.address)
+    fun has(track: Track) = videoId(track) != null || PhoneSongs.isSong(track.address) && !track.isRecording
 
     /** Leaves out the [known] ones, by [Track.key]. */
     suspend fun to(track: Track, known: Set<String>): List<Track> {
