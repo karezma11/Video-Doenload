@@ -108,6 +108,8 @@ data class Layer(
     /** The color that is not drawn. */
     val screen: Screen? = null,
     val volume: Float = 1f,
+    /** Only voices are heard, without the noise around them. */
+    val clean: Boolean = false,
 ) {
     enum class Kind { PHOTO, VIDEO, STICKER }
 
@@ -116,7 +118,7 @@ data class Layer(
     val isHeard: Boolean get() = kind == Kind.VIDEO && volume > 0
 
     /** What is heard of it. */
-    fun sound() = Sound(address, "", Sound.Kind.VIDEO, lengthMs, fromMs, (takeMs * speed).roundToLong().coerceAtMost(lengthMs - fromMs), atMs, volume, speed = speed)
+    fun sound() = Sound(address, "", Sound.Kind.VIDEO, lengthMs, fromMs, (takeMs * speed).roundToLong().coerceAtMost(lengthMs - fromMs), atMs, volume, speed = speed, clean = clean)
 
     /** What is done to its picture. A circle takes a square out of the middle. */
     val shown: Dress get() {
@@ -145,7 +147,7 @@ data class Layer(
 
     fun toJson(): JSONObject = JSONObject().put("address", address).put("kind", kind.name).put("ratio", ratio.toDouble()).put("length", lengthMs).put("from", fromMs)
         .put("at", atMs).put("take", takeMs).put("speed", speed.toDouble()).put("dress", dress.toJson()).put("spot", spot.toJson()).put("keys", keys.toJsonArray(Key::toJson)).put("cutout", cutout.name)
-        .putOpt("screen", screen?.toJson()).put("volume", volume.toDouble())
+        .putOpt("screen", screen?.toJson()).put("volume", volume.toDouble()).put("clean", clean)
 
     companion object {
         fun fromJson(json: JSONObject): Layer? {
@@ -154,7 +156,7 @@ data class Layer(
                 lengthMs = json.optLong("length"), fromMs = json.optLong("from"), atMs = json.optLong("at"), takeMs = json.optLong("take", 3_000),
                 speed = json.float("speed", 1f).takeIf { it > 0 } ?: 1f, dress = json.optJSONObject("dress")?.let(Dress::fromJson) ?: Dress.NONE,
                 spot = json.optJSONObject("spot")?.let(Spot::fromJson) ?: Spot(), keys = json.optJSONArray("keys").mapObjects(Key::fromJson), cutout = json.one("cutout", Cutout.PLAIN),
-                screen = json.optJSONObject("screen")?.let(Screen::fromJson), volume = json.float("volume", 1f),
+                screen = json.optJSONObject("screen")?.let(Screen::fromJson), volume = json.float("volume", 1f), clean = json.optBoolean("clean"),
             )
         }
     }

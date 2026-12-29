@@ -70,6 +70,8 @@ data class Clip(
     /** Speeds that someone drew, in place of those of [pace]. */
     val drawn: List<Float> = emptyList(),
     val volume: Float = 1f,
+    /** Only voices are heard, without the noise around them. */
+    val clean: Boolean = false,
     val fill: Fill = Fill.CROP,
     /** Which side of a picture stays when the others are cropped: from -1 to 1. */
     val focus: Float = 0f,
@@ -100,7 +102,7 @@ data class Clip(
     fun within(ms: Long): Clip = if (ms >= lengthMs) this else copy(lengthMs = ms, takeMs = minOf(takeMs, (ms - fromMs).coerceAtLeast(minOf(SHORTEST_MS, ms))), fromMs = fromMs.coerceAtMost((ms - SHORTEST_MS).coerceAtLeast(0)))
 
     fun toJson(): JSONObject = JSONObject().put("address", address).put("photo", photo).put("length", lengthMs).put("from", fromMs).put("take", takeMs)
-        .put("speed", speed.toDouble()).put("pace", pace.name).put("drawn", JSONArray(drawn.map(Float::toDouble))).put("volume", volume.toDouble()).put("fill", fill.name)
+        .put("speed", speed.toDouble()).put("pace", pace.name).put("drawn", JSONArray(drawn.map(Float::toDouble))).put("volume", volume.toDouble()).put("clean", clean).put("fill", fill.name)
         .put("focus", focus.toDouble()).put("motion", motion.name).put("cut", cut.name).put("effect", effect.name).put("dress", dress.toJson())
 
     companion object {
@@ -118,7 +120,7 @@ data class Clip(
                 lengthMs = json.optLong("length").takeIf { it > 0 } ?: return null,
                 fromMs = json.optLong("from"), takeMs = json.optLong("take"), speed = json.float("speed", 1f), pace = json.one("pace", Pace.EVEN),
                 drawn = List(drawn?.length() ?: 0) { drawn!!.optDouble(it, 1.0).toFloat().coerceIn(DRAWN_SPEEDS) },
-                volume = json.float("volume", 1f), fill = json.one("fill", Fill.CROP), focus = json.float("focus", 0f),
+                volume = json.float("volume", 1f), clean = json.optBoolean("clean"), fill = json.one("fill", Fill.CROP), focus = json.float("focus", 0f),
                 motion = json.one("motion", Motion.NONE), cut = json.one("cut", Cut.NONE), effect = json.one("effect", Effect.NONE),
                 dress = json.optJSONObject("dress")?.let(Dress::fromJson) ?: Dress.NONE,
             )
@@ -361,13 +363,13 @@ data class Project(
 
     private fun Clip.layer(at: Long, ratio: Float) = Layer(
         address, if (photo) Layer.Kind.PHOTO else Layer.Kind.VIDEO, ratio, if (photo) 0 else lengthMs, if (photo) 0 else fromMs, at, shownMs,
-        if (photo) 1f else takeMs.toFloat() / shownMs.coerceAtLeast(1), dress, Spot(size = 0.5f), volume = volume,
+        if (photo) 1f else takeMs.toFloat() / shownMs.coerceAtLeast(1), dress, Spot(size = 0.5f), volume = volume, clean = clean,
     )
 
     /** Makes a sound of its own out of what is heard in the clip at [index]. */
     fun unmixed(index: Int, title: String): Project {
         val clip = clips.getOrNull(index)?.takeIf { !it.photo && it.volume > 0 } ?: return this
-        val sound = Sound(clip.address, title, Sound.Kind.VIDEO, clip.lengthMs, clip.fromMs, clip.takeMs, starts[index], clip.volume, speed = clip.takeMs.toFloat() / clip.shownMs.coerceAtLeast(1))
+        val sound = Sound(clip.address, title, Sound.Kind.VIDEO, clip.lengthMs, clip.fromMs, clip.takeMs, starts[index], clip.volume, speed = clip.takeMs.toFloat() / clip.shownMs.coerceAtLeast(1), clean = clip.clean)
         return change(index) { it.copy(volume = 0f) }.copy(sounds = sounds + sound)
     }
 

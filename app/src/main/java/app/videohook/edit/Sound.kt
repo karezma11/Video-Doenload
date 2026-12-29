@@ -21,6 +21,8 @@ data class Sound(
     val fadeOutMs: Long = 0,
     /** For the sound of a clip that ran faster or slower. */
     val speed: Float = 1f,
+    /** Only voices are heard, without the noise around them. */
+    val clean: Boolean = false,
 ) {
     enum class Kind { MUSIC, EFFECT, VOICE, VIDEO }
 
@@ -35,7 +37,7 @@ data class Sound(
     }
 
     fun toJson(): JSONObject = JSONObject().put("address", address).put("title", title).put("kind", kind.name).put("length", lengthMs).put("from", fromMs).put("take", takeMs)
-        .put("at", atMs).put("volume", volume.toDouble()).put("fadeIn", fadeInMs).put("fadeOut", fadeOutMs).put("speed", speed.toDouble())
+        .put("at", atMs).put("volume", volume.toDouble()).put("fadeIn", fadeInMs).put("fadeOut", fadeOutMs).put("speed", speed.toDouble()).put("clean", clean)
 
     companion object {
         const val LEAST_MS = 60L
@@ -47,6 +49,7 @@ data class Sound(
                 address = json.text("address") ?: return null, title = json.optString("title"), kind = json.one("kind", Kind.MUSIC), lengthMs = length,
                 fromMs = json.optLong("from"), takeMs = json.optLong("take", length), atMs = json.optLong("at"), volume = json.float("volume", 1f),
                 fadeInMs = json.optLong("fadeIn"), fadeOutMs = json.optLong("fadeOut"), speed = json.float("speed", 1f).takeIf { it > 0 } ?: 1f,
+                clean = json.optBoolean("clean"),
             )
         }
     }

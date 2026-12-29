@@ -17,6 +17,7 @@ import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.SpeedParameters
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.GainProcessor
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.ExperimentalApi
@@ -35,6 +36,7 @@ class Film(val composition: Composition, val stage: Stage)
 @OptIn(UnstableApi::class, ExperimentalApi::class)
 class Projector(private val context: Context) {
     private val photos = LruCache<String, Bitmap>(12)
+    private val weights by lazy { context.assets.open("noise/little.bin").use { it.readBytes() } }
 
     /**
      * [part] of the full size, such as 0.5 to watch it while it is edited. [cards] come from the function
@@ -46,7 +48,7 @@ class Projector(private val context: Context) {
         val stage = Stage(project, starts, cards, width, height, smooth)
         val clips = project.clips.map { clip ->
             val sound = if (clip.photo || clip.volume == 1f) emptyList() else listOf(GainProcessor(Volume(clip.volume)))
-            item(clip).setEffects(Effects(sound, listOf(stage))).build()
+            item(clip).setEffects(Effects(cleaning(clip.clean && !clip.photo && clip.volume > 0) + sound, listOf(stage))).build()
         }
         val sounds = project.clips.any { !it.photo && it.volume > 0 }
         val tracks = if (sounds || project.song == null && project.heard.isEmpty()) setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO) else setOf(C.TRACK_TYPE_VIDEO)
@@ -55,6 +57,9 @@ class Projector(private val context: Context) {
         project.heard.rows().forEach { sequences += row(it, starts.last()) }
         return Film(Composition.Builder(sequences).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build(), stage)
     }
+
+    /** Comes before the volume, since quiet voices are harder to tell from noise. */
+    private fun cleaning(clean: Boolean): List<AudioProcessor> = if (clean) listOf(NoiseProcessor { NoiseCleaner(weights) }) else emptyList()
 
     private fun item(clip: Clip): EditedMediaItem.Builder {
         val media = MediaItem.Builder().setUri(clip.address)
@@ -97,7 +102,7 @@ class Projector(private val context: Context) {
                 lengthUs = sound.takeMs * 1000,
             )
             val item = EditedMediaItem.Builder(MediaItem.Builder().setUri(sound.address).setClippingConfiguration(part).build()).setDurationUs(sound.lengthMs * 1000).setRemoveVideo(true)
-                .setEffects(Effects(listOf(GainProcessor(fades)), emptyList()))
+                .setEffects(Effects(cleaning(sound.clean) + GainProcessor(fades), emptyList()))
             if (sound.speed != 1f) item.setSpeed(SpeedParameters(evenly(sound.speed), true))
             sequence.addItem(item.build())
             atUs += gapUs.coerceAtLeast(0) + (sound.takeMs * 1000 / sound.speed.toDouble()).toLong()

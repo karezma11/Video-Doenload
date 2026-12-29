@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the video editor does with noise and silence in the sound of clips. -->
+<resources>
+    <string name="noise_clean">Remove noise</string>
+    <string name="noise_clean_about">Only voices stay. Music is removed as well.</string>
+    <string name="silence_cut">Silences</string>
+    <string name="silence_title">Remove silences</string>
+    <string name="silence_looking">Looking for silences…</string>
+    <plurals name="silence_found">
+        <item quantity="one">%1$s silence, %2$s seconds long</item>
+        <item quantity="other">%1$s silences, %2$s seconds in total</item>
+    </plurals>
+    <string name="silence_none">No silences were found.</string>
+    <string name="silence_least">Shortest silence to remove</string>
+    <string name="silence_short">Short</string>
+    <string name="silence_medium">Medium</string>
+    <string name="silence_long">Long</string>
+    <string name="silence_about">A short moment stays before and after each voice.</string>
+    <string name="silence_remove">Remove</string>
+    <string name="silence_even">This needs an even speed. It can be chosen under Speed.</string>
+    <string name="silence_muted">Turn up the sound of this clip first.</string>
+    <string name="silence_unheard">This clip has no sound that can be read.</string>
+</resources>
