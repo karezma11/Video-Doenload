@@ -75,6 +75,24 @@ void main() {
   gl_FragColor = vec4(texture2D(uPicture, (uPlaced * vec4(vAt, 0.0, 1.0)).xy).rgb, 1.0);
 }"""
 
+    /** Makes a picture small enough to look for people in it. Its first row is the top one. */
+    const val SHRINK = PRECISION + """
+uniform sampler2D uPicture;
+uniform float uFlipped;
+uniform vec2 uFrom;
+uniform vec4 uAcross;
+void main() {
+  vec3 sum = vec3(0.0);
+  for (int y = 0; y < 4; y++) {
+    for (int x = 0; x < 4; x++) {
+      vec2 up = vec2(vAt.x, 1.0 - vAt.y) + (vec2(float(x), float(y)) - 1.5) / 1024.0;
+      vec2 at = uFrom + uAcross.xy * up.x + uAcross.zw * up.y;
+      sum += texture2D(uPicture, vec2(at.x, mix(at.y, 1.0 - at.y, uFlipped))).rgb;
+    }
+  }
+  gl_FragColor = vec4(sum / 16.0, 1.0);
+}"""
+
     /** Draws a layer: like [LAY], with an outline, and without the color that is not wanted. */
     const val LAYER = PRECISION + """
 uniform sampler2D uPicture;
@@ -87,6 +105,29 @@ uniform float uAlpha;
 uniform vec3 uCut;
 uniform vec4 uScreen;
 uniform float uSoft;
+
+#ifdef PERSON
+uniform sampler2D uMask;
+
+/** How much of a person is here. The mask is small, so the points in it that have the same color as this one count the most. */
+float person(vec3 color) {
+  float rough = texture2D(uMask, vAt).a;
+  if (rough < 0.02 || rough > 0.98) return rough;
+  vec2 at = vAt * 256.0 - 0.5;
+  vec2 sum = vec2(0.0);
+  for (int y = -1; y < 3; y++) {
+    for (int x = -1; x < 3; x++) {
+      vec2 point = floor(at) + vec2(float(x), float(y));
+      vec4 small = texture2D(uMask, (point + 0.5) / 256.0);
+      vec2 away = point - at;
+      vec3 unlike = small.rgb - color;
+      float near = max(1.0 - dot(away, away) / 4.0, 0.0);
+      sum += vec2(small.a, 1.0) * near * (near * exp(-60.0 * dot(unlike, unlike)) + 0.0001);
+    }
+  }
+  return sum.x / sum.y;
+}
+#endif
 
 vec2 dye(vec3 color) { return vec2(-0.169 * color.r - 0.331 * color.g + 0.5 * color.b, 0.5 * color.r - 0.419 * color.g - 0.081 * color.b); }
 
@@ -108,9 +149,16 @@ void main() {
     color.rgb = mix(color.rgb, min(color.rgb, vec3(other)), main);
     color *= kept;
   }
+#ifdef PERSON
+  // It begins late, so that nothing of the background shines around someone.
+  color *= smoothstep(0.4, 0.8, person(color.rgb));
+#endif
   color.rgb = clamp((uColors * vec4(color.rgb, 1.0)).rgb + uBase * color.a, 0.0, 1.0);
   gl_FragColor = color * uAlpha * seen;
 }"""
+
+    /** A [LAYER] of which only the people are seen, as [PersonMask] found them. */
+    const val PERSON = "#define PERSON\n" + LAYER
 
     /** Many small pictures at once, whose corners are already where they belong. */
     const val SWARM_POINTS = """

@@ -620,12 +620,12 @@ class EditorActivity : ComponentActivity() {
         chooseLayer(editor?.project?.layers?.lastIndex)
     }
 
-    /** Lays the chosen clip over [file], without the color that is behind the person in it. */
+    /** Lays the chosen clip over [file], without what is behind the person in it. */
     private fun putBehind(file: Uri) = import(listOf(file)) { clips ->
         lifecycleScope.launch {
             val index = state?.clip ?: return@launch
             val picture = pictureOf(null) ?: return@launch say(R.string.editor_nothing)
-            val screen = withContext(Dispatchers.Default) { Screen.of(picture) }
+            val screen = withContext(Dispatchers.Default) { Screen.behind(picture) }
             val project = importer.heard(editor?.project?.backed(index, clips.first(), picture.width.toFloat() / picture.height, screen) ?: return@launch)
             change { project }
             chooseLayer(editor?.project?.layers?.lastIndex)
@@ -636,7 +636,7 @@ class EditorActivity : ComponentActivity() {
         lifecycleScope.launch {
             val picture = pictureOf(index) ?: return@launch
             val screen = withContext(Dispatchers.Default) { Screen.of(picture) }
-            change { it.withLayer(index) { layer -> layer.copy(screen = screen) } }
+            change { it.withLayer(index) { layer -> layer.without(screen) } }
         }
     }
 

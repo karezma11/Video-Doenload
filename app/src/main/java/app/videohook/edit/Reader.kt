@@ -67,6 +67,10 @@ internal class Reader(context: Context, address: String, most: Int) {
     var hasPicture = false
         private set
 
+    /** When the [picture] is shown in its file. */
+    var pictureUs = 0L
+        private set
+
     init {
         surfaceTexture.setOnFrameAvailableListener({ arrived.release() }, Handler(arrivals.looper))
         try {
@@ -126,6 +130,7 @@ internal class Reader(context: Context, address: String, most: Int) {
             surfaceTexture.getTransformMatrix(placed)
             copy()
             hasPicture = true
+            pictureUs = bestUs
         } else {
             Log.w("Reader", "A picture never arrived")
         }

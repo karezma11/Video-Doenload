@@ -351,15 +351,15 @@ data class Project(
         return left.copy(layers = left.layers + clip.layer(at.coerceAtMost((left.lengthMs - 500).coerceAtLeast(0)), ratio))
     }
 
-    /** Puts [behind] in the place of the clip at [index], which lies over it from now on without its [screen]. */
-    fun backed(index: Int, behind: Clip, ratio: Float, screen: Screen): Project {
+    /** Puts [behind] in the place of the clip at [index], which lies over it from now on without its [screen], or else as only the people in it. */
+    fun backed(index: Int, behind: Clip, ratio: Float, screen: Screen?): Project {
         val clip = clips.getOrNull(index) ?: return this
         val shown = clip.dress.ratio(ratio)
         // As large as it was: from edge to edge.
         val size = maxOf(1f, shown / shape.ratio)
         return copy(
             clips = clips.mapIndexed { at, old -> if (at == index) behind.lasting(clip.shownMs) else old }, material = emptyList(),
-            layers = layers + clip.layer(starts[index], ratio).let { it.copy(screen = screen, spot = it.spot.copy(size = size)) },
+            layers = layers + clip.layer(starts[index], ratio).let { it.copy(screen = screen, person = screen == null, spot = it.spot.copy(size = size)) },
         )
     }
 

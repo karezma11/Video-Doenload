@@ -352,8 +352,8 @@
     <string name="layer_front">To front</string>
     <string name="layer_whole">Whole video</string>
     <string name="layer_lift">Over the video</string>
-    <string name="layer_behind">Replace color</string>
-    <string name="layer_behind_about">Choose what appears in place of the green or blue behind the person.</string>
+    <string name="layer_behind">Replace background</string>
+    <string name="layer_behind_about">Choose what appears behind the person.</string>
     <string name="cutout_title">Outline</string>
     <string name="cutout_plain">As it is</string>
     <string name="cutout_rounded">Rounded</string>

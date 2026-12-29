@@ -353,7 +353,7 @@
     <string name="layer_whole">طوال الفيديو</string>
     <string name="layer_lift">وضع فوق الفيديو</string>
     <string name="layer_behind">تبديل الخلفية</string>
-    <string name="layer_behind_about">اختر ما يظهر مكان اللون الأخضر أو الأزرق خلف الشخص.</string>
+    <string name="layer_behind_about">اختر ما يظهر خلف الشخص.</string>
     <string name="cutout_title">الشكل</string>
     <string name="cutout_plain">كما هو</string>
     <string name="cutout_rounded">زوايا مستديرة</string>

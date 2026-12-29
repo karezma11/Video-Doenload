@@ -14,6 +14,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -44,6 +46,7 @@ import app.videohook.edit.Look
 import app.videohook.edit.Motion
 import app.videohook.edit.Noise
 import app.videohook.edit.Project
+import app.videohook.edit.Screen
 import app.videohook.edit.Shape
 import app.videohook.edit.Song
 import app.videohook.edit.Sound
@@ -338,6 +341,24 @@ class EditorScreensTest : ScreenTest() {
         tap("صورة أو فيديو")
         tap("ملصق")
         assertEquals(listOf<Any?>("screen 0", "crop 0", "layer", "sticker"), done)
+    }
+
+    @Test
+    fun `only the people in a picture stay, or everything but a color`() {
+        edit(EditorState(project.copy(layers = listOf(small.copy(screen = Screen()), star)), tool = Tool.LAYERS, layer = 0))
+        compose.onNodeWithText("إزالة الخلفية وراء الأشخاص").performScrollTo().assertIsOff()
+        compose.onNodeWithText("إخفاء لون").assertIsOn()
+        tap("إزالة الخلفية وراء الأشخاص")
+        compose.waitForIdle()
+        assertEquals(true to null, state!!.project.layers[0].run { person to screen })
+        compose.onNodeWithText("إزالة الخلفية وراء الأشخاص").assertIsOn()
+        compose.onNodeWithText("إخفاء لون").assertIsOff()
+        capture("editor-layer-person")
+        tap("إزالة الخلفية وراء الأشخاص")
+        assertEquals(small, state!!.project.layers[0])
+        tap("العنصر 2", described = true)
+        compose.waitForIdle()
+        compose.onNodeWithText("إزالة الخلفية وراء الأشخاص").assertDoesNotExist()
     }
 
     @Test
