@@ -21,6 +21,7 @@ import app.videohook.data.Spots
 import app.videohook.data.Status
 import app.videohook.data.Tags
 import app.videohook.data.Thumbs
+import app.videohook.data.Transcripts
 import app.videohook.data.Vault
 import app.videohook.data.Web
 import app.videohook.data.withoutRecordings
@@ -116,6 +117,16 @@ class HookApp : Application() {
     lateinit var subtitles: Subtitles
         private set
     val scribe by lazy { Scribe(this, scope) }
+
+    /** Downloads what [scribe] needs. Unlike its own function, this one lets it go on when the app is left. */
+    fun fetchModel() {
+        scribe.fetch()
+        if (scribe.model.value is Scribe.Model.Coming) WritingService.start(this)
+    }
+
+    /** What was said in recordings. */
+    val texts by lazy { Transcripts(File(filesDir, "texts"), scope) }
+    val writer by lazy { NoteWriter(texts, scribe.model, scope, write = { address, onProgress -> scribe.write(address, onProgress = onProgress) }, onStart = { WritingService.start(this) }) }
     val sponsors = Sponsors()
     val sleep = SleepTimer()
     val sound get() = settings.sound
@@ -218,6 +229,8 @@ class HookApp : Application() {
         history.correct(change)
         counts.correct(change)
         spots.correct(change)
+        writer.correct(change)
+        texts.correct(change)
     }
 
     /** Read again each time, since the language can change while the app runs. */

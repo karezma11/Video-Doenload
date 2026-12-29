@@ -148,6 +148,13 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
         player.play()
     }
 
+    /** Plays [track] alone from this moment on, or goes there when it is playing already. */
+    fun play(track: Track, positionMs: Long) = order { player ->
+        if (player.currentMediaItem?.mediaId == track.id) player.seekTo(positionMs) else player.setMediaItem(track.toMediaItem(), positionMs)
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        player.play()
+    }
+
     /** Goes on with a queue from before, exactly where it was. */
     fun open(stopped: Stopped) = order { player ->
         // The order while shuffling is only known to the service, which makes a new one.

@@ -75,13 +75,14 @@ import app.videohook.data.matching
 import app.videohook.data.monthText
 import app.videohook.data.ordered
 import app.videohook.data.plain
+import app.videohook.data.quotes
 import app.videohook.data.recordings
 import app.videohook.data.songs
 import app.videohook.player.Track
 
 /** A list that is open on the music page. */
 data class MusicPlace(val kind: Kind, val key: String) {
-    enum class Kind { LIST, ARTIST, ALBUM, FOLDER, /** Choosing songs for a playlist. */ PICK, /** The ones that make themselves. */ MOST, NEWEST, UNHEARD, FORGOTTEN, /** Old recordings. */ CLEAN }
+    enum class Kind { LIST, ARTIST, ALBUM, FOLDER, /** Choosing songs for a playlist. */ PICK, /** The ones that make themselves. */ MOST, NEWEST, UNHEARD, FORGOTTEN, /** Old recordings. */ CLEAN, /** What was said in a recording. */ TEXT }
 
     /** Where the back button leads. Null is the page itself. */
     fun parent() = if (kind == Kind.PICK) MusicPlace(Kind.LIST, key) else null
@@ -108,6 +109,7 @@ class MusicActions(
     /** Takes a folder out of all lists, or brings it back. */
     val onHide: (folder: String, hidden: Boolean) -> Unit = { _, _ -> },
     val tracks: TrackActions = TrackActions(),
+    val notes: NotesActions = NotesActions(),
 )
 
 /** What follows from what was played. */
@@ -146,6 +148,7 @@ fun MusicPage(
     place: MusicPlace?,
     padding: PaddingValues,
     actions: MusicActions,
+    notes: Notes = Notes(),
 ) {
     // Coming back from a list leads to where the page was.
     val kept = rememberSaveableStateHolder()
@@ -157,7 +160,7 @@ fun MusicPage(
     )
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalPicks provides picks) {
-            kept.SaveableStateProvider(place?.save() ?: "tabs") { Place(phone, lists, recent, auto, marks, place, room, actions) }
+            kept.SaveableStateProvider(place?.save() ?: "tabs") { Place(phone, lists, recent, auto, marks, place, room, actions, notes) }
         }
         if (picks.active) {
             // Only there while it is needed, so that it comes before the way back to the page.
@@ -170,9 +173,10 @@ fun MusicPage(
 @Composable
 private fun Place(
     phone: PhoneMusic, lists: List<Playlist>, recent: List<Track>, auto: AutoLists, marks: Marks, place: MusicPlace?, padding: PaddingValues, actions: MusicActions,
+    notes: Notes,
 ) {
     when (place?.kind) {
-        null -> MusicTabs(phone, lists, auto, marks, padding, actions)
+        null -> MusicTabs(phone, lists, auto, marks, padding, actions, notes)
         MusicPlace.Kind.MOST -> OpenAutomatic(R.string.list_most, R.drawable.ic_most, auto.most, R.string.list_most_empty, marks, padding, actions)
         MusicPlace.Kind.UNHEARD -> OpenAutomatic(R.string.list_unheard, R.drawable.ic_headphones, auto.unheard, R.string.list_unheard_empty, marks, padding, actions)
         MusicPlace.Kind.FORGOTTEN -> OpenAutomatic(R.string.list_forgotten, R.drawable.ic_history, auto.forgotten, R.string.list_forgotten_empty, marks, padding, actions)
@@ -193,11 +197,15 @@ private fun Place(
             remember(phone) { phone.recordings.filter { it.recording == Recording.WHATSAPP } }, padding,
             onDelete = { songs -> actions.tracks.onDelete(songs.map(Song::track)) }, onBack = { actions.onOpen(null) },
         )
+
+        MusicPlace.Kind.TEXT -> remember(phone, place) { phone.recordings.firstOrNull { it.address == place.key } }?.let {
+            NotesPage(it, notes, marks.playing == it.track.key, padding, actions.notes, onBack = { actions.onOpen(null) })
+        }
     }
 }
 
 @Composable
-private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, auto: AutoLists, marks: Marks, padding: PaddingValues, actions: MusicActions) {
+private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, auto: AutoLists, marks: Marks, padding: PaddingValues, actions: MusicActions, notes: Notes) {
     var tab by rememberSaveable { mutableStateOf(MusicTab.SONGS) }
     var words by rememberSaveable { mutableStateOf<String?>(null) }
     var order by rememberSaveable { mutableStateOf(SongOrder.NAME) }
@@ -208,9 +216,11 @@ private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, auto: AutoLists,
     val artists = remember(phone) { phone.songs.artists() }
     val albums = remember(phone) { phone.songs.albums() }
     val present = remember(phone) { kinds.keys.filter { kind -> phone.recordings.any { it.recording == kind } } }
-    val recordings = remember(phone, query, kind) {
+    val quotes = remember(phone, query, notes.texts) { phone.recordings.quotes(query, notes.texts.orEmpty()) }
+    val recordings = remember(phone, query, kind, quotes) {
         val only = kind.takeIf { query.isEmpty() && it in present }
-        phone.recordings.matching(query).filter { only == null || it.recording == only }
+        val named = phone.recordings.matching(query).map { it.id }.toSet()
+        phone.recordings.filter { (it.id in named || it.id in quotes) && (only == null || it.recording == only) }
     }
     val folders = remember(phone) { phone.songs.folders() }
     val hidden = remember(phone) { phone.hidden.folders() }
@@ -233,7 +243,13 @@ private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, auto: AutoLists,
     fun LazyListScope.recordingRows(shown: List<Song> = recordings) = items(shown, key = { "recording ${it.id}" }, contentType = { "song" }) { recording ->
         val track = remember(recording) { recording.track }
         val unname = listOf(R.string.recording_unname to { actions.tracks.onName(track, "") }).takeIf { recording.isNamed }.orEmpty()
-        TrackRow(track, marks, actions.tracks, onPlay = { actions.tracks.onPlay(listOf(track), 0, null) }, more = unname)
+        val quote = quotes[recording.id]
+        TrackRow(
+            track, marks, actions.tracks, more = unname, said = quote?.let { quoteText(it) },
+            onPlay = { if (quote == null) actions.tracks.onPlay(listOf(track), 0, null) else actions.notes.onPlay(track, quote.atMs, true) },
+        ) {
+            if (recording.address in notes.texts.orEmpty()) Icon(painterResource(R.drawable.ic_text), stringResource(R.string.notes_has), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 
     fun LazyListScope.folderRows(shown: List<SongGroup>) = items(shown, key = { "folder ${it.key}" }, contentType = { "group" }) { folder ->
@@ -282,7 +298,12 @@ private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, auto: AutoLists,
 
     val foundLists = if (query.isEmpty()) emptyList() else lists.filter { query in plain(nameOf(it)) }.take(FEW)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, horizontalAlignment = Alignment.CenterHorizontally) {
-        item(key = "title") { PageTitle(stringResource(R.string.page_music), R.string.music_search, words, onWords = { words = it }) }
+        item(key = "title") {
+            PageTitle(stringResource(R.string.page_music), R.string.music_search, words, onWords = { words = it }) {
+                val left = remember(tab, recordings, notes) { if (tab == MusicTab.RECORDINGS) notes.left(recordings) else emptyList() }
+                if (left.isNotEmpty()) NotesMenu(left, actions.notes.onWrite)
+            }
+        }
         if (query.isNotEmpty()) {
             found(foundLists)
             return@LazyColumn
@@ -309,6 +330,7 @@ private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, auto: AutoLists,
             phone !is PhoneMusic.Ready -> item(key = "phone") { NotAllowed(R.drawable.ic_note, R.string.music_allow_title, R.string.music_allow_hint, loading = phone == PhoneMusic.Loading, actions.onAllow) }
             tab == MusicTab.RECORDINGS -> {
                 if (present.size > 1) item(key = "kinds") { Kinds(present, kind.takeIf { it in present }) { kind = it } }
+                if (notes.writing.active) item(key = "writing") { Box(Modifier.padding(top = 12.dp)) { NotesProgress(notes) { actions.notes.onStop(null) } } }
                 if (recordings.isEmpty()) {
                     item(key = "empty") { EmptyText(stringResource(R.string.recordings_empty)) }
                 } else {

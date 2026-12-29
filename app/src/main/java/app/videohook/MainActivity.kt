@@ -3,6 +3,8 @@ package app.videohook
 import android.app.PictureInPictureParams
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
@@ -94,6 +96,7 @@ import app.videohook.player.NowPlaying
 import app.videohook.player.PlayerLink
 import app.videohook.player.Shelves
 import app.videohook.player.Track
+import app.videohook.speech.Scribe
 import app.videohook.ui.AddToListSheet
 import app.videohook.ui.AutoLists
 import app.videohook.ui.DeleteDialog
@@ -116,6 +119,8 @@ import app.videohook.ui.MusicPage
 import app.videohook.ui.MusicPlace
 import app.videohook.ui.NetworkActions
 import app.videohook.ui.NetworkPage
+import app.videohook.ui.Notes
+import app.videohook.ui.NotesActions
 import app.videohook.ui.Page
 import app.videohook.ui.Pages
 import app.videohook.ui.Pictures
@@ -125,6 +130,7 @@ import app.videohook.ui.PlayerScreen
 import app.videohook.ui.PrivateDialog
 import app.videohook.ui.SettingsActions
 import app.videohook.ui.SettingsPage
+import app.videohook.ui.SpeechModelSheet
 import app.videohook.ui.TagsEdit
 import app.videohook.ui.TagsSheet
 import app.videohook.ui.TrackActions
@@ -211,6 +217,9 @@ class MainActivity : ComponentActivity() {
 
     /** Waiting for the person to choose a playlist for them. */
     private var adding by mutableStateOf<List<Track>>(emptyList())
+
+    /** Whether recordings wait for the person to agree to a download. */
+    private var askingForModel by mutableStateOf(false)
     private var playerOpen by mutableStateOf(false)
     private var fullscreen by mutableStateOf(false)
 
@@ -368,6 +377,11 @@ class MainActivity : ComponentActivity() {
                 page = Page.DOWNLOADS
             }
 
+            ACTION_TEXT -> {
+                playerOpen = false
+                openMusic(intent.getStringExtra(EXTRA_URL)?.let { MusicPlace(MusicPlace.Kind.TEXT, it) })
+            }
+
             ACTION_SHOW -> intent.getStringExtra(EXTRA_URL)?.let(::offerDownload)
             MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> lifecycleScope.launch {
                 Shelves(app).chosen(intent.getStringExtra(SearchManager.QUERY).orEmpty())?.let { (tracks, start) -> play(tracks, start) } ?: say(getString(R.string.results_none))
@@ -464,6 +478,14 @@ class MainActivity : ComponentActivity() {
                 makePrivate(tracks)
             }
         }
+        if (askingForModel) {
+            val model by app.scribe.model.collectAsStateWithLifecycle()
+            LaunchedEffect(model) { if (model == Scribe.Model.Ready) askingForModel = false }
+            SpeechModelSheet(model, onFetch = app::fetchModel, onStop = app.scribe::stopFetching, onDismiss = {
+                askingForModel = false
+                if (model !is Scribe.Model.Coming) app.writer.stop()
+            })
+        }
         if (update.prompt) {
             UpdateDialog(
                 update, BuildConfig.VERSION_NAME, busyDownloading = items.any { it.isActive },
@@ -509,7 +531,13 @@ class MainActivity : ComponentActivity() {
                         counts.map { it.track }.withoutRecordings(phone).take(MOST_PLAYED), counts.unheard(phone.songs), counts.forgotten(phone.songs, System.currentTimeMillis()),
                     )
                 }
-                MusicPage(phone, lists, listened, auto, marks, place, padding, remember { musicActions() })
+                val texts by app.texts.all.collectAsStateWithLifecycle()
+                val writing by app.writer.state.collectAsStateWithLifecycle()
+                val model by app.scribe.model.collectAsStateWithLifecycle()
+                // The download can fail while nobody watches it, and then only the person can go on.
+                val stuck = writing.waiting.isNotEmpty() && model !is Scribe.Model.Coming && model != Scribe.Model.Ready
+                LaunchedEffect(stuck) { if (stuck) askingForModel = true }
+                MusicPage(phone, lists, listened, auto, marks, place, padding, remember { musicActions() }, Notes(texts, writing, model))
             }
 
             Page.VIDEOS -> {
@@ -654,7 +682,42 @@ class MainActivity : ComponentActivity() {
         },
         onEditTags = ::editTags,
         onName = app.songs::rename,
+        onRead = ::read,
         onDelete = ::delete,
+    )
+
+    /** Shows what is said in a recording. That is written down first, unless it was before. */
+    private fun read(track: Track) {
+        openMusic(MusicPlace(MusicPlace.Kind.TEXT, track.address))
+        lifecycleScope.launch { if (track.address !in app.texts.ready()) writeDown(listOf(track)) }
+    }
+
+    private fun writeDown(tracks: List<Track>) {
+        app.writer.write(tracks)
+        askingForModel = app.scribe.model.value != Scribe.Model.Ready
+    }
+
+    private fun notesActions() = NotesActions(
+        onWrite = ::writeDown,
+        onStop = { track ->
+            app.writer.stop(track)
+            // Nothing else needs the download that is shown there.
+            if (app.writer.state.value.left == 0) app.scribe.stopFetching()
+        },
+        onKeep = app.texts::keep,
+        onCopy = { text ->
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, text))
+            // Newer versions of Android show by themselves what was copied.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) say(getString(R.string.notes_copied))
+        },
+        onShare = { launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, it), null)) },
+        onPlay = { track, atMs, open ->
+            // Or its beginning would lead to where it was left the last time.
+            app.spots.forget(track.key)
+            link.play(track, atMs)
+            if (open) playerOpen = true
+        },
+        position = link::position,
     )
 
     private fun videoActions() = VideoActions(
@@ -955,8 +1018,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveBackup(to: Uri) {
-        val backup = Backup(app.playlists.all.value, app.counts.all.value)
         lifecycleScope.launch {
+            val backup = Backup(app.playlists.all.value, app.counts.all.value, texts = app.texts.ready().values.toList())
             val saved = withContext(Dispatchers.IO) {
                 try {
                     val text = backup.save(System.currentTimeMillis()) { if (it.stream) null else app.pageOf(it) }
@@ -991,7 +1054,7 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
             fun count(songs: Int) = resources.getQuantityString(R.plurals.songs_count, songs, songs.toString())
-            val added = getString(R.string.backup_restored, count(backup.restore(app.playlists, app.counts)))
+            val added = getString(R.string.backup_restored, count(backup.restore(app.playlists, app.counts, app.texts)))
             say(if (backup.missing == 0) added else "$added ${getString(R.string.backup_missing, count(backup.missing))}")
         }
     }
@@ -1022,6 +1085,7 @@ class MainActivity : ComponentActivity() {
             if (hidden) say(getString(R.string.folder_was_hidden))
         },
         tracks = trackActions(),
+        notes = notesActions(),
     )
 
     private fun addTo(listId: String, tracks: List<Track>) {
@@ -1217,6 +1281,7 @@ class MainActivity : ComponentActivity() {
         private const val FULLSCREEN = "fullscreen"
         private const val ACTION_PLAYER = "app.videohook.PLAYER"
         private const val ACTION_DOWNLOADS = "app.videohook.LIBRARY"
+        private const val ACTION_TEXT = "app.videohook.TEXT"
         private const val ACTION_PLAY = "app.videohook.PLAY"
         private const val ACTION_SHOW = "app.videohook.SHOW"
         private const val MOST_PLAYED = 50
@@ -1227,6 +1292,9 @@ class MainActivity : ComponentActivity() {
         fun playerIntent(context: Context): Intent = Intent(context, MainActivity::class.java).setAction(ACTION_PLAYER)
 
         fun downloadsIntent(context: Context): Intent = Intent(context, MainActivity::class.java).setAction(ACTION_DOWNLOADS)
+
+        /** Shows the text of a [recording], or the page where all of them are. */
+        fun textIntent(context: Context, recording: Track?): Intent = Intent(context, MainActivity::class.java).setAction(ACTION_TEXT).putExtra(EXTRA_URL, recording?.address)
 
         /** Shows what is at [url] on the first page. */
         fun showIntent(context: Context, url: String): Intent = Intent(context, MainActivity::class.java).setAction(ACTION_SHOW).putExtra(EXTRA_URL, url)

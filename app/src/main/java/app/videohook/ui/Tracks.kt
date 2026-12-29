@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,6 +75,8 @@ class TrackActions(
     val onEditTags: (Track) -> Unit = {},
     /** Gives a recording a name, or takes it away again when it is empty. */
     val onName: (Track, name: String) -> Unit = { _, _ -> },
+    /** Shows what is said in a recording. */
+    val onRead: (Track) -> Unit = {},
     /** Deletes the files, after asking. */
     val onDelete: (List<Track>) -> Unit = {},
 )
@@ -99,6 +102,7 @@ fun TrackMenu(open: Boolean, onClose: () -> Unit, track: Track, marks: Marks, ac
                 add(R.string.phone_delete to { actions.onDelete(listOf(track)) })
                 return@buildList
             }
+            if (track.isRecording) add(R.string.notes_read to { actions.onRead(track) })
             add(R.string.play_next to { actions.onNext(listOf(track)) })
             add(R.string.play_last to { actions.onLast(listOf(track)) })
             add((if (favorite) R.string.favorite_remove else R.string.favorite_add) to { actions.onFavorite(track) })
@@ -144,12 +148,14 @@ fun TrackRow(
     /** For videos, which are known by their picture. */
     wide: Boolean = false,
     about: String = trackAbout(track),
+    /** What was found in a recording. */
+    said: AnnotatedString? = null,
     end: @Composable RowScope.() -> Unit = {},
 ) {
     val picks = LocalPicks.current
     if (picks?.active == true) {
         val on = track in picks
-        TrackLine(track, marks.playing == track.key, modifier.row().toggleable(on, role = Role.Checkbox) { picks.toggle(track) }, about, wide) {
+        TrackLine(track, marks.playing == track.key, modifier.row().toggleable(on, role = Role.Checkbox) { picks.toggle(track) }, about, wide, said) {
             Box(Modifier.padding(horizontal = 14.dp)) { RadioMark(on) }
         }
         return
@@ -161,7 +167,7 @@ fun TrackRow(
             onClickLabel = stringResource(R.string.play), onLongClickLabel = stringResource(if (picks == null) R.string.more else R.string.pick),
             onLongClick = { picks?.begin(track) ?: run { menu = true } }, onClick = onPlay,
         ),
-        about, wide,
+        about, wide, said,
     ) {
         end()
         Box {
@@ -179,7 +185,9 @@ fun trackAbout(track: Track): String = facts(authorText(track), track.seconds?.l
 
 /** How a song looks in every list. */
 @Composable
-fun TrackLine(track: Track, playing: Boolean, modifier: Modifier, about: String = trackAbout(track), wide: Boolean = false, end: @Composable RowScope.() -> Unit = {}) {
+fun TrackLine(
+    track: Track, playing: Boolean, modifier: Modifier, about: String = trackAbout(track), wide: Boolean = false, said: AnnotatedString? = null, end: @Composable RowScope.() -> Unit = {},
+) {
     val colors = MaterialTheme.colorScheme
     Row(modifier.heightIn(min = if (wide) 88.dp else 64.dp), verticalAlignment = Alignment.CenterVertically) {
         if (wide) {
@@ -203,6 +211,7 @@ fun TrackLine(track: Track, playing: Boolean, modifier: Modifier, about: String 
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            said?.let { Text(it, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall.anyScript(), maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
         end()
     }
