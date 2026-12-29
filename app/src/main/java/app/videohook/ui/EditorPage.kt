@@ -76,7 +76,7 @@ private data class Deleting(val title: Int, val about: Int?, val delete: () -> U
 
 /** The videos that are being made, and the templates to begin others with. */
 @Composable
-fun EditorPage(projects: List<Project>, styles: List<Style>, padding: PaddingValues, actions: EditorActions, favorites: List<String> = emptyList()) {
+fun EditorPage(projects: List<Project>, styles: List<Style>, padding: PaddingValues, actions: EditorActions, favorites: List<String> = emptyList(), tabs: @Composable () -> Unit = {}) {
     var chosen by rememberSaveable { mutableStateOf(Group.ALL) }
     var words by rememberSaveable { mutableStateOf<String?>(null) }
     var shown by rememberSaveable { mutableStateOf<String?>(null) }
@@ -98,8 +98,9 @@ fun EditorPage(projects: List<Project>, styles: List<Style>, padding: PaddingVal
         whole("title") {
             PageTitle(stringResource(R.string.page_editor), R.string.editor_search, words, onWords = { words = it })
         }
+        if (words == null) whole("tabs", tabs)
         // Someone who searches wants to see templates, and has a keyboard over half of the screen.
-        if (words == null) whole("new") { New(actions.onNew) }
+        if (words == null) whole("new") { NewCard(R.string.editor_new, R.string.editor_new_about, onClick = actions.onNew) }
         if (words == null && projects.isNotEmpty()) {
             whole("projects") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -158,19 +159,19 @@ fun EditorPage(projects: List<Project>, styles: List<Style>, padding: PaddingVal
     }
 }
 
-private fun LazyGridScope.whole(key: String, content: @Composable () -> Unit) = item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+internal fun LazyGridScope.whole(key: String, content: @Composable () -> Unit) = item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
 
 @Composable
-private fun New(onClick: () -> Unit) {
+internal fun NewCard(title: Int, about: Int, icon: Int = R.drawable.ic_add, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(onClick = onClick, shape = RoundedCornerShape(18.dp), color = colors.surface, border = BorderStroke(1.dp, colors.outlineVariant)) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.size(46.dp).background(colors.primary, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_add), null, tint = colors.onPrimary)
+                Icon(painterResource(icon), null, tint = colors.onPrimary)
             }
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.editor_new), style = MaterialTheme.typography.titleSmall)
-                Text(stringResource(R.string.editor_new_about), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(about), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
     }
@@ -179,7 +180,7 @@ private fun New(onClick: () -> Unit) {
 @Composable
 private fun Own(project: Project, onOpen: () -> Unit, onRemove: () -> Unit) {
     val untitled = stringResource(R.string.editor_untitled)
-    val name = project.name.ifEmpty { project.words.firstOrNull { it.text.isNotBlank() }?.text?.replace('\n', ' ') ?: untitled }
+    val name = project.called.ifEmpty { untitled }
     Column(Modifier.width(92.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onOpen)) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.75f).clip(RoundedCornerShape(12.dp))) {
             project.clips.firstOrNull()?.let { ClipPicture(it, Modifier.fillMaxSize()) }

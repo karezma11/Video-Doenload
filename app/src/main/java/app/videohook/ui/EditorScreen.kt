@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.videohook.R
 import app.videohook.edit.Project
+import app.videohook.edit.SongTemplate
 import app.videohook.edit.Style
 import app.videohook.edit.Template
 
@@ -76,7 +77,20 @@ enum class Tool(val icon: Int, val title: Int) {
     SPEED(R.drawable.ic_speed, R.string.tool_speed),
     MOTION(R.drawable.ic_motion, R.string.tool_motion),
     SHAPE(R.drawable.ic_shape, R.string.tool_shape),
+
+    // Only a photo with a song has these.
+    SCENE(R.drawable.ic_vinyl, R.string.tool_scene),
+    SONG(R.drawable.ic_note, R.string.tool_song),
+    VERSE(R.drawable.ic_lyrics, R.string.tool_verse),
+    RIPPLE(R.drawable.ic_equalizer, R.string.tool_ripple),
+    PHOTO(R.drawable.ic_image, R.string.tool_photo),
 }
+
+/** The tools for this project, the most important first. */
+internal val Project.tools: List<Tool> get() = if (songPhoto == null) CLIP_TOOLS else SONG_TOOLS
+
+private val CLIP_TOOLS = Tool.entries.filter { it < Tool.SCENE }
+private val SONG_TOOLS = listOf(Tool.TEMPLATES, Tool.SONG, Tool.VERSE, Tool.SCENE, Tool.RIPPLE, Tool.SPARKS, Tool.MOTION, Tool.PHOTO, Tool.LOOK, Tool.WORDS, Tool.LAYERS, Tool.FRAME, Tool.SHAPE)
 
 data class EditorState(
     val project: Project,
@@ -107,6 +121,11 @@ data class EditorState(
     val broken: Boolean = false,
     /** Another video is being saved, for which the preview waits. */
     val held: Boolean = false,
+    /** The words of the song are being looked for, and what came of that when it needs to be said. */
+    val looking: Boolean = false,
+    val verseNews: Int? = null,
+    /** Nobody was found in the photo, so nobody can move before the rest of it. */
+    val nobody: Boolean = false,
 )
 
 class EditorScreenActions(
@@ -160,6 +179,9 @@ class EditorScreenActions(
     val onStyle: (Style) -> Unit = {},
     val onKeep: (name: String) -> Unit = {},
     val onSong: () -> Unit = {},
+    val onSongTemplate: (SongTemplate) -> Unit = {},
+    /** Looks for the words of the song. */
+    val onVerse: () -> Unit = {},
     val onBeat: (Boolean) -> Unit = {},
 )
 
@@ -191,11 +213,11 @@ fun EditorScreen(state: EditorState, styles: List<Style>, position: () -> Long, 
                 }
                 if (!typing) {
                     PlayRow(state, position, actions)
-                    Strip(state, actions)
+                    if (project.songPhoto == null) Strip(state, actions)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Box(Modifier.height(panel).widthIn(max = 640.dp).fillMaxWidth()) { Panel(state, styles, favorites, position, actions) }
-                if (!typing) Tools(state.tool, actions.onTool)
+                if (!typing) ToolRow(project.tools, state.tool, { it.icon }, { it.title }, actions.onTool)
             }
         }
     }
@@ -291,27 +313,28 @@ private fun Strip(state: EditorState, actions: EditorScreenActions) {
     }
 }
 
+/** The buttons at the bottom that choose what the panel offers. */
 @Composable
-private fun Tools(tool: Tool, onTool: (Tool) -> Unit) {
+internal fun <T> ToolRow(tools: List<T>, chosen: T, icon: (T) -> Int, title: (T) -> Int, onTool: (T) -> Unit) {
     val colors = MaterialTheme.colorScheme
     HorizontalDivider(color = colors.outlineVariant)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.Center) {
-        Tool.entries.forEach { entry ->
-            val tint = if (entry == tool) colors.primary else colors.onSurfaceVariant
+        tools.forEach { entry ->
+            val tint = if (entry == chosen) colors.primary else colors.onSurfaceVariant
             Column(
                 Modifier.widthIn(min = 66.dp).heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Tab) { onTool(entry) }
-                    .semantics { selected = entry == tool }.padding(horizontal = 6.dp),
+                    .semantics { selected = entry == chosen }.padding(horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
-                Icon(painterResource(entry.icon), null, Modifier.size(22.dp), tint = tint)
-                Text(stringResource(entry.title), Modifier.padding(top = 3.dp), color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                Icon(painterResource(icon(entry)), null, Modifier.size(22.dp), tint = tint)
+                Text(stringResource(title(entry)), Modifier.padding(top = 3.dp), color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
         }
     }
 }
 
 @Composable
-private fun Waiting(text: Int) {
+internal fun Waiting(text: Int) {
     Row(
         Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xE610181B)).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import app.videohook.R
+import app.videohook.data.PhonePhotos
 import app.videohook.data.PhoneVideos
 import app.videohook.data.SongCovers
 import app.videohook.data.Thumbs
@@ -112,7 +113,7 @@ internal object Pictures {
         ensureActive()
         try {
             val image = when {
-                isCover(source) -> SongCovers.load(context, source, if (large) 640 else if (PhoneVideos.isVideo(source)) 320 else 168)
+                isCover(source) -> SongCovers.load(context, source, if (large) 640 else if (PhoneVideos.isVideo(source) || PhonePhotos.isPhoto(source)) 320 else 168)
                 source.startsWith("http") -> Thumbs.decode(Web.read(source))
                 else -> Thumbs.decode(File(source.toUri().path!!).readBytes())
             }

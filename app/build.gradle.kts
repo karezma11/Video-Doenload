@@ -28,8 +28,8 @@ android {
         applicationId = "app.videohook"
         minSdk = 24
         targetSdk = 35
-        versionCode = 15
-        versionName = "2.0.0"
+        versionCode = 16
+        versionName = "2.4.0"
         externalNativeBuild {
             cmake {
                 // Phones of the coming years read memory in larger pages, for which libraries have to be laid out.
@@ -80,6 +80,8 @@ android {
     packaging {
         // yt-dlp's Python, FFmpeg and QuickJS run as programs, so they must be real files on disk.
         jniLibs.useLegacyPackaging = true
+        // The models run on the processor, not on the graphics chip.
+        jniLibs.excludes += "**/libLiteRtClGlAccelerator.so"
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 
@@ -148,7 +150,10 @@ dependencies {
     implementation(libs.taglib)
     implementation(libs.jcifs)
     implementation(libs.bouncycastle)
-    implementation(libs.litert)
+    implementation(libs.litert) {
+        // The app brings its models itself, so it doesn't need Google Play for them.
+        exclude(group = "com.google.android.play")
+    }
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)

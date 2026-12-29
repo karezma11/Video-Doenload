@@ -44,9 +44,10 @@ data class Tags(val title: String = "", val artist: String = "", val album: Stri
         suspend fun read(context: Context, address: String): Tags? = file(context, address, "r") { open -> TagLib.getMetadata(open(), false)?.let { of(it.propertyMap) } }
 
         /** The words that are written in the song itself. */
-        suspend fun lyrics(context: Context, address: String): String? = file(context, address, "r") { open ->
-            LYRICS.firstNotNullOfOrNull { name -> TagLib.getMetadataPropertyValues(open(), name)?.joinToString("\n")?.takeIf(String::isNotBlank) }
-        }
+        suspend fun lyrics(context: Context, address: String): String? = file(context, address, "r") { open -> TagLib.getMetadata(open(), false)?.let { lyrics(it.propertyMap) } }
+
+        /** The library could also be asked for one name only, but then it reads wrong memory in every song that doesn't have it, and the app can crash. */
+        internal fun lyrics(all: Map<String, Array<String>>): String? = LYRICS.firstNotNullOfOrNull { name -> all[name]?.joinToString("\n")?.takeIf(String::isNotBlank) }
 
         /**
          * Changes the file itself, so Android has to allow it first. A [cover] of null leaves the one it has. Tells

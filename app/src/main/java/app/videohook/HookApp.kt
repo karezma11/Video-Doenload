@@ -5,12 +5,14 @@ import android.content.Context
 import android.util.Log
 import androidx.core.net.toUri
 import androidx.media3.common.Player
+import app.videohook.album.Albums
 import app.videohook.data.DownloadItem
 import app.videohook.data.DownloadStore
 import app.videohook.data.History
 import app.videohook.data.LastQueue
 import app.videohook.data.LyricsFinder
 import app.videohook.data.OwnSubtitles
+import app.videohook.data.PhonePhotos
 import app.videohook.data.PhoneSongs
 import app.videohook.data.PhoneVideos
 import app.videohook.data.PlayCounts
@@ -32,6 +34,8 @@ import app.videohook.engine.Streams
 import app.videohook.lan.Computers
 import app.videohook.lan.Lan
 import app.videohook.lan.LanBrowser
+import app.videohook.photo.Kit
+import app.videohook.photo.Shots
 import app.videohook.player.Film
 import app.videohook.player.FilmDesk
 import app.videohook.player.Loudness
@@ -84,6 +88,8 @@ class HookApp : Application() {
         private set
     lateinit var videos: PhoneVideos
         private set
+    lateinit var photos: PhonePhotos
+        private set
     lateinit var lan: Lan
         private set
     lateinit var network: LanBrowser
@@ -110,6 +116,13 @@ class HookApp : Application() {
         private set
     lateinit var movies: MovieSaver
         private set
+    lateinit var shots: Shots
+        private set
+    lateinit var albums: Albums
+        private set
+
+    /** What the smarter tools for photos need. */
+    val kit by lazy { Kit(this, scope) }
     lateinit var similar: Similar
         private set
     lateinit var lyrics: LyricsFinder
@@ -176,6 +189,7 @@ class HookApp : Application() {
         finder = Finder(scope, look = streams::find, search = engine::search, list = engine::playlist)
         songs = PhoneSongs(this, scope)
         videos = PhoneVideos(this, scope)
+        photos = PhonePhotos(this, scope)
         val computers = Computers(File(filesDir, "computers.json"), scope)
         lan = Lan(computers)
         network = LanBrowser(lan, computers, scope)
@@ -190,6 +204,8 @@ class HookApp : Application() {
         loudness = Loudness(File(filesDir, "loudness.json"), scope) { Loudness.measure(this, it) }
         projects = Projects(File(filesDir, "edit"), scope)
         movies = MovieSaver(this)
+        shots = Shots(File(filesDir, "photos"), scope)
+        albums = Albums(File(filesDir, "albums"), scope)
         lyrics = LyricsFinder(File(filesDir, "lyrics"), inside = { if (it.stream) null else Tags.lyrics(this, it.address) })
         subtitles = Subtitles(scope, ask = { engine.captions(it, CAPTION_LANGUAGES) }, read = Web::text, own = OwnSubtitles(File(filesDir, "subtitles")), beside = ::wordsBeside)
         television = Television(this, scope, files = { TvFiles(this, streams, lan, it) }, words = { track -> subtitles.state.value.takeIf { it.track?.key == track.key }?.run { cues.map { it.copy(fromMs = (it.fromMs + delayMs).coerceAtLeast(0), toMs = (it.toMs + delayMs).coerceAtLeast(0)) } }.orEmpty() })

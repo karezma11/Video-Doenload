@@ -22,6 +22,24 @@ class Wave(private val parts: FloatArray) {
         return most
     }
 
+    /** Where the loudest [takeMs] of it begin, which is mostly where people sing along. */
+    fun loudest(takeMs: Long): Long {
+        val count = (takeMs / EACH_MS).toInt()
+        if (count >= parts.size) return 0
+        var sum = 0.0
+        for (at in 0 until count) sum += parts[at]
+        var most = sum
+        var best = 0
+        for (at in count until parts.size) {
+            sum += parts[at] - parts[at - count]
+            if (sum > most) {
+                most = sum
+                best = at - count + 1
+            }
+        }
+        return best.toLong() * EACH_MS
+    }
+
     companion object {
         const val EACH_MS = 40
 

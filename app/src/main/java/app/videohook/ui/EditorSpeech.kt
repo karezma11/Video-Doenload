@@ -94,6 +94,13 @@ private enum class Height(val y: Float, val title: Int) { TOP(0.14f, R.string.sp
 /** The font, the kind of letters, their color and their size. */
 @Composable
 internal fun Lettering(words: Words, onSettle: () -> Unit, onChange: (topic: String?, change: (Words) -> Words) -> Unit) {
+    Letters(words, onChange)
+    Level(R.string.words_size, percent(words.size / 0.1f), words.size, Words.SIZES, onSettle) { size -> onChange("size") { it.copy(size = size) } }
+}
+
+/** The same without the size. */
+@Composable
+internal fun Letters(words: Words, onChange: (topic: String?, change: (Words) -> Words) -> Unit) {
     Heading(R.string.words_font)
     Row(Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val abc = stringResource(R.string.words_font_sample)
@@ -102,7 +109,6 @@ internal fun Lettering(words: Words, onSettle: () -> Unit, onChange: (topic: Str
     Heading(R.string.words_style)
     Chips(Ink.entries, words.ink, { it.title }) { ink -> onChange(null) { it.copy(ink = ink) } }
     Colors(R.string.words_color, INKS, words.color) { color -> onChange(null) { it.copy(color = color) } }
-    Level(R.string.words_size, percent(words.size / 0.1f), words.size, Words.SIZES, onSettle) { size -> onChange("size") { it.copy(size = size) } }
 }
 
 /** While speech is written down. How long that takes only shows after the first part of it. */

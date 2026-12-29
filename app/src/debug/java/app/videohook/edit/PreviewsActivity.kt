@@ -74,7 +74,7 @@ class PreviewsActivity : Activity() {
         }
         val width = WIDTH
         val height = (WIDTH / project.shape.ratio / 2).toInt() * 2
-        val cards = Projector(this).cards(project, WIDTH * 2f / project.shape.width)
+        val cards = kotlinx.coroutines.runBlocking { Projector(this@PreviewsActivity).cards(project, WIDTH * 2f / project.shape.width) }
         val stage = Stage(project, project.starts.map { it * 1000 }.toLongArray(), cards, width, height, smooth = true)
         val program = stage.toGlShaderProgram(this, false)
         var drawn: GlTextureInfo? = null

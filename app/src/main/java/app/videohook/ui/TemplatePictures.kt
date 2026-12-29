@@ -102,7 +102,7 @@ fun ClipPicture(clip: Clip, modifier: Modifier = Modifier) {
 @Composable
 fun ProjectPicture(project: Project, clip: Clip?, modifier: Modifier = Modifier, words: Boolean = true) {
     val context = LocalContext.current
-    val picture by produceState<ImageBitmap?>(null, project.shape, project.look, project.strength, project.frame, project.sparks, project.words, clip?.address, clip?.fromMs, clip?.dress) {
+    val picture by produceState<ImageBitmap?>(null, project.shape, project.look, project.strength, project.frame, project.sparks, project.words, project.songPhoto, clip?.address, clip?.fromMs, clip?.dress) {
         value = Stills.sketch(context, project, clip?.let { Stills.of(context, it) }, words = words).asImageBitmap()
     }
     Box(modifier.background(MaterialTheme.colorScheme.secondaryContainer)) {

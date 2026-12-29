@@ -154,14 +154,14 @@ private fun SoundChoices(sound: Sound, index: Int, now: Long, actions: EditorScr
 internal fun CleanRow(on: Boolean, onChange: (Boolean) -> Unit) = SwitchRow(R.string.noise_clean, R.string.noise_clean_about, on, onChange, sides = 0.dp)
 
 @Composable
-private fun Fades(inMs: Long, outMs: Long, longest: Long, onSettle: () -> Unit, onIn: (Long) -> Unit, onOut: (Long) -> Unit) {
+internal fun Fades(inMs: Long, outMs: Long, longest: Long, onSettle: () -> Unit, onIn: (Long) -> Unit, onOut: (Long) -> Unit) {
     fun tenths(seconds: Float) = (seconds * 10).roundToInt() * 100L
     Level(R.string.sound_fade_in, preciseText(inMs), inMs / 1000f, 0f..longest / 1000f, onSettle) { onIn(tenths(it)) }
     Level(R.string.sound_fade_out, preciseText(outMs), outMs / 1000f, 0f..longest / 1000f, onSettle) { onOut(tenths(it)) }
 }
 
 @Composable
-private fun Named(name: String, onChoose: (() -> Unit)?, remove: Int, onRemove: () -> Unit) {
+internal fun Named(name: String, onChoose: (() -> Unit)?, remove: Int?, onRemove: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface).then(if (onChoose == null) Modifier else Modifier.clickable(onClick = onChoose))
             .heightIn(min = 52.dp).padding(start = 14.dp, end = 4.dp),
@@ -172,7 +172,7 @@ private fun Named(name: String, onChoose: (() -> Unit)?, remove: Int, onRemove: 
             name.ifEmpty { stringResource(R.string.editor_untitled) }, Modifier.weight(1f).padding(horizontal = 12.dp),
             style = MaterialTheme.typography.titleSmall.anyScript(), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        Action(R.drawable.ic_trash, remove, onClick = onRemove)
+        if (remove != null) Action(R.drawable.ic_trash, remove, onClick = onRemove)
     }
 }
 

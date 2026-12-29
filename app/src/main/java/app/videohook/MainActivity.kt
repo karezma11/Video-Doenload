@@ -74,6 +74,7 @@ import app.videohook.data.Lyrics
 import app.videohook.data.PhoneFiles
 import app.videohook.data.PhoneGallery
 import app.videohook.data.PhoneMusic
+import app.videohook.data.PhonePhotos
 import app.videohook.data.PhoneSongs
 import app.videohook.data.PhoneVideos
 import app.videohook.data.Playlist
@@ -103,6 +104,10 @@ import app.videohook.ui.DeleteDialog
 import app.videohook.ui.Dial
 import app.videohook.ui.DownloadsActions
 import app.videohook.ui.DownloadsPage
+import app.videohook.ui.AlbumsActions
+import app.videohook.ui.AlbumsPage
+import app.videohook.album.PageLayout
+import app.videohook.ui.EditTab
 import app.videohook.ui.EditorActions
 import app.videohook.ui.EditorPage
 import app.videohook.ui.FilmActions
@@ -123,6 +128,8 @@ import app.videohook.ui.Notes
 import app.videohook.ui.NotesActions
 import app.videohook.ui.Page
 import app.videohook.ui.Pages
+import app.videohook.ui.PhotosActions
+import app.videohook.ui.PhotosPage
 import app.videohook.ui.Pictures
 import app.videohook.ui.PlayerActions
 import app.videohook.ui.PlayerExtras
@@ -131,6 +138,7 @@ import app.videohook.ui.PrivateDialog
 import app.videohook.ui.SettingsActions
 import app.videohook.ui.SettingsPage
 import app.videohook.ui.SpeechModelSheet
+import app.videohook.ui.Tabs
 import app.videohook.ui.TagsEdit
 import app.videohook.ui.TagsSheet
 import app.videohook.ui.TrackActions
@@ -184,6 +192,21 @@ class MainActivity : ComponentActivity() {
         if (answers.values.none { it } && SystemClock.elapsedRealtime() - askedAt < 500) openAppSettings()
         app.videos.refresh()
     }
+    private val askForPhotos = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
+        if (answers.values.none { it } && SystemClock.elapsedRealtime() - askedAt < 500) openAppSettings()
+        app.photos.refresh()
+    }
+    private val choosePhotoToSing = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let { photo -> startActivity(EditorActivity.sing(this, photo)) } }
+    private val choosePhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let { photo -> startActivity(PhotoActivity.begin(this, photo)) } }
+    private val chooseForAlbum = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(AlbumActivity.MOST)) { photos ->
+        if (photos.isNotEmpty()) startActivity(AlbumActivity.begin(this, photos))
+    }
+    private val chooseForCollage = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PageLayout.MOST)) { photos ->
+        if (photos.size > 1) startActivity(AlbumActivity.begin(this, photos, isCollage = true)) else if (photos.isNotEmpty()) Toast.makeText(this, R.string.collage_few, Toast.LENGTH_LONG).show()
+    }
+    private val choosePhotos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PhotoBatchActivity.MOST)) { photos ->
+        if (photos.isNotEmpty()) startActivity(PhotoBatchActivity.begin(this, photos))
+    }
     private val openCaptions = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(::useCaptions) }
 
     /** Videos that are about to go to the private folder. */
@@ -212,6 +235,7 @@ class MainActivity : ComponentActivity() {
     private var restoring = false
 
     private var page by mutableStateOf(Page.HOME)
+    private var editTab by mutableStateOf(EditTab.VIDEO)
     private var place by mutableStateOf<MusicPlace?>(null)
     private var videoPlace by mutableStateOf<VideoPlace?>(null)
 
@@ -240,6 +264,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState != null) {
             page = Page.entries[savedInstanceState.getInt(PAGE)]
+            editTab = EditTab.entries[savedInstanceState.getInt(EDIT_TAB)]
             place = MusicPlace.restore(savedInstanceState.getString(PLACE))
             videoPlace = VideoPlace.restore(savedInstanceState.getString(VIDEO_PLACE))
             savedInstanceState.getStringArray(WANTED)?.let { (template, style) -> wanted = template to style }
@@ -360,6 +385,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(PAGE, page.ordinal)
+        outState.putInt(EDIT_TAB, editTab.ordinal)
         outState.putStringArray(WANTED, arrayOf(wanted.first, wanted.second))
         outState.putString(PLACE, place?.save())
         outState.putString(VIDEO_PLACE, videoPlace?.takeUnless { it.kind == VideoPlace.Kind.PRIVATE }?.save())
@@ -569,7 +595,21 @@ class MainActivity : ComponentActivity() {
                 val projects by app.projects.all.collectAsStateWithLifecycle()
                 val styles by app.projects.styles.collectAsStateWithLifecycle()
                 val favorites by app.projects.favorites.collectAsStateWithLifecycle()
-                EditorPage(projects, styles, padding, remember { editorActions() }, favorites)
+                val tabs = @Composable { Tabs(EditTab.entries.map { it.title }, editTab.ordinal) { editTab = EditTab.entries[it] } }
+                when (editTab) {
+                    EditTab.VIDEO -> EditorPage(projects, styles, padding, remember { editorActions() }, favorites, tabs)
+                    EditTab.PHOTOS -> {
+                        val shots by app.shots.all.collectAsStateWithLifecycle()
+                        val gallery by app.photos.gallery.collectAsStateWithLifecycle()
+                        LaunchedEffect(Unit) { app.photos.refresh() }
+                        PhotosPage(shots, gallery, { app.shots.thumb(it.id).toUri().toString() }, padding, remember { photosActions() }, tabs)
+                    }
+
+                    EditTab.ALBUMS -> {
+                        val albums by app.albums.all.collectAsStateWithLifecycle()
+                        AlbumsPage(albums, { app.albums.thumb(it.id).toUri().toString() }, padding, remember { albumsActions() }, tabs)
+                    }
+                }
             }
 
             Page.DOWNLOADS -> {
@@ -585,7 +625,8 @@ class MainActivity : ComponentActivity() {
                 val engine by app.engine.status.collectAsStateWithLifecycle()
                 val update by app.updater.state.collectAsStateWithLifecycle()
                 val speechModel by app.scribe.model.collectAsStateWithLifecycle()
-                SettingsPage(choices, engine, update, busyDownloading = items.any { it.isActive }, padding, remember { settingsActions() }, speech = speechModel == Scribe.Model.Ready)
+                val kit by app.kit.states.collectAsStateWithLifecycle()
+                SettingsPage(choices, engine, update, busyDownloading = items.any { it.isActive }, padding, remember { settingsActions() }, speech = speechModel == Scribe.Model.Ready, photoBytes = remember(kit) { app.kit.bytes })
             }
         }
     }
@@ -1001,6 +1042,27 @@ class MainActivity : ComponentActivity() {
         chooseFiles.launch(EditorActivity.EVERYTHING)
     }
 
+    private fun albumsActions() = AlbumsActions(
+        onNew = { chooseForAlbum.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onCollage = ::beginCollage, onOpen = { startActivity(AlbumActivity.open(this, it)) }, onRemove = app.albums::remove,
+    )
+
+    private fun beginCollage() = chooseForCollage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+
+    private fun photosActions() = PhotosActions(
+        onNew = { choosePhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onSong = { choosePhotoToSing.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onCollage = ::beginCollage,
+        onBatch = { choosePhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onShot = { startActivity(PhotoActivity.open(this, it)) },
+        onRemove = app.shots::remove,
+        onPhoto = { startActivity(PhotoActivity.begin(this, it.toUri())) },
+        onAllow = {
+            askedAt = SystemClock.elapsedRealtime()
+            askForPhotos.launch(PhonePhotos.PERMISSIONS)
+        },
+    )
+
     private fun editorActions() = EditorActions(
         onNew = { choose() },
         onTemplate = { choose(template = it.name) },
@@ -1125,6 +1187,7 @@ class MainActivity : ComponentActivity() {
         onUpdateApp = ::updateApp,
         onUpdateEngine = app::updateEngine,
         onForgetSpeech = app.scribe::forget,
+        onForgetPhotos = app.kit::forget,
         onBackup = {
             val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             pickFile { saveBackup.launch("video-hook-$day.json") }
@@ -1274,6 +1337,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val PAGE = "page"
+        private const val EDIT_TAB = "edit tab"
         private const val PLACE = "place"
         private const val VIDEO_PLACE = "video_place"
         private const val MOST_WATCHED = 20

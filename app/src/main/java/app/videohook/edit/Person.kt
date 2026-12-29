@@ -8,6 +8,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.GlProgram
 import androidx.media3.common.util.GlUtil
 import androidx.media3.common.util.UnstableApi
+import app.videohook.photo.Model
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -17,16 +18,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import org.tensorflow.lite.Interpreter
 
 /** Finds people in small pictures, on a thread of its own. Everything stays on the phone. */
 internal class PersonFinder(private val context: Context) {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "videohook:person") }
     private val colors = FloatArray(POINTS * 3)
-    private val found = FloatArray(POINTS)
-    private val input = ByteBuffer.allocateDirect(colors.size * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
-    private val output = ByteBuffer.allocateDirect(found.size * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
-    private var model: Interpreter? = null
+    private var model: Model? = null
 
     /** Nobody can be found, because the model doesn't work on this phone. */
     @Volatile var isBroken = false
@@ -50,33 +47,19 @@ internal class PersonFinder(private val context: Context) {
         } catch (e: RuntimeException) {
             // The library can't make sense of the model.
             giveUp(e)
-        } catch (e: UnsatisfiedLinkError) {
-            giveUp(e)
         }
         !isBroken
     }
 
     private fun look(picture: ByteBuffer, last: FloatArray, follows: Boolean) {
-        val model = model ?: open().also { model = it }
+        val model = model ?: Model(context, MODEL).also { model = it }
         val began = SystemClock.elapsedRealtime()
         for (at in 0 until POINTS) for (color in 0 until 3) colors[at * 3 + color] = (picture.get(at * 4 + color).toInt() and 255) / 255f
-        input.asFloatBuffer().put(colors)
-        input.rewind()
-        output.rewind()
-        model.run(input, output)
-        output.rewind()
-        output.asFloatBuffer().get(found)
+        val found = model(colors)[0]
         if (follows) steady(found, last)
         found.copyInto(last)
         for (at in 0 until POINTS) picture.put(at * 4 + 3, (found[at] * 255).roundToInt().toByte())
         tookMs = SystemClock.elapsedRealtime() - began
-    }
-
-    private fun open(): Interpreter {
-        val file = context.assets.open("person/selfie_segmenter.tflite").use { it.readBytes() }
-        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
-        // One of the model's steps is only known to XNNPACK.
-        return Interpreter(ByteBuffer.allocateDirect(file.size).order(ByteOrder.nativeOrder()).put(file), Interpreter.Options().setNumThreads(threads).setUseXNNPACK(true))
     }
 
     private fun giveUp(cause: Throwable) {
@@ -90,6 +73,8 @@ internal class PersonFinder(private val context: Context) {
     }
 
     companion object {
+        const val MODEL = "person/selfie_segmenter.tflite"
+
         /** How wide and high the pictures are that the model knows. */
         const val SIDE = 256
         private const val POINTS = SIDE * SIDE

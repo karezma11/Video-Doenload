@@ -20,7 +20,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** How large a video is shown, next to the size that just fits, and which part of it. */
-class Zoom {
+class Zoom(private val most: Float = MOST) {
     var scale by mutableFloatStateOf(1f)
         private set
     var shift by mutableStateOf(Offset.Zero)
@@ -47,7 +47,7 @@ class Zoom {
 
     /** What is between the fingers at [center] stays there. */
     fun pinch(by: Float, pan: Offset, center: Offset) {
-        val next = (scale * by).coerceIn(1f, MOST)
+        val next = (scale * by).coerceIn(1f, most)
         val from = center - Offset(space.width / 2, space.height / 2)
         shift = inside(from - (from - shift) * (next / scale) + pan, next)
         scale = next

@@ -15,6 +15,7 @@ import app.videohook.data.SavedFile
 import app.videohook.data.Settings
 import app.videohook.data.Status
 import app.videohook.data.Tags
+import app.videohook.edit.Bands
 import app.videohook.edit.Gif
 import app.videohook.edit.Importer
 import app.videohook.edit.Project
@@ -117,16 +118,14 @@ class MovieSaver(private val app: HookApp) {
 
     private fun progress(done: Float) = _work.update { it?.copy(done = done) }
 
-    fun nameOf(project: Project): String {
-        val words = project.name.ifEmpty { project.words.firstOrNull { it.text.isNotBlank() }?.text.orEmpty() }.replace(Regex("\\s+"), " ").trim()
-        return words.take(60).ifEmpty { Settings.applied(app).getString(R.string.editor_untitled) }
-    }
+    fun nameOf(project: Project): String = project.called.take(60).ifEmpty { Settings.applied(app).getString(R.string.editor_untitled) }
 
     @OptIn(UnstableApi::class)
     private suspend fun write(project: Project, part: Float, file: File, onProgress: (Float) -> Unit) {
-        val projector = Projector(app)
+        val projector = Projector(app, app.kit)
         val cards = withContext(Dispatchers.Default) { projector.cards(project, part) }
-        Cutter(app).write(projector.film(project, part, smooth = false, cards).composition, file, onProgress)
+        val bands = project.songPhoto?.let { project.song?.let { song -> Bands.of(app, song, project.lengthMs) } }
+        Cutter(app).write(projector.film(project, part, smooth = false, cards, bands).composition, file, onProgress)
     }
 
     private suspend fun movie(project: Project, quality: Quality, folder: File): SavedFile {
