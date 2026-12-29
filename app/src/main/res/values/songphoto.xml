@@ -19,7 +19,6 @@
     <string name="song_w_remembrance">Never forgotten</string>
     <string name="song_w_always">Always in our hearts</string>
     <string name="song_w_days">Days to remember</string>
-    <string name="song_photo">Photo with a song</string>
     <string name="song_photo_pick">Choose a song to begin</string>
     <string name="song_photo_pick_about">You will hear it with the photo, and can choose which part of it.</string>
     <string name="tool_scene">Scene</string>
@@ -28,7 +27,6 @@
     <string name="tool_ripple">Wave</string>
     <string name="tool_photo">Photo</string>
     <string name="song_scene_all">All</string>
-    <string name="song_scenes">What holds the photo</string>
     <string name="song_length">Length of the video</string>
     <string name="song_length_seconds">%1$s seconds</string>
     <string name="song_length_own">Another length</string>
@@ -65,8 +63,6 @@
     <string name="verse_late">Earlier or later</string>
     <string name="verse_size">Size of the lyrics</string>
     <string name="verse_up">How far up</string>
-    <string name="verse_color">Color of the lyrics</string>
-    <string name="song_seconds">%1$s s</string>
     <string name="song_depth">People before the background</string>
     <string name="song_depth_about">People and background move on their own, so that the photo looks deep. Works in scenes that fill the screen.</string>
     <string name="song_depth_nobody">No person was found in this photo.</string>

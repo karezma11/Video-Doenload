@@ -106,7 +106,7 @@ internal object Exporter {
         try {
             val old = from().use(::ExifInterface)
             val facts = FACTS.mapNotNull { fact -> old.getAttribute(fact)?.let { fact to it } }.ifEmpty { return }
-            ExifInterface(to).run {
+            ExifInterface(to.path).run {
                 facts.forEach { (fact, value) -> setAttribute(fact, value) }
                 saveAttributes()
             }

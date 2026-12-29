@@ -266,7 +266,7 @@ class AlbumModel(application: Application) : AndroidViewModel(application) {
         val album = undo?.now ?: return
         if (albums[id]?.copy(changedAt = 0) == album.copy(changedAt = 0) && albums.thumb(id).exists()) return
         albums.save(album)
-        app.scope.launch { drawFinal(album)?.let { albums.save(album, it) } }
+        app.scope.launch { drawFinal(album)?.let { albums.saveThumb(id, it) } }
     }
 
     private suspend fun drawFinal(album: Album): Bitmap? = withContext(Dispatchers.Default) {

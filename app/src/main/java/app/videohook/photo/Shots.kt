@@ -86,7 +86,9 @@ class Shots(private val folder: File, private val scope: CoroutineScope) {
         if (picture != null) scope.launch(Dispatchers.IO) { keepThumb(shot.id, picture) }
     }
 
-    private fun keepThumb(id: String, picture: Bitmap) {
+    /** Keeps a small [picture] of what became of a photo. It comes later than the photo, which may be gone by then. */
+    fun keepThumb(id: String, picture: Bitmap) {
+        if (get(id) == null) return
         try {
             val small = Photos.shrunk(picture, THUMB)
             thumb(id).outputStream().use { small.compress(if (small.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 88, it) }

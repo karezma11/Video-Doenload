@@ -615,7 +615,7 @@ class PhotoModel(application: Application) : AndroidViewModel(application) {
         if (picture == null) app.scope.launch(Dispatchers.Default) {
             val shot = undo.now
             try {
-                shots.save(shot, studio(shot).show(shot, Photos.shrunk(base, QUICK)))
+                shots.keepThumb(shot.id, studio(shot).show(shot, Photos.shrunk(base, QUICK)))
             } catch (e: OutOfMemoryError) {
                 Log.w("PhotoModel", "No small picture", e)
             }

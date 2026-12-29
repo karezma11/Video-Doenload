@@ -2,10 +2,10 @@ package app.videohook.album
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.Log
 import android.util.LruCache
-import android.media.ExifInterface
 import app.videohook.data.JsonFile
 import app.videohook.data.mapObjects
 import app.videohook.data.toJsonArray
@@ -64,7 +64,7 @@ class Albums(private val folder: File, private val scope: CoroutineScope) {
     }
 
     private fun takenAt(file: File): Long? = try {
-        val facts = ExifInterface(file)
+        val facts = ExifInterface(file.path)
         (facts.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: facts.getAttribute(ExifInterface.TAG_DATETIME))?.let { SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).parse(it)?.time }?.takeIf { it > 0 }
     } catch (_: IOException) {
         null
@@ -83,14 +83,15 @@ class Albums(private val folder: File, private val scope: CoroutineScope) {
         null
     }
 
-    fun save(album: Album, cover: Bitmap? = null) {
+    fun save(album: Album) {
         val saved = album.copy(changedAt = System.currentTimeMillis())
         _all.update { all -> listOf(saved) + all.filter { it.id != album.id } }
         write()
-        if (cover != null) scope.launch(Dispatchers.IO) { keepThumb(album.id, cover) }
     }
 
-    private fun keepThumb(id: String, picture: Bitmap) {
+    /** Keeps a small [picture] of the first page. It comes later than the album, which may be gone or changed again by then. */
+    suspend fun saveThumb(id: String, picture: Bitmap) = withContext(Dispatchers.IO) {
+        if (get(id) == null) return@withContext
         try {
             thumb(id).outputStream().use { Photos.shrunk(picture, THUMB).compress(Bitmap.CompressFormat.JPEG, 88, it) }
             // Whoever shows it finds out that it changed.

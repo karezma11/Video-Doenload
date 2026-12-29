@@ -19,7 +19,6 @@
     <string name="song_w_remembrance">ذكرى لا تغيب</string>
     <string name="song_w_always">في القلب دائمًا</string>
     <string name="song_w_days">أيام لا تُنسى</string>
-    <string name="song_photo">أغنية على صورة</string>
     <string name="song_photo_pick">اختر أغنية لتبدأ</string>
     <string name="song_photo_pick_about">ستسمعها مع الصورة، ويمكنك اختيار الجزء المناسب منها.</string>
     <string name="tool_scene">المشهد</string>
@@ -28,7 +27,6 @@
     <string name="tool_ripple">الموجة</string>
     <string name="tool_photo">الصورة</string>
     <string name="song_scene_all">الكل</string>
-    <string name="song_scenes">شكل المشهد</string>
     <string name="song_length">مدة الفيديو</string>
     <string name="song_length_seconds">%1$s ثانية</string>
     <string name="song_length_own">مدة أخرى</string>
@@ -65,8 +63,6 @@
     <string name="verse_late">تقديم الكلمات أو تأخيرها</string>
     <string name="verse_size">حجم الكلمات</string>
     <string name="verse_up">ارتفاع الكلمات</string>
-    <string name="verse_color">لون الكلمات</string>
-    <string name="song_seconds">%1$s ث</string>
     <string name="song_depth">الشخص أمام الخلفية</string>
     <string name="song_depth_about">يتحرك الشخص والخلفية كلٌّ على حدة، فتبدو الصورة ذات عمق. تعمل مع المشاهد التي تملأ الشاشة.</string>
     <string name="song_depth_nobody">لم نجد شخصًا في هذه الصورة.</string>

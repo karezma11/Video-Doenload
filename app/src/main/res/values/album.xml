@@ -18,7 +18,6 @@
     <string name="album_bringing">Copying the photos: %1$s of %2$s</string>
     <string name="album_no_photos">These photos can\'t be opened.</string>
     <string name="album_page_of">%1$s of %2$s</string>
-    <string name="album_page">Page %1$s</string>
     <string name="album_cover">Cover</string>
     <string name="album_next">Next page</string>
     <string name="album_previous">Previous page</string>
