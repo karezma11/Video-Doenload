@@ -172,6 +172,15 @@ class NotesScreensTest : ScreenTest() {
     }
 
     @Test
+    fun `saving ends the correction, also when nothing is different in the end`() {
+        text(recordings[4], Notes(texts))
+        compose.onNodeWithContentDescription("تعديل النص").performClick()
+        compose.onNodeWithText("تمام شكرًا").performTextReplacement("تمام شكرًا ")
+        compose.onNodeWithText("حفظ").performClick()
+        compose.onNodeWithContentDescription("تعديل النص").assertIsDisplayed()
+    }
+
+    @Test
     fun `going back keeps the changes, and the cross forgets them`() {
         text(recordings[4], Notes(texts))
         compose.onNodeWithContentDescription("تعديل النص").performClick()

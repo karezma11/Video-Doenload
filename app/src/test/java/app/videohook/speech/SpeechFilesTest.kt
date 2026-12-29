@@ -88,6 +88,20 @@ class SpeechFilesTest {
         assertTrue(loudness(Thinner(48_000).thin(tone(48_000, 48_000, 12_000.0))) < 0.01)
     }
 
+    @Test
+    fun `what is missing in a file is counted too, so that words keep their time`() {
+        fun Places.given(vararg parts: Pair<Int, Long>) = parts.map { (count, atMs) -> place(count, atMs * 1000).let { Triple(missing.toInt(), it.first, it.last + 1) } }
+        // The sound begins half a second after the picture, and has a hole of 200 ms. A few milliseconds don't matter.
+        assertEquals(
+            listOf(Triple(500, 0, 100), Triple(0, 0, 100), Triple(200, 0, 100), Triple(0, 0, 100)),
+            Places(0, Long.MAX_VALUE / 2, 1_000).given(100 to 500L, 100 to 610L, 100 to 900L, 100 to 1_000L),
+        )
+        // Only a part of the file is wanted. What comes before it is not missing, but a hole at its beginning is.
+        assertEquals(listOf(Triple(0, 0, 0), Triple(0, 50, 100), Triple(0, 0, 100), Triple(0, 0, 30)), Places(150_000, 330_000, 1_000).given(100 to 0L, 100 to 100L, 100 to 200L, 100 to 300L))
+        assertEquals(listOf(Triple(0, 0, 0), Triple(100, 0, 100)), Places(150_000, 900_000, 1_000).given(100 to 0L, 100 to 250L))
+        assertEquals(listOf(Triple(0, 0, 100), Triple(0, 0, 0)), Places(0, 100_000, 1_000).given(100 to 0L, 100 to 100L))
+    }
+
     // Words
 
     @Test
@@ -170,6 +184,7 @@ class SpeechFilesTest {
         answers.set(1)
         assertThrows(IOException::class.java) { fetch(target) }
         val first = asked.single()
+        assertEquals(first.last - first.first + 1L, Fetcher("", content.size.toLong(), sha256, target).arrived())
         asked.clear()
         answers.set(Int.MAX_VALUE)
         val progress = fetch(target)

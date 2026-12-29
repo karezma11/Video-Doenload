@@ -34,7 +34,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +91,11 @@ class NotesActions(
     val position: () -> Long = { 0 },
 )
 
+private val CHANGES = listSaver<SnapshotStateMap<Int, String>, Any>(
+    save = { it.toMap().flatMap { (index, text) -> listOf(index, text) } },
+    restore = { saved -> mutableStateMapOf<Int, String>().apply { saved.chunked(2).forEach { (index, text) -> put(index as Int, text as String) } } },
+)
+
 /** What was said in a [recording]. Touching a paragraph plays it. */
 @Composable
 fun NotesPage(recording: Song, notes: Notes, playing: Boolean, padding: PaddingValues, actions: NotesActions, onBack: () -> Unit) {
@@ -96,8 +103,9 @@ fun NotesPage(recording: Song, notes: Notes, playing: Boolean, padding: PaddingV
     val text = notes.texts?.get(recording.address)
     val paragraphs = remember(text) { text?.words.orEmpty().paragraphs() }
     val before = notes.writing.before(recording.address)
-    var editing by remember(text) { mutableStateOf(false) }
-    val changes = remember(text) { mutableStateMapOf<Int, String>() }
+    // Kept when another page is looked at in between.
+    var editing by rememberSaveable(recording.address) { mutableStateOf(false) }
+    val changes = rememberSaveable(recording.address, saver = CHANGES) { mutableStateMapOf<Int, String>() }
     var asking by rememberSaveable { mutableStateOf(false) }
     val heard by produceState(-1, playing, paragraphs) {
         value = -1
@@ -108,7 +116,10 @@ fun NotesPage(recording: Song, notes: Notes, playing: Boolean, padding: PaddingV
     }
 
     fun save() {
-        if (changes.isEmpty()) editing = false else text?.let { actions.onKeep(it.corrected(changes)) }
+        val new = text?.takeIf { changes.isNotEmpty() }?.corrected(changes)
+        changes.clear()
+        editing = false
+        new?.let(actions.onKeep)
     }
     // Nobody wants to lose what they typed. Only there while it is needed, so that it comes before the way back to the list.
     if (editing) BackHandler(LocalInFront.current, ::save)
@@ -225,15 +236,17 @@ private fun Progress(notes: Notes, before: Int?, onStop: () -> Unit) {
     val coming = notes.model as? Scribe.Model.Coming
     val waits = before != null && before > 0
     val done = if (coming != null) coming.done else if (waits) 0f else notes.writing.done
+    // Most recordings are heard in one go, and nobody knows how far that is.
+    val unknown = done == 0f && !waits
     fun recordings(count: Int) = resources.getQuantityString(R.plurals.recordings_count, count, count.toString())
     Surface(Modifier.column().padding(bottom = 16.dp), shape = RoundedCornerShape(16.dp)) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(if (coming != null) R.string.notes_getting_model else if (waits) R.string.notes_waiting else R.string.notes_working), style = MaterialTheme.typography.titleSmall)
-                LineProgress(done, moving = !waits)
+                LineProgress(done.takeUnless { unknown }, moving = !waits)
                 Quiet(
                     facts(
-                        percentText(resources, done).takeIf { coming != null || !waits },
+                        percentText(resources, done).takeUnless { unknown || waits && coming == null },
                         when {
                             before == null -> stringResource(R.string.notes_left, recordings(notes.writing.left))
                             waits -> stringResource(R.string.notes_before, recordings(before))

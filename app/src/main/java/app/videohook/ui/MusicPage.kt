@@ -198,8 +198,14 @@ private fun Place(
             onDelete = { songs -> actions.tracks.onDelete(songs.map(Song::track)) }, onBack = { actions.onOpen(null) },
         )
 
-        MusicPlace.Kind.TEXT -> remember(phone, place) { phone.recordings.firstOrNull { it.address == place.key } }?.let {
-            NotesPage(it, notes, marks.playing == it.track.key, padding, actions.notes, onBack = { actions.onOpen(null) })
+        MusicPlace.Kind.TEXT -> {
+            // It may have been moved to the songs.
+            val recording = remember(phone, place) { (phone.recordings + phone.songs).firstOrNull { it.address == place.key } }
+            if (recording != null) {
+                NotesPage(recording, notes, marks.playing == recording.track.key, padding, actions.notes, onBack = { actions.onOpen(null) })
+            } else {
+                Box(Modifier.fillMaxWidth().padding(padding)) { Action(R.drawable.ic_back, R.string.back) { actions.onOpen(null) } }
+            }
         }
     }
 }

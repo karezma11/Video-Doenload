@@ -421,7 +421,7 @@ data class Project(
     /** Without anything that a template did to it. */
     fun plain(): Project = Project(
         id, name, shape, clips = material.ifEmpty { clips }.map { it.copy(speed = 1f, pace = Pace.EVEN, drawn = emptyList(), volume = 1f, motion = Motion.NONE, cut = Cut.NONE, effect = Effect.NONE) },
-        song = song, layers = layers, sounds = sounds, coverMs = coverMs, changedAt = changedAt,
+        speech = speech, song = song, layers = layers, sounds = sounds, coverMs = coverMs, changedAt = changedAt,
     )
 
     /** Lets every clip end on a beat, near to where it ends now. */

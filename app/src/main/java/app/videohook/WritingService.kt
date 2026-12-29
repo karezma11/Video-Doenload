@@ -8,6 +8,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.videohook.data.Settings
@@ -55,11 +56,16 @@ class WritingService : Service() {
     }
 
     private suspend fun watch() {
-        val wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "videohook:writing").apply { acquire(TimeUnit.HOURS.toMillis(6)) }
+        val wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "videohook:writing").apply { setReferenceCounted(false) }
+        var renewAt = 0L
         var wrote = false
         try {
             while (app.writer.state.value.active || app.scribe.model.value is Scribe.Model.Coming) {
                 wrote = wrote || app.writer.state.value.active
+                if (SystemClock.elapsedRealtime() >= renewAt) {
+                    wakeLock.acquire(TimeUnit.MINUTES.toMillis(10))
+                    renewAt = SystemClock.elapsedRealtime() + TimeUnit.MINUTES.toMillis(5)
+                }
                 Notifications.notify(this, Notifications.WRITING_ID, notification())
                 // Android drops updates that come faster than a few in a second.
                 delay(700)

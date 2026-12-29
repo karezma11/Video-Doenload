@@ -81,7 +81,10 @@ class SpeechTest {
     }
 
     @Test
-    fun `it is kept with the project, and not with a template`() {
+    fun `it stays when the template is taken off`() = assertEquals(Speech(lines), project(video).plain().speech)
+
+    @Test
+    fun `it is kept with the project`() {
         val project = project(video).copy(speech = Speech(lines, Speech.STYLE.copy(y = 0.3f, ink = Ink.OUTLINE, color = 123)))
         assertEquals(project, Project.fromJson(JSONObject(project.toJson().toString())))
         assertNull(Project.fromJson(project.copy(speech = null).toJson())?.speech)

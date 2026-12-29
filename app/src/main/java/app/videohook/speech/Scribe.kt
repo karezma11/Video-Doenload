@@ -17,6 +17,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -45,6 +46,7 @@ class Scribe(private val context: Context, private val scope: CoroutineScope) {
     private val _model = MutableStateFlow(if (file.exists()) Model.Ready else Model.Missing)
     val model: StateFlow<Model> = _model.asStateFlow()
     private var fetching: Job? = null
+    private var forgetting: Job? = null
 
     /** Two at once would need twice the memory and be no faster. */
     private val turn = Mutex()
@@ -53,9 +55,9 @@ class Scribe(private val context: Context, private val scope: CoroutineScope) {
     fun fetch() {
         if (fetching?.isActive == true || _model.value == Model.Ready) return
         _model.value = Model.Coming(0f)
-        val before = fetching
+        val before = listOfNotNull(fetching, forgetting)
         fetching = scope.launch {
-            before?.join()
+            before.joinAll()
             _model.value = try {
                 withContext(Dispatchers.IO) { load() }
             } catch (e: CancellationException) {
@@ -72,8 +74,9 @@ class Scribe(private val context: Context, private val scope: CoroutineScope) {
         folder.mkdirs()
         val whole = File(folder, "whole.bin")
         // Both are there for a moment.
-        if (folder.usableSpace + whole.length() < SIZE + SMALL_SIZE + SPARE) return Model.NoSpace
-        Fetcher(ADDRESS, SIZE, SHA256, whole).run { _model.value = Model.Coming(it * 0.97f) }
+        val fetcher = Fetcher(ADDRESS, SIZE, SHA256, whole)
+        if (folder.usableSpace + fetcher.arrived() < SIZE + SMALL_SIZE + SPARE) return Model.NoSpace
+        fetcher.run { _model.value = Model.Coming(it * 0.97f) }
         val small = File(folder, "small.part")
         // The numbers of the large one are finer than what makes a difference, but would take three times the memory.
         val done = Native.shrink(whole.path, small.path) && small.renameTo(file)
@@ -88,14 +91,14 @@ class Scribe(private val context: Context, private val scope: CoroutineScope) {
         fetching?.cancel()
     }
 
-    /** Deletes the model. */
+    /** Deletes the model. Whoever is being listened to right now is still written down, since the model is in the memory by then. */
     fun forget() {
         val before = fetching
         before?.cancel()
         _model.value = Model.Missing
-        scope.launch(Dispatchers.IO) {
+        forgetting = scope.launch(Dispatchers.IO) {
             before?.join()
-            turn.withLock { folder.deleteRecursively() }
+            folder.deleteRecursively()
         }
     }
 

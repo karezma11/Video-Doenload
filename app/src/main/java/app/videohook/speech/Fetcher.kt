@@ -24,9 +24,14 @@ internal class Fetcher(private val address: String, private val size: Long, priv
     private val notes = File(target.path + ".parts")
     private val parts = ((size + PART - 1) / PART).toInt()
 
+    private fun here() = if (target.exists() && notes.length() == parts.toLong()) notes.readBytes() else ByteArray(parts)
+
+    /** How much is there from last time. The file itself is as large as it will be from the beginning. */
+    fun arrived(): Long = here().withIndex().sumOf { (part, there) -> if (there == HERE) lengthOf(part) else 0 }
+
     @Throws(IOException::class)
     suspend fun run(onProgress: (Float) -> Unit) {
-        val here = if (target.exists() && notes.length() == parts.toLong()) notes.readBytes() else ByteArray(parts)
+        val here = here()
         notes.writeBytes(here)
         val got = AtomicLong(here.withIndex().sumOf { (part, there) -> if (there == HERE) lengthOf(part) else 0 })
         val left = ConcurrentLinkedQueue(here.indices.filter { here[it] != HERE })
