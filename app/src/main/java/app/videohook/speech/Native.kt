@@ -22,8 +22,8 @@ internal object Native {
 
     /**
      * What is said in the first [count] numbers of [sound], 16000 of which are a second, no more than 30 seconds. One line for
-     * each word in UTF-8: when it begins in hundredths of a second, how sure the model is, and the word, with tabs between
-     * them. Null when it was stopped or failed.
+     * each word in UTF-8: when it begins and ends in hundredths of a second, how sure the model is, and the word, with tabs
+     * between them. Null when it was stopped or failed.
      */
     external fun listen(listener: Long, sound: FloatArray, count: Int, language: String, threads: Int): ByteArray?
 

@@ -5,10 +5,66 @@
 #include "whisper.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <vector>
+
+namespace {
+
+// In hundredths of a second, like all times here.
+constexpr int64_t LONGEST_WORD = 160;
+constexpr int64_t SHORTEST_WORD = 6;
+constexpr int SHORTEST_PAUSE = 15;
+
+/** Whether nothing is said for [text]. */
+bool is_mark(const std::string & text) {
+    static const std::vector<std::string> marks = {".", ",", "!", "?", ":", ";", "\"", "-", "،", "؟", "؛", "…"};
+    size_t at = 0;
+    while (at < text.size()) {
+        const auto mark = std::find_if(marks.begin(), marks.end(), [&](const std::string & one) { return text.compare(at, one.size(), one) == 0; });
+        if (mark == marks.end()) return false;
+        at += mark->size();
+    }
+    return true;
+}
+
+/** Finds the pauses between words. */
+class Quiet {
+    std::vector<float> loudness;
+    float limit = 0;
+
+public:
+    explicit Quiet(const std::vector<float> & sound) {
+        constexpr size_t step = WHISPER_SAMPLE_RATE / 100;
+        for (size_t at = 0; at + step <= sound.size(); at += step) {
+            float sum = 0;
+            for (size_t i = at; i < at + step; i++) sum += sound[i] * sound[i];
+            loudness.push_back(std::sqrt(sum / step));
+        }
+        std::vector<float> sorted = loudness;
+        std::sort(sorted.begin(), sorted.end());
+        // Between the quietest moments and what is as loud as most of the speech, but nearer to the first.
+        if (sorted.empty()) return;
+        const float speech = sorted[sorted.size() * 4 / 5];
+        limit = std::pow(std::max(sorted[sorted.size() / 20], speech / 180), 0.6f) * std::pow(speech, 0.4f);
+    }
+
+    /** Where a word begins that is not heard before [from] and ends at [until]: after the last pause, if there is one. */
+    int64_t start(int64_t from, int64_t until) const {
+        int64_t at = std::min(until - SHORTEST_WORD, (int64_t) loudness.size() - 1);
+        for (int pause = 0; at > from; at--) {
+            pause = loudness[at] < limit ? pause + 1 : 0;
+            if (pause == SHORTEST_PAUSE) return at + pause;
+        }
+        // It may still go on being quiet for a moment.
+        while (from < until - SHORTEST_WORD && from < (int64_t) loudness.size() && loudness[from] < limit) from++;
+        return from;
+    }
+};
+
+} // namespace
 
 Listener::~Listener() {
     if (context) whisper_free(context);
@@ -55,16 +111,20 @@ bool speech_listen(Listener & listener, const float * samples, int count, const 
     if (sound.size() < WHISPER_SAMPLE_RATE * 11 / 10) sound.resize(WHISPER_SAMPLE_RATE * 11 / 10);
     if (whisper_full(listener.context, params, sound.data(), (int) sound.size()) != 0 || listener.stopped) return false;
 
+    const Quiet quiet(sound);
     const whisper_token end = whisper_token_eot(listener.context);
     std::string word;
-    int64_t at = 0;
+    // What whisper.cpp calls the time of a token is where the model stops listening to it.
+    int64_t until = 0, before = 0, heard = 0;
     float sure = 0;
     int parts = 0;
     auto finish = [&] {
         if (!word.empty()) {
-            char head[48];
-            snprintf(head, sizeof(head), "%lld\t%.2f\t", (long long) at, sure / parts);
+            const int64_t from = std::max(quiet.start(before, until), until - LONGEST_WORD);
+            char head[64];
+            snprintf(head, sizeof(head), "%lld\t%lld\t%.2f\t", (long long) from, (long long) until, sure / parts);
             words.append(head).append(word).push_back('\n');
+            before = heard;
         }
         word.clear();
         sure = 0;
@@ -81,7 +141,9 @@ bool speech_listen(Listener & listener, const float * samples, int count, const 
                 finish();
                 text.erase(0, text.find_first_not_of(' '));
             }
-            if (word.empty()) at = data.t_dtw >= 0 ? data.t_dtw : data.t0;
+            heard = std::max(heard, data.t_dtw >= 0 ? data.t_dtw : data.t1);
+            // The pause after a word is taken for its comma.
+            if (word.empty() || !is_mark(text)) until = heard;
             word += text;
             sure += data.p;
             parts++;
