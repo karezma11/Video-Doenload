@@ -157,6 +157,8 @@ class Transcripts(private val folder: File, private val scope: CoroutineScope) {
     init {
         scope.launch {
             _all.value = withContext(Dispatchers.IO) {
+                // Of several files that are written at once, only one could make it.
+                folder.mkdirs()
                 folder.list().orEmpty().filter { it.endsWith(ENDING) }.mapNotNull { name -> JsonFile(File(folder, name), scope).read { Transcript.fromJson(JSONObject(it)) } }.associateBy { it.track.address }
             }
         }
