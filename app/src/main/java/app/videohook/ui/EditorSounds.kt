@@ -92,8 +92,9 @@ internal fun SoundTools(state: EditorState, clip: Clip, now: Long, actions: Edit
     if (sound != null) SoundChoices(sound, index, now, actions) else project.song?.let { SongChoices(it, project, actions) }
     if (!clip.photo) {
         Level(R.string.clip_volume, percent(clip.volume), clip.volume, 0f..1f, actions.onSettle) { volume -> actions.changeClip(state, "volume") { it.copy(volume = volume) } }
+        if (clip.volume > 0) CleanRow(clip.clean) { clean -> actions.changeClip(state) { it.copy(clean = clean) } }
         Row {
-            ForAll { actions.onChange(null) { project -> project.changeAll({ !it.photo }) { it.copy(volume = clip.volume) } } }
+            ForAll { actions.onChange(null) { project -> project.changeAll({ !it.photo }) { it.copy(volume = clip.volume, clean = clip.clean) } } }
             if (clip.volume > 0) SmallButton(R.string.sound_unmix, actions.onUnmix)
         }
     }
@@ -135,6 +136,7 @@ private fun SoundChoices(sound: Sound, index: Int, now: Long, actions: EditorScr
         actions.onChange(null) { it.copy(sounds = it.sounds.filterIndexed { at, _ -> at != index }) }
     }
     Level(R.string.sound_volume, percent(sound.volume), sound.volume, 0f..1f, actions.onSettle) { volume -> change("volume") { it.copy(volume = volume) } }
+    if (sound.kind != Sound.Kind.EFFECT) CleanRow(sound.clean) { clean -> change { it.copy(clean = clean) } }
     if (sound.lengthMs > 1_000) {
         TimeRange(R.string.sound_part, sound.fromMs, sound.fromMs + sound.takeMs, sound.lengthMs, actions.onSettle) { from, to -> change("part") { it.copy(fromMs = from, takeMs = to - from) } }
     }
@@ -147,6 +149,9 @@ private fun SoundChoices(sound: Sound, index: Int, now: Long, actions: EditorScr
         }
     }
 }
+
+@Composable
+internal fun CleanRow(on: Boolean, onChange: (Boolean) -> Unit) = SwitchRow(R.string.noise_clean, R.string.noise_clean_about, on, onChange, sides = 0.dp)
 
 @Composable
 private fun Fades(inMs: Long, outMs: Long, longest: Long, onSettle: () -> Unit, onIn: (Long) -> Unit, onOut: (Long) -> Unit) {

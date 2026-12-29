@@ -34,7 +34,7 @@ internal object Native {
 
     /**
      * Leaves only the voices in [sound], which goes on where the last one ended: [CLEANED] numbers, 48000 of which are a
-     * second, as large as those of 16-bit sound. What comes back is 10 ms later than what went in. Returns how likely someone speaks, from 0 to 1.
+     * second, as large as those of 16-bit sound. What comes back is 20 ms later than what went in. Returns how likely someone speaks, from 0 to 1.
      */
     external fun clean(cleaner: Long, sound: FloatArray): Float
 

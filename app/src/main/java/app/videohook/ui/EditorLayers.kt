@@ -145,6 +145,7 @@ internal fun LayerTools(state: EditorState, position: Long, actions: EditorScree
         }
     }
     if (layer.kind == Layer.Kind.VIDEO) Level(R.string.layer_volume, percent(layer.volume), layer.volume, 0f..1f, actions.onSettle) { volume -> change("volume") { it.copy(volume = volume) } }
+    if (layer.isHeard) CleanRow(layer.clean) { clean -> change { it.copy(clean = clean) } }
     Row(Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
         if (layer.kind != Layer.Kind.STICKER) Tap(R.drawable.ic_crop, R.string.clip_crop) { actions.onCrop(index) }
         Tap(R.drawable.ic_timer, R.string.layer_whole, layer.kind != Layer.Kind.VIDEO && (layer.atMs > 0 || layer.endMs < project.lengthMs)) { change { it.lasting(0, project.lengthMs) } }

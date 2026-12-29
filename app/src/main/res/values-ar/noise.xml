@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the video editor does with noise and silence in the sound of clips. -->
+<resources>
+    <string name="noise_clean">تنقية الصوت من الضوضاء</string>
+    <string name="noise_clean_about">يبقى الكلام وحده، وتُزال الموسيقى أيضًا</string>
+    <string name="silence_cut">حذف الصمت</string>
+    <string name="silence_title">حذف فترات الصمت</string>
+    <string name="silence_looking">جارٍ البحث عن فترات الصمت…</string>
+    <plurals name="silence_found">
+        <item quantity="zero">لا توجد فترات صمت</item>
+        <item quantity="one">فترة صمت واحدة، مدتها %2$s ثانية</item>
+        <item quantity="two">فترتا صمت، مجموعهما %2$s ثانية</item>
+        <item quantity="few">%1$s فترات صمت، مجموعها %2$s ثانية</item>
+        <item quantity="many">%1$s فترة صمت، مجموعها %2$s ثانية</item>
+        <item quantity="other">%1$s فترة صمت، مجموعها %2$s ثانية</item>
+    </plurals>
+    <string name="silence_none">لم يُعثر على فترات صمت.</string>
+    <string name="silence_least">أقصر فترة تُحذف</string>
+    <string name="silence_short">قصيرة</string>
+    <string name="silence_medium">متوسطة</string>
+    <string name="silence_long">طويلة</string>
+    <string name="silence_about">تبقى لحظة قصيرة قبل الكلام وبعده.</string>
+    <string name="silence_remove">حذف</string>
+    <string name="silence_even">يتطلب ذلك سرعة ثابتة، ويمكن اختيارها من أداة السرعة.</string>
+    <string name="silence_muted">ارفع صوت هذا المقطع أولًا.</string>
+    <string name="silence_unheard">لا يحتوي هذا المقطع على صوت يمكن قراءته.</string>
+</resources>
