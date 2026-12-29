@@ -26,13 +26,21 @@ class SavingService : Service() {
     private var watch: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
+    /** The number of the last order to start. */
+    private var latest = 0
+
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.applied(base))
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        ServiceCompat.startForeground(this, Notifications.MOVIE_ID, notification(), type)
+        latest = startId
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            // ServiceCompat only knows the types up to Android 14 and would pass on none, which Android answers with a crash.
+            startForeground(Notifications.MOVIE_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING)
+        } else {
+            ServiceCompat.startForeground(this, Notifications.MOVIE_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        }
         if (intent?.action == ACTION_STOP) app.movies.stop()
         if (watch?.isActive != true) watch = scope.launch { watch() }
         return START_NOT_STICKY
@@ -46,7 +54,7 @@ class SavingService : Service() {
             val work = app.movies.work.value
             if (work == null || work.isOver) {
                 // Whoever has the editor open sees it there.
-                if (work != null && EditorActivity.watched != work.project) {
+                if (work != null && EditorActivity.watched != work.project && Notifications.areAllowed(this)) {
                     Notifications.showMovie(this, work.name, work.saved != null, work.gif)
                     app.movies.seen()
                 }
@@ -57,7 +65,8 @@ class SavingService : Service() {
             delay(700)
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        // Unless the next video has been ordered by now.
+        stopSelf(latest)
     }
 
     /** Android allows this kind of service about six hours a day and calls this when they run out. */

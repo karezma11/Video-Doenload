@@ -8,6 +8,7 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,10 +77,14 @@ class Projects(folder: File, private val scope: CoroutineScope) {
         write()
     }
 
-    fun remove(id: String) {
+    /** [user] is what may still need the project's own files. */
+    fun remove(id: String, user: Job? = null) {
         _all.update { all -> all.filter { it.id != id } }
         write()
-        scope.launch(Dispatchers.IO) { photosOf(id).deleteRecursively() }
+        scope.launch(Dispatchers.IO) {
+            user?.join()
+            photosOf(id).deleteRecursively()
+        }
     }
 
     fun keep(name: String, project: Project) {

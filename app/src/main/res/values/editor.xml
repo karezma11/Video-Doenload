@@ -394,6 +394,7 @@
     <string name="sound_recording_about">The video plays without sound so that only your voice is recorded.</string>
     <string name="sound_record_stop">Stop recording</string>
     <string name="sound_record_failed">Couldn\'t record. Another app may be using the microphone.</string>
+    <string name="sound_none">There is no sound in this file.</string>
     <string name="sound_record_allow">Allow the microphone to record your voice.</string>
     <string name="sound_volume">Volume</string>
     <string name="sound_part">Part that plays</string>

@@ -87,6 +87,7 @@ import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -101,6 +102,9 @@ class EditorActivity : ComponentActivity() {
     private val projector by lazy { Projector(applicationContext) }
     private lateinit var id: String
     private var editor: Editor? = null
+
+    /** Done as soon as there is an [editor]. What was picked can arrive before that when Android had closed the app meanwhile. */
+    private val opened = CompletableDeferred<Unit>()
     private var state by mutableStateOf<EditorState?>(null)
     private var position by mutableLongStateOf(0L)
     private var sheet by mutableStateOf<Sheet?>(null)
@@ -142,6 +146,7 @@ class EditorActivity : ComponentActivity() {
         if (granted) afterPermission?.invoke() else say(R.string.error_storage_permission)
         afterPermission = null
     }
+    private val askToNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
     private val askToHear = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) record() else say(R.string.sound_record_allow) }
     private val askForSongs = registerForActivityResult(ActivityResultContracts.RequestPermission()) { app.songs.refresh() }
     private val chooseMore = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { files -> if (files.isNotEmpty()) add(files) }
@@ -162,8 +167,8 @@ class EditorActivity : ComponentActivity() {
     private var recordedAt = 0L
     private var recordedSince = 0L
 
-    /** How long it was recorded before the video began to move. */
-    private var recordedLead = 0L
+    /** How long it was recorded before the video began to move. Null until it does. */
+    private var recordedLead: Long? = null
     private var sample: MediaPlayer? = null
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.applied(base))
@@ -176,7 +181,7 @@ class EditorActivity : ComponentActivity() {
         val known = app.projects[id]
         val files = IntentCompat.getParcelableArrayListExtra(intent, EXTRA_FILES, Uri::class.java).orEmpty()
         state = EditorState(Project(id), busy = R.string.editor_opening)
-        lifecycleScope.launch { if (known != null) open(known, savedInstanceState?.getLong(POSITION) ?: 0) else begin(files) }
+        lifecycleScope.launch { if (known != null) open(known, savedInstanceState?.getLong(POSITION) ?: 0, savedInstanceState?.getInt(CLIP, -1) ?: -1) else begin(files) }
         lifecycleScope.launch {
             while (true) {
                 delay(33)
@@ -229,6 +234,8 @@ class EditorActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         watched = id
+        // It may have ended while nobody was looking.
+        show(app.movies.work.value)
         mount(0)
     }
 
@@ -245,6 +252,7 @@ class EditorActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         outState.putString(EXTRA_PROJECT, id)
         outState.putLong(POSITION, position)
+        outState.putInt(CLIP, state?.clip ?: -1)
     }
 
     // Opening
@@ -270,7 +278,7 @@ class EditorActivity : ComponentActivity() {
         toggle()
     }
 
-    private suspend fun open(known: Project, at: Long) {
+    private suspend fun open(known: Project, at: Long, clip: Int) {
         val present = importer.present(known)
         if (present.clips.isEmpty()) {
             say(R.string.editor_nothing)
@@ -278,14 +286,15 @@ class EditorActivity : ComponentActivity() {
         }
         if (present != known) say(R.string.editor_missing)
         position = at.coerceIn(0, present.lengthMs)
-        start(present)
+        start(present, clip)
     }
 
-    private fun start(project: Project) {
+    private fun start(project: Project, clip: Int = -1) {
         editor = Editor(project)
-        state = EditorState(project, clip = project.clipAt(position))
+        state = EditorState(project, clip = if (clip in project.clips.indices) clip else project.clipAt(position))
         show(app.movies.work.value)
         mount(0)
+        opened.complete(Unit)
     }
 
     /** The one that is most like [clip], for a video that has no template yet. */
@@ -302,7 +311,7 @@ class EditorActivity : ComponentActivity() {
         mounting = lifecycleScope.launch {
             delay(afterMs)
             val project = editor?.project ?: return@launch
-            if (project.clips.isEmpty() || state?.saving != null || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
+            if (project.clips.isEmpty() || state?.saving != null || state?.held == true || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
             val cards = withContext(Dispatchers.Default) { projector.cards(project, part) }
             val next = projector.film(project, part, smooth = true, cards)
             val shown = player ?: newPlayer()
@@ -374,7 +383,7 @@ class EditorActivity : ComponentActivity() {
         val at = shown.currentPosition.coerceIn(0, project.lengthMs)
         position = at
         if (recorder.isOn) {
-            recordedLead = SystemClock.elapsedRealtime() - recordedSince - (at - recordedAt)
+            if (recordedLead == null) recordedLead = SystemClock.elapsedRealtime() - recordedSince - (at - recordedAt)
             update { it.copy(recording = recorder.level) }
         }
         if (at > 1_500) failures = 0
@@ -405,6 +414,8 @@ class EditorActivity : ComponentActivity() {
     private fun last() = ((editor?.project?.lengthMs ?: 0) - 1).coerceAtLeast(0)
 
     private fun seek(ms: Long) {
+        // What is said belongs to the moments that are seen.
+        if (recorder.isOn) return
         showUntil = null
         position = ms.coerceIn(0, last())
         if (state?.playing == true) player?.seekTo(position) else redraw()
@@ -413,6 +424,7 @@ class EditorActivity : ComponentActivity() {
     private fun toggle() {
         val shown = state ?: return
         if (shown.recording != null) return endRecording()
+        if (shown.held) return
         showUntil = null
         if (shown.playing) {
             player?.pause()
@@ -543,10 +555,14 @@ class EditorActivity : ComponentActivity() {
 
     /** Does something with files, which can take a moment. */
     private fun waiting(action: suspend () -> Unit) {
-        update { it.copy(busy = R.string.editor_opening) }
         lifecycleScope.launch {
+            opened.await()
+            update { it.copy(busy = R.string.editor_opening) }
             try {
                 action()
+            } catch (e: IOException) {
+                Log.w(TAG, "Not enough space for it", e)
+                say(R.string.error_no_space)
             } finally {
                 update { it.copy(busy = null) }
             }
@@ -599,7 +615,8 @@ class EditorActivity : ComponentActivity() {
     private fun lift() = waiting {
         val index = state?.clip ?: return@waiting
         val picture = pictureOf(null) ?: return@waiting say(R.string.editor_nothing)
-        change { it.lifted(index, picture.width.toFloat() / picture.height) }
+        val project = importer.heard(editor?.project?.lifted(index, picture.width.toFloat() / picture.height) ?: return@waiting)
+        change { project }
         chooseLayer(editor?.project?.layers?.lastIndex)
     }
 
@@ -609,7 +626,8 @@ class EditorActivity : ComponentActivity() {
             val index = state?.clip ?: return@launch
             val picture = pictureOf(null) ?: return@launch say(R.string.editor_nothing)
             val screen = withContext(Dispatchers.Default) { Screen.of(picture) }
-            change { it.backed(index, clips.first(), picture.width.toFloat() / picture.height, screen) }
+            val project = importer.heard(editor?.project?.backed(index, clips.first(), picture.width.toFloat() / picture.height, screen) ?: return@launch)
+            change { project }
             chooseLayer(editor?.project?.layers?.lastIndex)
         }
     }
@@ -642,7 +660,7 @@ class EditorActivity : ComponentActivity() {
     }
 
     private suspend fun lengthOf(file: Uri): Long? = try {
-        withContext(Dispatchers.IO) { importer.lengthOf(file) }
+        withContext(Dispatchers.IO) { importer.lengthOf(file, Sound.LEAST_MS) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -654,6 +672,7 @@ class EditorActivity : ComponentActivity() {
     private fun addSound(kind: Sound.Kind, title: String, file: () -> Uri) = waiting {
         val address = withContext(Dispatchers.IO) { file() }
         val length = lengthOf(address) ?: return@waiting say(R.string.editor_nothing)
+        if (withContext(Dispatchers.IO) { importer.isSilent(address.toString()) }) return@waiting say(R.string.sound_none)
         add(Sound(address.toString(), title, kind, length, atMs = editor?.project?.let(::here) ?: 0))
     }
 
@@ -674,9 +693,9 @@ class EditorActivity : ComponentActivity() {
         if (state?.playing == true) toggle()
         silence()
         lifecycleScope.launch {
-            val file = withContext(Dispatchers.IO) { noise.file(noises) }
-            silence()
             try {
+                val file = withContext(Dispatchers.IO) { noise.file(noises) }
+                silence()
                 sample = MediaPlayer().apply {
                     setDataSource(file.path)
                     prepare()
@@ -708,7 +727,7 @@ class EditorActivity : ComponentActivity() {
         }
         recordedAt = position
         recordedSince = SystemClock.elapsedRealtime()
-        recordedLead = 0
+        recordedLead = null
         showUntil = null
         update { it.copy(playing = true, recording = 0f) }
         shown.volume = 0f
@@ -731,12 +750,14 @@ class EditorActivity : ComponentActivity() {
             Log.w(TAG, "Nothing was recorded", e)
             null
         } ?: return
-        val from = recordedLead.coerceIn(0, length - Clip.SHORTEST_MS)
+        val from = (recordedLead ?: 0).coerceIn(0, length - Clip.SHORTEST_MS)
         add(Sound(address.toString(), "", Sound.Kind.VOICE, length, fromMs = from, takeMs = length - from, atMs = recordedAt))
     }
 
-    private fun unmix() {
-        val index = state?.clip ?: return
+    private fun unmix() = waiting {
+        val index = state?.clip ?: return@waiting
+        val address = editor?.project?.clips?.getOrNull(index)?.address ?: return@waiting
+        if (withContext(Dispatchers.IO) { importer.isSilent(address) }) return@waiting say(R.string.sound_none)
         change { it.unmixed(index, "") }
         update { it.copy(sound = editor?.project?.sounds?.lastIndex) }
     }
@@ -749,7 +770,9 @@ class EditorActivity : ComponentActivity() {
         sheet = null
         if (!alone) return addSound(Sound.Kind.MUSIC, track.title) { track.address.toUri() }
         lifecycleScope.launch {
+            opened.await()
             val length = lengthOf(track.address.toUri()) ?: return@launch say(R.string.editor_nothing)
+            if (withContext(Dispatchers.IO) { importer.isSilent(track.address) }) return@launch say(R.string.sound_none)
             val song = Song(track.address, track.title, length)
             val first = editor?.project?.song == null
             val quiet = first && Template.named(editor?.project?.template)?.sound == false
@@ -821,18 +844,22 @@ class EditorActivity : ComponentActivity() {
         // The preview holds on to decoders that are needed now.
         letGo()
         app.movies.start(project, output)
+        // It tells when it is done, if someone wants to do something else meanwhile.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !Notifications.areAllowed(this)) askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     /** Shows how far the video of this project is, no matter where that began. */
     private fun show(work: MovieSaver.Work?) {
         val mine = work?.takeIf { it.project == id }
-        val wasSaving = state?.saving != null
-        update { it.copy(saving = mine?.takeUnless(MovieSaver.Work::isOver)?.done, saved = mine?.saved != null, gif = mine?.gif == true) }
-        if (mine?.failed == true) {
+        val waited = state?.run { saving != null || held } == true
+        update { it.copy(saving = mine?.takeUnless(MovieSaver.Work::isOver)?.done, held = work != null && mine == null && !work.isOver, saved = mine?.saved != null, gif = mine?.gif == true) }
+        // Otherwise a notification says so.
+        if (mine?.failed == true && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             say(R.string.editor_failed)
             app.movies.seen()
         }
-        if (wasSaving && state?.saving == null) mount(100)
+        if (state?.held == true) letGo()
+        if (waited && state?.run { saving == null && !held } == true) mount(100)
     }
 
     private fun keepScreenOn(on: Boolean) =
@@ -924,6 +951,7 @@ class EditorActivity : ComponentActivity() {
         private const val EXTRA_STYLE = "style"
         private const val EXTRA_NAME = "name"
         private const val POSITION = "position"
+        private const val CLIP = "clip"
         private const val SONG_FROM = "song from"
 
         /** Photos and videos, in the order they are tapped where Android can do that. */

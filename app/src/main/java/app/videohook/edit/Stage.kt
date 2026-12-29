@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.opengl.GLES20
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.GlObjectsProvider
@@ -104,9 +105,13 @@ private class StageProgram(private val context: Context, private val stage: Stag
         var used = 0L
     }
 
-    /** [reader] is null when the file can't be read. */
-    private class Reading(val reader: Reader?) {
+    /** [reader] is null while the file can't be read. */
+    private class Reading {
+        var reader: Reader? = null
         var used = 0L
+
+        /** When that was tried last. */
+        var triedAt = 0L
     }
 
     init {
@@ -325,8 +330,12 @@ private class StageProgram(private val context: Context, private val stage: Stag
 
     /** Gets the picture of a [layer] that is a video ready. */
     private fun read(at: Int, layer: Layer, ms: Long) {
-        val reading = readers.getOrPut(nameOf(at, layer)) { Reading(open(layer)) }
+        val reading = readers.getOrPut(nameOf(at, layer), ::Reading)
         reading.used = frames
+        if (reading.reader == null && (!stage.smooth || SystemClock.elapsedRealtime() - reading.triedAt >= RETRY_MS)) {
+            reading.reader = open(layer)
+            reading.triedAt = SystemClock.elapsedRealtime()
+        }
         val reader = reading.reader ?: return
         val us = layer.fromMs * 1000 + ((ms - layer.atMs) * 1000 * layer.speed).toLong()
         // Waiting holds up the clip below. While it is only watched, a picture that comes late is better.
@@ -364,12 +373,18 @@ private class StageProgram(private val context: Context, private val stage: Stag
         GlUtil.checkGlError()
     }
 
-    private fun open(layer: Layer): Reader? = try {
-        Reader(context, layer.address, 2 * maxOf(width, height))
-    } catch (e: IOException) {
-        // The rest of the video is still worth something.
-        Log.w("Stage", "A layer is left out", e)
-        null
+    /** Phones lend out only a few video decoders at a time. Null when none is left, unless the layer is being saved, where it must not be missing. */
+    private fun open(layer: Layer): Reader? {
+        var tries = if (stage.smooth) 1 else 10
+        while (true) {
+            try {
+                return Reader(context, layer.address, 2 * maxOf(width, height))
+            } catch (e: IOException) {
+                Log.w("Stage", "A layer can't be read", e)
+                if (--tries == 0) return if (stage.smooth) null else throw VideoFrameProcessingException(e)
+                Thread.sleep(300)
+            }
+        }
     }
 
     /** One line for every clip along the top, that fills while its clip is shown. */
@@ -491,6 +506,7 @@ private class StageProgram(private val context: Context, private val stage: Stag
         const val FIRST_PATIENCE_MS = 700L
         const val WATCHING_PATIENCE_MS = 45L
         const val SAVING_PATIENCE_MS = 8_000L
+        const val RETRY_MS = 1_000L
 
         /** The two triangles that a picture is made of. */
         val CORNERS = listOf(-1f to -1f, 1f to -1f, -1f to 1f, -1f to 1f, 1f to -1f, 1f to 1f)
