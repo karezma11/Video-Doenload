@@ -348,6 +348,7 @@ private fun ClipTools(state: EditorState, clip: Clip, actions: EditorScreenActio
     Row(Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
         val last = state.project.clips.lastIndex
         Tap(R.drawable.ic_split, R.string.clip_split, onClick = actions.onSplit)
+        if (!clip.photo) Tap(R.drawable.ic_silence, R.string.silence_cut, onClick = actions.onSilences)
         Tap(R.drawable.ic_crop, R.string.clip_crop) { actions.onCrop(null) }
         Tap(R.drawable.ic_copy, R.string.clip_copy) { actions.onChange(null) { it.insert(state.clip, listOf(clip)) } }
         // Time runs from left to right, so earlier is to the left.

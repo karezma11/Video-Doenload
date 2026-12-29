@@ -62,12 +62,14 @@ import app.videohook.edit.Recorder
 import app.videohook.edit.Reel
 import app.videohook.edit.Screen
 import app.videohook.edit.Shape
+import app.videohook.edit.Silences
 import app.videohook.edit.Song
 import app.videohook.edit.Sound
 import app.videohook.edit.Spot
 import app.videohook.edit.Stills
 import app.videohook.edit.Style
 import app.videohook.edit.Template
+import app.videohook.edit.without
 import app.videohook.player.Track
 import app.videohook.ui.CropScreen
 import app.videohook.ui.EditorScreen
@@ -76,6 +78,7 @@ import app.videohook.ui.EditorState
 import app.videohook.ui.HookTheme
 import app.videohook.ui.NoiseSheet
 import app.videohook.ui.SaveSheet
+import app.videohook.ui.SilenceDialog
 import app.videohook.ui.SongSheet
 import app.videohook.ui.StickerSheet
 import app.videohook.ui.Tool
@@ -115,6 +118,9 @@ class EditorActivity : ComponentActivity() {
 
         /** The [picture] of the layer at this place, or of the clip without one. */
         class Crop(val layer: Int?, val picture: Bitmap, val dress: Dress) : Sheet
+
+        /** The [clip] at [index], and how loud it is. */
+        class Silence(val index: Int, val clip: Clip, val loudness: FloatArray) : Sheet
     }
 
     /** How large the preview is drawn: no larger than it's shown, since phones also have to decode at the same time. */
@@ -209,6 +215,8 @@ class EditorActivity : ComponentActivity() {
                 BackHandler { sheet = null }
                 CropScreen(open.picture, open.dress, onDone = { crop(open.layer, it) }, onClose = { sheet = null })
             }
+
+            is Sheet.Silence -> SilenceDialog(open.clip.speed, { Silences.of(open.clip, open.loudness, it) }, onCut = { cutSilences(open, it) }, onClose = { sheet = null })
         }
     }
 
@@ -542,8 +550,8 @@ class EditorActivity : ComponentActivity() {
     }
 
     /** Does something with files, which can take a moment. */
-    private fun waiting(action: suspend () -> Unit) {
-        update { it.copy(busy = R.string.editor_opening) }
+    private fun waiting(text: Int = R.string.editor_opening, action: suspend () -> Unit) {
+        update { it.copy(busy = text) }
         lifecycleScope.launch {
             try {
                 action()
@@ -557,6 +565,30 @@ class EditorActivity : ComponentActivity() {
         val before = editor?.project ?: return
         change { it.split(position) }
         if (editor?.project === before) say(R.string.clip_split_failed) else update { it.copy(clip = before.clipAt(position) + 1) }
+    }
+
+    /** Looks for the silences of the chosen clip, and shows them before anything changes. */
+    private fun findSilences() {
+        val index = state?.takeIf { it.busy == null }?.clip ?: return
+        val clip = editor?.project?.clips?.getOrNull(index) ?: return
+        if (!clip.isEven) return say(R.string.silence_even)
+        if (clip.volume <= 0) return say(R.string.silence_muted)
+        if (state?.playing == true) toggle()
+        waiting(R.string.silence_looking) {
+            sheet = try {
+                Sheet.Silence(index, clip, Silences.loudness(this, clip))
+            } catch (e: IOException) {
+                Log.w(TAG, "Can't listen to ${clip.address}", e)
+                return@waiting say(R.string.silence_unheard)
+            }
+        }
+    }
+
+    private fun cutSilences(open: Sheet.Silence, silences: List<LongRange>) {
+        sheet = null
+        change { if (it.clips.getOrNull(open.index) == open.clip) it.without(open.index, silences) else it }
+        update { it.copy(clip = open.index) }
+        editor?.project?.let { seek(stillOf(it, open.index)) }
     }
 
     // Over the clips
@@ -897,6 +929,7 @@ class EditorActivity : ComponentActivity() {
         onShow = ::show,
         onSettle = ::settle,
         onSplit = ::split,
+        onSilences = ::findSilences,
         onAdd = { chooseMore.launch(EVERYTHING) },
         onReplace = { chooseOther.launch(EVERYTHING) },
         onTemplate = { template -> apply { if (template == null) it.plain() else template.on(it, ::getString) } },

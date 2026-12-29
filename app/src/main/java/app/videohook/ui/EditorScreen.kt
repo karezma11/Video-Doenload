@@ -145,6 +145,8 @@ class EditorScreenActions(
     val onShow: () -> Unit = {},
     val onSettle: () -> Unit = {},
     val onSplit: () -> Unit = {},
+    /** Looks for the moments of the clip when nobody speaks. */
+    val onSilences: () -> Unit = {},
     val onAdd: () -> Unit = {},
     val onReplace: () -> Unit = {},
     val onTemplate: (Template?) -> Unit = {},
