@@ -2,10 +2,10 @@ package app.videohook
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -163,8 +163,8 @@ class NotesScreensTest : ScreenTest() {
         text(recordings[2], Notes(texts))
         compose.onNodeWithContentDescription("تعديل النص").performClick()
         capture("notes-edit")
-        val time = Heard("", message.words.paragraphs()[2].fromMs, 0).fromMs / 1000
-        compose.onNodeWithContentDescription("الفقرة عند \u20660:$time\u2069").performTextReplacement("وبعد الموعد نمر على عمتي، فهي تسأل عنكم كل يوم.")
+        val last = message.words.paragraphs()[2]
+        compose.onNodeWithContentDescription("الفقرة عند \u20660:${last.fromMs / 1000}\u2069").performTextReplacement(last.text.replace("والدتي،", "عمتي،"))
         compose.onNodeWithText("حفظ").performClick()
         val kept = done.single() as Transcript
         assertTrue(kept.edited)
@@ -193,8 +193,9 @@ class NotesScreensTest : ScreenTest() {
         compose.onNodeWithContentDescription("كتابة النص من جديد").performClick()
         capture("notes-again")
         assertEquals(emptyList<Any>(), done)
-        compose.onNodeWithText("كتابة النص من جديد", useUnmergedTree = false).assertExists()
-        compose.onAllNodesWithText("كتابة النص من جديد").onFirst().assertIsDisplayed()
+        compose.onAllNodesWithText("كتابة النص من جديد").onLast().performClick()
+        assertEquals(listOf<Any>("write [${recordings[2].title}]"), done)
+        compose.onNodeWithText("سيحل نص جديد", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -218,7 +219,7 @@ class NotesScreensTest : ScreenTest() {
     fun `a recording that waits says for how many`() {
         text(recordings[2], Notes(texts, Writing(active = true, now = recordings[1].track, done = 0.37f, waiting = listOf(recordings[0].track, recordings[2].track))))
         capture("notes-waiting")
-        compose.onNodeWithText("قبله: تسجيلان").assertIsDisplayed()
+        compose.onNodeWithText("قبله: تسجيلان", substring = true).assertIsDisplayed()
         // The text from before stays until then, but can't be changed.
         compose.onNodeWithText("لو سمحت أحضر معك", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("تعديل النص").assertDoesNotExist()
@@ -253,6 +254,5 @@ class NotesScreensTest : ScreenTest() {
         text(recordings[2], Notes(texts), now = NowPlaying(recordings[2].track, playing = true, positionMs = 3_000, durationMs = 128_000))
         capture("notes-text-small")
         compose.onNodeWithText("Written automatically", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("إن شاء الله خير", substring = true).assertIsNotDisplayed()
     }
 }

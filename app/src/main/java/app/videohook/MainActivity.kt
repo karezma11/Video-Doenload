@@ -534,6 +534,9 @@ class MainActivity : ComponentActivity() {
                 val texts by app.texts.all.collectAsStateWithLifecycle()
                 val writing by app.writer.state.collectAsStateWithLifecycle()
                 val model by app.scribe.model.collectAsStateWithLifecycle()
+                // The download can fail while nobody watches it, and then only the person can go on.
+                val stuck = writing.waiting.isNotEmpty() && model !is Scribe.Model.Coming && model != Scribe.Model.Ready
+                LaunchedEffect(stuck) { if (stuck) askingForModel = true }
                 MusicPage(phone, lists, listened, auto, marks, place, padding, remember { musicActions() }, Notes(texts, writing, model))
             }
 

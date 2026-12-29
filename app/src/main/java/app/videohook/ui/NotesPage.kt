@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.videohook.R
@@ -128,10 +129,12 @@ fun NotesPage(recording: Song, notes: Notes, playing: Boolean, padding: PaddingV
                 if (text == null || paragraphs.isEmpty() || before != null) return@Row
                 val tint = MaterialTheme.colorScheme.onSurfaceVariant
                 fun whole() = paragraphs.joinToString("\n") { it.text }
-                Action(R.drawable.ic_copy, R.string.notes_copy, tint = tint) { actions.onCopy(whole()) }
-                Action(R.drawable.ic_share, R.string.notes_share, tint = tint) { actions.onShare(whole()) }
-                Action(R.drawable.ic_pencil, R.string.notes_edit, tint = tint) { editing = true }
-                Action(R.drawable.ic_refresh, R.string.notes_again, Modifier.offset(x = 12.dp), tint = tint) { if (text.edited) asking = true else actions.onWrite(listOf(track)) }
+                Row(Modifier.offset(x = 12.dp)) {
+                    Action(R.drawable.ic_copy, R.string.notes_copy, tint = tint) { actions.onCopy(whole()) }
+                    Action(R.drawable.ic_share, R.string.notes_share, tint = tint) { actions.onShare(whole()) }
+                    Action(R.drawable.ic_pencil, R.string.notes_edit, tint = tint) { editing = true }
+                    Action(R.drawable.ic_refresh, R.string.notes_again, tint = tint) { if (text.edited) asking = true else actions.onWrite(listOf(track)) }
+                }
             }
         }
         item(key = "title") {
@@ -184,7 +187,8 @@ private fun LazyListScope.paragraphRows(paragraphs: List<Paragraph>, heard: Int,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            time, Modifier.widthIn(min = 36.dp).padding(top = if (changes == null) 3.dp else 13.dp),
+            // As wide for all of them, so that the text begins at the same place.
+            time, Modifier.widthIn(min = if (paragraphs.last().fromMs < 3_600_000) 36.dp else 52.dp).padding(top = if (changes == null) 3.dp else 13.dp),
             style = MaterialTheme.typography.labelMedium, color = colors.primary,
         )
         if (changes == null) {
@@ -207,7 +211,10 @@ private fun Quiet(text: String, modifier: Modifier = Modifier) = Text(text, modi
 
 @Composable
 private fun Nothing(text: Int, button: Int, onClick: () -> Unit) = Column(Modifier.column().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-    EmptyText(stringResource(text), Modifier.padding(bottom = 0.dp))
+    Text(
+        stringResource(text), Modifier.padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 24.dp),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+    )
     Button(onClick = onClick, Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) { Text(stringResource(button), style = MaterialTheme.typography.titleSmall) }
 }
 

@@ -13,13 +13,14 @@ import app.videohook.speech.Heard
 import app.videohook.speech.Scribe
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
@@ -154,7 +155,7 @@ class NotesTest {
         fun found(words: String) = recordings.quotes(words, texts)
         assertEquals(setOf(1L, 2L), found("الطبيب").keys)
         val quote = found("طبيبه يوم الاحد").getValue(1)
-        assertEquals("…عليكم يا أحمد موعد الطبيبة يوم الأحد القادم إن شاء الله".removePrefix("…عليكم ").let { "…$it" }, quote.text)
+        assertEquals("…يا أحمد موعد الطبيبة يوم الأحد القادم إن شاء الله", quote.text)
         assertEquals(listOf("الطبيبة", "يوم", "الأحد"), quote.marks.map(quote.text::substring))
         // Half a second before the word.
         assertEquals(5 * 500L - 500, quote.atMs)
@@ -181,7 +182,7 @@ class NotesTest {
     private inner class Desk(start: Scribe.Model = Scribe.Model.Ready) {
         val model = MutableStateFlow(start)
         val texts = Transcripts(folder.newFolder(), scope).also { runBlocking { it.ready() } }
-        val asked = mutableListOf<Pair<String, CompletableDeferred<List<Heard>>>>()
+        val asked = CopyOnWriteArrayList<Pair<String, CompletableDeferred<List<Heard>>>>()
         var progress: (Float) -> Unit = {}
         var starts = 0
         val writer = NoteWriter(texts, model, scope, write = { address, onProgress ->
@@ -192,8 +193,13 @@ class NotesTest {
 
         fun answer(text: String) = asked.last().second.complete(spoken(text))
 
-        /** Making a text takes a moment on another thread. */
-        fun until(done: (Writing) -> Boolean) = runBlocking { withTimeout(5_000) { writer.state.first(done) } }
+        /** Making a text takes a moment on another thread, where the next one is asked for. */
+        fun until(done: (Writing) -> Boolean): Writing = runBlocking {
+            withTimeout(5_000) {
+                while (!done(state) || state.now != null && asked.last().first != state.now?.address) delay(5)
+                state
+            }
+        }
     }
 
     @Test
@@ -247,7 +253,7 @@ class NotesTest {
         desk.writer.stop(tracks[2])
         assertEquals(listOf(tracks[1], tracks[3]), desk.state.waiting)
         desk.writer.stop(tracks[0])
-        assertTrue(desk.asked[0].second.isCancelled || desk.until { it.now == tracks[1] }.active)
+        assertEquals(listOf(tracks[3]), desk.until { it.now == tracks[1] }.waiting)
         // A recording that is gone.
         desk.writer.correct { track -> track.takeUnless { it.address == tracks[1].address } }
         assertEquals(tracks[3], desk.until { it.now == tracks[3] }.now)
