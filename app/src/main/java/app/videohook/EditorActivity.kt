@@ -356,10 +356,12 @@ class EditorActivity : ComponentActivity() {
             delay(afterMs)
             val project = editor?.project ?: return@launch
             if (project.clips.isEmpty() || state?.saving != null || state?.held == true || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
-            val cards = withContext(Dispatchers.Default) { projector.cards(project, part) }
+            // The photo is there at once, and the people in it step out of it when they were found.
+            val slow = projector.isSlow(project, part)
+            val cards = if (slow) emptyMap() else withContext(Dispatchers.Default) { projector.cards(project, part) }
             val bands = project.song?.takeIf { project.songPhoto != null }?.let { Bands.cached(it, project.lengthMs) }
             val next = projector.film(project, part, smooth = true, cards, bands)
-            update { it.copy(nobody = project.songPhoto?.isDeep == true && cards.isEmpty()) }
+            update { it.copy(nobody = project.songPhoto?.isDeep == true && cards.isEmpty() && !slow) }
             val shown = player ?: newPlayer()
             film = next
             reel = Reel.of(project)
@@ -370,6 +372,12 @@ class EditorActivity : ComponentActivity() {
             shown.prepare()
             // Something may have changed while the cards were cut.
             redraw()
+            if (slow) launch {
+                val layers = withContext(Dispatchers.Default) { projector.cards(project, part) }
+                next.stage.cards = layers
+                update { it.copy(nobody = layers.isEmpty()) }
+                redraw()
+            }
             if (bands == null) follow(next.stage, project)
         }
     }

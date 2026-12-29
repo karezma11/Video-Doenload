@@ -118,10 +118,7 @@ class MovieSaver(private val app: HookApp) {
 
     private fun progress(done: Float) = _work.update { it?.copy(done = done) }
 
-    fun nameOf(project: Project): String {
-        val words = project.name.ifEmpty { project.words.firstOrNull { it.text.isNotBlank() }?.text.orEmpty() }.replace(Regex("\\s+"), " ").trim()
-        return words.take(60).ifEmpty { Settings.applied(app).getString(R.string.editor_untitled) }
-    }
+    fun nameOf(project: Project): String = project.called.take(60).ifEmpty { Settings.applied(app).getString(R.string.editor_untitled) }
 
     @OptIn(UnstableApi::class)
     private suspend fun write(project: Project, part: Float, file: File, onProgress: (Float) -> Unit) {

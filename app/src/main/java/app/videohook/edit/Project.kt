@@ -279,6 +279,10 @@ data class Project(
 
     val lengthMs: Long get() = starts.last()
 
+    /** What it is known by, on one line: its own name, that of its song on a photo, or the first words in it. Empty without any of them. */
+    val called: String get() = sequenceOf(name, songPhoto?.title.orEmpty(), words.firstOrNull { it.text.isNotBlank() }?.text.orEmpty())
+        .map { it.replace(Regex("\\s+"), " ").trim() }.firstOrNull(String::isNotEmpty).orEmpty()
+
     /** Whether flowers are around the photo of a song and not in the corners, where its words are. */
     val blooms: Boolean get() = frame == Frame.FLOWERS && songPhoto?.scene?.isWhole == false
 

@@ -13,6 +13,7 @@ import android.print.PrintManager
 import app.videohook.data.SavedFile
 import app.videohook.edit.Clip
 import app.videohook.edit.Cut
+import app.videohook.edit.Fill
 import app.videohook.edit.Project
 import app.videohook.edit.Shape
 import app.videohook.engine.MediaSaver
@@ -102,7 +103,9 @@ internal class AlbumExport(private val context: Context, private val folder: Fil
             val picture = page(album, index, if (album.paper.ratio > 1) 1_920 else 1_440)
             val file = withContext(Dispatchers.IO) { Exporter.keep(picture, into, clear = false) }
             picture.recycle()
-            Clip.photo(android.net.Uri.fromFile(File(into, file)).toString(), ms = if (index == 0) 3_000 else 3_500).copy(cut = if (index == 0) Cut.NONE else Cut.PAGE)
+            Clip.photo(android.net.Uri.fromFile(File(into, file)).toString(), ms = if (index == 0) 3_000 else 3_500)
+                // Paper has other shapes than videos, but nothing of a page may be cut off.
+                .copy(cut = if (index == 0) Cut.NONE else Cut.PAGE, fill = Fill.BLUR)
         }
         Project(id, album.title, album.paper.shape, clips = clips)
     }

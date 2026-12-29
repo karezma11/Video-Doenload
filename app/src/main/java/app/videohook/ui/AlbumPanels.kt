@@ -333,7 +333,7 @@ private fun WayRow(icon: Int, title: Int, about: Int, onClick: () -> Unit) {
 @Composable
 internal fun AlbumSaved(way: Way, onShare: () -> Unit, onDone: () -> Unit) = AlertDialog(
     onDismissRequest = onDone,
-    title = { Text(stringResource(if (way == Way.PDF) R.string.album_saved_pdf else R.string.album_saved_pictures), style = MaterialTheme.typography.titleMedium) },
+    title = { Text(stringResource(if (way == Way.PDF) R.string.album_saved_pdf else if (way == Way.PAGE) R.string.photo_saved else R.string.album_saved_pictures), style = MaterialTheme.typography.titleMedium) },
     text = { Text(stringResource(if (way == Way.PDF) R.string.album_saved_pdf_about else R.string.album_saved_pictures_about), style = MaterialTheme.typography.bodyMedium) },
     confirmButton = { TextButton(onClick = onShare) { Text(stringResource(R.string.share)) } },
     dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.editor_done)) } },

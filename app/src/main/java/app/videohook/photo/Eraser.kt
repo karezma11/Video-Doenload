@@ -19,12 +19,17 @@ internal object Eraser {
     private const val COARSE = 256
     private const val ROOM = 1f
 
-    /** Fills what [hole] covers of [photo]. Places that are far from each other are filled one by one, so that each is looked at closely. */
-    suspend fun erase(photo: Bitmap, hole: Bitmap, mind: Mind, onEach: suspend () -> Unit = {}): List<Fill> {
+    /**
+     * Fills what [hole] covers of [photo]. Places that are far from each other are filled one by one, so that each is looked
+     * at closely, unless all of them should be done [atOnce], which is as fast as one of them.
+     */
+    suspend fun erase(photo: Bitmap, hole: Bitmap, mind: Mind, atOnce: Boolean = false, onEach: suspend () -> Unit = {}): List<Fill> {
         val result = ArrayList<Fill>()
         // Later ones see what became of the earlier ones.
         var seen = photo
-        places(hole).forEach { place ->
+        val places = places(hole)
+        val wanted = if (atOnce && places.isNotEmpty()) listOf(Box(places.minOf(Box::left), places.minOf(Box::top), places.maxOf(Box::right), places.maxOf(Box::bottom))) else places
+        wanted.forEach { place ->
             onEach()
             val fill = fill(seen, hole, place, mind)
             result += fill

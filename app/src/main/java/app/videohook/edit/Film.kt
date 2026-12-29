@@ -131,6 +131,16 @@ class Projector(private val context: Context, private val kit: Kit? = null) {
         }
     }
 
+    /** Whether the photo of [project] still has to be taken apart, which [cards] needs a while for. */
+    fun isSlow(project: Project, part: Float): Boolean {
+        val clip = project.clips.firstOrNull() ?: return false
+        return project.songPhoto?.isDeep == true && apart?.first != whole(project, clip, part)
+    }
+
+    /** All that the layers of the first photo of [project] depend on. */
+    private fun whole(project: Project, clip: Clip, part: Float): List<Any?> =
+        listOf(clip.address, clip.fromMs, clip.dress, clip.focus, project.shape, project.look.grade, project.strength, part, kit?.has(listOf(Piece.ERASER)))
+
     /** The photo as its scene needs it, or else the people in it and what is behind them. */
     private suspend fun cards(project: Project, song: SongPhoto, part: Float): Map<Int, Bitmap> {
         val clip = project.clips.firstOrNull() ?: return emptyMap()
@@ -140,7 +150,7 @@ class Projector(private val context: Context, private val kit: Kit? = null) {
             return Painter(context).card(project, clip.dress.on(whole))?.let { mapOf(SongShow.PHOTO to it) }.orEmpty()
         }
         if (!song.isDeep) return emptyMap()
-        val key = listOf(clip.address, clip.fromMs, clip.dress, clip.focus, project.shape, project.look.grade, project.strength, short, kit?.has(listOf(Piece.ERASER)))
+        val key = whole(project, clip, part)
         apart?.let { (from, layers) -> if (from == key) return layers }
         val whole = photo(clip, short.roundToInt()) ?: return emptyMap()
         val shown = crop(clip.dress.on(whole), project.shape.ratio, project.look.grade, project.strength, clip.focus)
@@ -149,14 +159,16 @@ class Projector(private val context: Context, private val kit: Kit? = null) {
         } catch (e: Minds.Lost) {
             Log.w("Projector", "Nobody can be found on this phone", e)
             null
-        } ?: return emptyMap()
-        return mapOf(SongShow.BACK to behind(shown, mask), SongShow.PERSON to Depth.people(shown, mask)).also { apart = key to it }
+        }
+        val layers = mask?.let { mapOf(SongShow.BACK to behind(shown, it), SongShow.PERSON to Depth.people(shown, it)) }.orEmpty()
+        apart = key to layers
+        return layers
     }
 
     /** What could be behind the people, or only colors until the model that erases things was downloaded for something else. */
     private suspend fun behind(shown: Bitmap, mask: Bitmap): Bitmap {
         if (kit?.has(listOf(Piece.ERASER)) == true) try {
-            return Minds(context, kit).with(Piece.ERASER) { Depth.behind(shown, Eraser.erase(shown, Depth.hole(mask, shown.width, shown.height), it)) }
+            return Minds(context, kit).with(Piece.ERASER) { Depth.behind(shown, Eraser.erase(shown, Depth.hole(mask, shown.width, shown.height), it, atOnce = true)) }
         } catch (e: Minds.Lost) {
             Log.w("Projector", "Nothing can be erased on this phone", e)
         }

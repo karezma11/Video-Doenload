@@ -52,6 +52,15 @@ class SongPhotoTest {
     }
 
     @Test
+    fun `a project is known by its name, its song, or its words`() {
+        val words = listOf(Words(" \n"), Words("first\nline"))
+        assertEquals("", photo.called)
+        assertEquals("first line", photo.copy(words = words).called)
+        assertEquals("Name", photo.copy(words = words).sings(song, "Name", "Singer").called)
+        assertEquals("Mine", photo.copy(name = " Mine ").sings(song, "Name", "Singer").called)
+    }
+
+    @Test
     fun `a song is heard for as long as the photo is seen`() {
         val sung = photo.sings(song, "Name", "Singer")
         assertEquals(30_000, sung.lengthMs)

@@ -180,7 +180,7 @@ internal fun NewCard(title: Int, about: Int, icon: Int = R.drawable.ic_add, onCl
 @Composable
 private fun Own(project: Project, onOpen: () -> Unit, onRemove: () -> Unit) {
     val untitled = stringResource(R.string.editor_untitled)
-    val name = project.name.ifEmpty { project.words.firstOrNull { it.text.isNotBlank() }?.text?.replace('\n', ' ') ?: untitled }
+    val name = project.called.ifEmpty { untitled }
     Column(Modifier.width(92.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onOpen)) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.75f).clip(RoundedCornerShape(12.dp))) {
             project.clips.firstOrNull()?.let { ClipPicture(it, Modifier.fillMaxSize()) }

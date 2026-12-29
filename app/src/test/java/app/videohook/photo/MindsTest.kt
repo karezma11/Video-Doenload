@@ -52,6 +52,12 @@ class MindsTest {
         for (x in 0 until 1_200 step 7) for (y in 0 until 900 step 7) assertTrue("$x $y ${Integer.toHexString(result.getPixel(x, y))}", abs(Color.red(result.getPixel(x, y)) - 128) < 4)
         // The rest of the photo is not covered.
         assertEquals(0, Color.alpha(fills[0].picture.getPixel(5, 5)))
+        // At once it takes one look, and nothing is left out either.
+        val all = Eraser.erase(photo, hole, { calls++; listOf(FloatArray(3 * Eraser.SIDE * Eraser.SIDE) { GREY_PART }) }, atOnce = true).single()
+        assertEquals(3, calls)
+        val once = photo.copy(Bitmap.Config.ARGB_8888, true)
+        Canvas(once).drawBitmap(all.picture, null, RectF(all.left * 1_200, all.top * 900, all.right * 1_200, all.bottom * 900), Paint(Paint.FILTER_BITMAP_FLAG))
+        for ((x, y) in listOf(150 to 150, 105 to 195, 950 to 700, 995 to 605)) assertTrue("$x $y", abs(Color.red(once.getPixel(x, y)) - 128) < 4)
     }
 
     @Test
