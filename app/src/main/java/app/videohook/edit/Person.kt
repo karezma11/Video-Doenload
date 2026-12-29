@@ -28,7 +28,7 @@ internal class PersonFinder(private val context: Context) {
     private val output = ByteBuffer.allocateDirect(found.size * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
     private var model: Interpreter? = null
 
-    /** Nobody can be found, because the model can't be used on this phone. */
+    /** Nobody can be found, because the model doesn't work on this phone. */
     @Volatile var isBroken = false
         private set
 
@@ -42,7 +42,22 @@ internal class PersonFinder(private val context: Context) {
      * The result is false when nothing could be found out.
      */
     fun find(picture: ByteBuffer, last: FloatArray, follows: Boolean): Future<Boolean> = worker.submit<Boolean> {
-        val model = open() ?: return@submit false
+        if (isBroken) return@submit false
+        try {
+            look(picture, last, follows)
+        } catch (e: IOException) {
+            giveUp(e)
+        } catch (e: RuntimeException) {
+            // The library can't make sense of the model.
+            giveUp(e)
+        } catch (e: UnsatisfiedLinkError) {
+            giveUp(e)
+        }
+        !isBroken
+    }
+
+    private fun look(picture: ByteBuffer, last: FloatArray, follows: Boolean) {
+        val model = model ?: open().also { model = it }
         val began = SystemClock.elapsedRealtime()
         for (at in 0 until POINTS) for (color in 0 until 3) colors[at * 3 + color] = (picture.get(at * 4 + color).toInt() and 255) / 255f
         input.asFloatBuffer().put(colors)
@@ -55,25 +70,13 @@ internal class PersonFinder(private val context: Context) {
         found.copyInto(last)
         for (at in 0 until POINTS) picture.put(at * 4 + 3, (found[at] * 255).roundToInt().toByte())
         tookMs = SystemClock.elapsedRealtime() - began
-        true
     }
 
-    private fun open(): Interpreter? {
-        if (model != null || isBroken) return model
-        try {
-            val file = context.assets.open("person/selfie_segmenter.tflite").use { it.readBytes() }
-            val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
-            // One of the model's steps is only known to XNNPACK.
-            model = Interpreter(ByteBuffer.allocateDirect(file.size).order(ByteOrder.nativeOrder()).put(file), Interpreter.Options().setNumThreads(threads).setUseXNNPACK(true))
-        } catch (e: IOException) {
-            giveUp(e)
-        } catch (e: RuntimeException) {
-            // The library can't make sense of the model.
-            giveUp(e)
-        } catch (e: UnsatisfiedLinkError) {
-            giveUp(e)
-        }
-        return model
+    private fun open(): Interpreter {
+        val file = context.assets.open("person/selfie_segmenter.tflite").use { it.readBytes() }
+        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+        // One of the model's steps is only known to XNNPACK.
+        return Interpreter(ByteBuffer.allocateDirect(file.size).order(ByteOrder.nativeOrder()).put(file), Interpreter.Options().setNumThreads(threads).setUseXNNPACK(true))
     }
 
     private fun giveUp(cause: Throwable) {
@@ -153,12 +156,12 @@ internal class PersonMask(private val finder: PersonFinder) {
             return
         }
         work = null
+        texture = if (found) mask else null
         if (!found) return
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, mask)
         GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, SIDE, SIDE, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
         GlUtil.checkGlError()
-        texture = mask
     }
 
     private fun shrink(picture: Int, dress: Dress, upsideDown: Boolean) {
@@ -185,7 +188,7 @@ internal class PersonMask(private val finder: PersonFinder) {
     private companion object {
         const val SIDE = PersonFinder.SIDE
         const val SAVING_PATIENCE_MS = 8_000L
-        const val FIRST_PATIENCE_MS = 1_500L
+        const val FIRST_PATIENCE_MS = 3_000L
         const val QUICK_MS = 15L
 
         /** Two pictures that are further apart have little to do with each other. */
