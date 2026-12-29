@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.opengl.GLES20
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.GlObjectsProvider
 import androidx.media3.common.GlTextureInfo
@@ -15,9 +16,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
+import java.io.IOException
 import java.text.Bidi
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -39,7 +42,7 @@ class Stage(
 
 /** Runs on the thread that owns the graphics context. */
 @OptIn(UnstableApi::class)
-private class StageProgram(context: Context, private val stage: Stage) : BaseGlShaderProgram(false, 1) {
+private class StageProgram(private val context: Context, private val stage: Stage) : BaseGlShaderProgram(false, 1) {
     private val width = stage.width
     private val height = stage.height
     private val ratio = width.toFloat() / height
@@ -47,6 +50,14 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
     private val soften = GlProgram(Shaders.POINTS, Shaders.SOFTEN)
     private val lay = GlProgram(Shaders.LAY_POINTS, Shaders.LAY)
     private val swarm = GlProgram(Shaders.SWARM_POINTS, Shaders.SWARM)
+    private val dressing by lazy { GlProgram(Shaders.POINTS, Shaders.DRESS).also(::prepare) }
+
+    /** For what lies over the clips: pictures and videos. */
+    private val over by lazy { GlProgram(Shaders.LAY_POINTS, Shaders.LAYER).also(::prepare) }
+    private val readers = HashMap<String, Reading>()
+
+    /** The clip after [Dress] was put on it, in the size that takes. */
+    private var dressed: Canvas? = null
     private val swarmCorner = swarm.getAttributeArrayLocationAndEnable("aCorner")
     private val swarmPicture = swarm.getUniformLocation("uPicture")
     private val swarmAlpha = swarm.getAttributeArrayLocationAndEnable("aAlpha")
@@ -62,6 +73,7 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
 
     /** One program for every change and effect that has been seen. */
     private val scenes = HashMap<Pair<Cut, Effect>, GlProgram>()
+    private var input = Size.UNKNOWN
     private var picture = Size.UNKNOWN
 
     /** Two small pictures, to blur one into the other. */
@@ -92,6 +104,11 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
         var used = 0L
     }
 
+    /** [reader] is null when the file can't be read. */
+    private class Reading(val reader: Reader?) {
+        var used = 0L
+    }
+
     init {
         listOf(soften, lay).forEach(::prepare)
         // Making them now is better than in the middle of the video.
@@ -106,7 +123,7 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
     private fun scene(cut: Cut, effect: Effect) = scenes.getOrPut(cut to effect) { GlProgram(Shaders.POINTS, Shaders.scene(cut, effect)).also(::prepare) }
 
     override fun configure(inputWidth: Int, inputHeight: Int): Size {
-        picture = Size(inputWidth, inputHeight)
+        input = Size(inputWidth, inputHeight)
         return Size(width, height)
     }
 
@@ -127,7 +144,7 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
         }
     }
 
-    private fun draw(texture: Int, us: Long) {
+    private fun draw(inputTexture: Int, us: Long) {
         val project = stage.project
         val starts = stage.startsUs
         // A clip's first picture can come a little early.
@@ -136,6 +153,8 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
         val clip = project.clips.getOrNull(index) ?: return
         val output = IntArray(1).also { GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, it, 0) }[0]
         GLES20.glDisable(GLES20.GL_BLEND)
+        project.layers.forEachIndexed { at, layer -> if (layer.kind == Layer.Kind.VIDEO && ms in layer.atMs until layer.endMs) read(at, layer, ms) }
+        val texture = dress(clip.dress, inputTexture)
         blur(texture)
         GlUtil.focusFramebufferUsingCurrentContext(output, width, height)
         scene(project, clip, index, texture, ms, ((us - starts[index]) / 1000).coerceAtLeast(0))
@@ -155,6 +174,36 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
         GlUtil.checkGlError()
         frames++
         forget()
+    }
+
+    /** Puts [dress] on the picture of a clip, and returns where it is. */
+    private fun dress(dress: Dress, texture: Int): Int {
+        picture = input
+        if (dress == Dress.NONE) return texture
+        val (wide, high) = if (dress.turns % 2 == 0) input.width to input.height else input.height to input.width
+        val (width, height) = (wide * dress.crop.width).roundToInt().coerceAtLeast(2) to (high * dress.crop.height).roundToInt().coerceAtLeast(2)
+        val canvas = dressed?.takeIf { it.width == width && it.height == height } ?: Canvas(width, height).also {
+            dressed?.delete()
+            dressed = it
+        }
+        GlUtil.focusFramebufferUsingCurrentContext(canvas.target, width, height)
+        dressing.use()
+        dressing.setSamplerTexIdUniform("uFrame", texture, 0)
+        dressing.wear(dress)
+        dressing.bindAttributesAndUniforms()
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        picture = Size(width, height)
+        return canvas.texture
+    }
+
+    private fun GlProgram.wear(dress: Dress) {
+        val from = dress.source()
+        val colors = dress.tune.matrix().array
+        setFloatsUniform("uFrom", floatArrayOf(from[0], from[1]))
+        setFloatsUniform("uAcross", floatArrayOf(from[2], from[3], from[4], from[5]))
+        // These run down the columns there.
+        setFloatsUniform("uColors", FloatArray(16) { at -> if (at % 4 == 3 || at / 4 == 3) (if (at == 15) 1f else 0f) else colors[at % 4 * 5 + at / 4] })
+        setFloatsUniform("uBase", floatArrayOf(colors[4] / 255, colors[9] / 255, colors[14] / 255))
     }
 
     private fun blur(texture: Int) {
@@ -249,6 +298,7 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
             if (project.frame == Frame.PLAYER) played(project, ms)
         }
         if (project.sparks == Sparks.BARS) sparks(project, ms, beat)
+        project.layers.forEachIndexed { at, layer -> if (ms in layer.atMs until layer.endMs) layer(at, layer, ms) }
         project.words.forEach { words ->
             val time = project.time(words)
             if (ms !in time) return@forEach
@@ -256,8 +306,9 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
             val length = time.last + 1 - time.first
             val step = words.entry.step(painter.steps(words), since, length)
             // The place does not matter for how the words look.
-            val sheet = sheet(words.copy(x = 0f, y = 0f, clip = null, fromMs = 0, toMs = 0) to step) { painter.words(words, step, width, height) }
-            val rest = Place(words.x, words.y, sheet.width.toFloat() / width, sheet.height.toFloat() / height, fromRight = isRightToLeft(words.text))
+            val sheet = sheet(words.copy(x = 0f, y = 0f, turn = 0f, clip = null, fromMs = 0, toMs = 0, keys = emptyList()) to step) { painter.words(words, step, width, height) }
+            val spot = words.keys.at(since, words.rest)
+            val rest = Place(spot.x, spot.y, spot.size * sheet.width / width, spot.size * sheet.height / height, fromRight = isRightToLeft(words.text))
             val (came, left) = if (words.entry == Entry.LINES) {
                 val each = length / painter.steps(words).coerceAtLeast(1)
                 since - (step - 1) * each to step * each - since
@@ -265,9 +316,60 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
                 // Words stay to the end of the video.
                 since to if (time.last + 1 >= project.lengthMs) LEAVE_MS.toLong() else length - since
             }
-            draw(sheet, words.entry.place(rest, came, left, beat))
+            draw(sheet, words.entry.place(rest, came, left, beat).run { copy(turn = turn + spot.turn, alpha = alpha * spot.alpha) })
         }
         GLES20.glColorMask(true, true, true, true)
+    }
+
+    private fun nameOf(at: Int, layer: Layer) = "$at ${layer.address}"
+
+    /** Gets the picture of a [layer] that is a video ready. */
+    private fun read(at: Int, layer: Layer, ms: Long) {
+        val reading = readers.getOrPut(nameOf(at, layer)) { Reading(open(layer)) }
+        reading.used = frames
+        val reader = reading.reader ?: return
+        val us = layer.fromMs * 1000 + ((ms - layer.atMs) * 1000 * layer.speed).toLong()
+        // Waiting holds up the clip below. While it is only watched, a picture that comes late is better.
+        reader.show(us, if (!stage.smooth) SAVING_PATIENCE_MS else if (reader.hasPicture) WATCHING_PATIENCE_MS else FIRST_PATIENCE_MS)
+    }
+
+    private fun layer(at: Int, layer: Layer, ms: Long) {
+        val spot = layer.spotAt(ms)
+        if (spot.alpha <= 0.004f) return
+        val video = layer.kind == Layer.Kind.VIDEO
+        val texture = if (video) {
+            readers[nameOf(at, layer)]?.reader?.takeIf { it.hasPicture }?.picture
+        } else {
+            sheet(layer.kind to layer.address) { painter.layer(layer, minOf(width, height)) }.texture
+        } ?: return
+        val dress = layer.shown
+        val own = dress.ratio(layer.ratio)
+        val (wide, high) = layer.size(spot, ratio)
+        val turn = spot.turn * PI.toFloat() / 180
+        val screen = layer.screen
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        over.use()
+        over.setSamplerTexIdUniform("uPicture", texture, 0)
+        over.setFloatUniform("uFlipped", if (video) 0f else 1f)
+        over.wear(dress)
+        over.setFloatUniform("uAlpha", spot.alpha.coerceIn(0f, 1f))
+        over.setFloatsUniform("uCut", floatArrayOf(own, 1f, layer.cutout.round * minOf(own, 1f)))
+        over.setFloatsUniform("uScreen", if (screen == null) FloatArray(4) else floatArrayOf(Color.red(screen.color) / 255f, Color.green(screen.color) / 255f, Color.blue(screen.color) / 255f, 0.02f + screen.reach * 0.36f))
+        over.setFloatUniform("uSoft", 0.01f + (screen?.soft ?: 0f) * 0.36f)
+        over.setFloatsUniform("uPlace", floatArrayOf(spot.x * 2 - 1, 1 - spot.y * 2, wide, high))
+        over.setFloatsUniform("uTurn", floatArrayOf(cos(turn), sin(turn)))
+        over.setFloatUniform("uRatio", ratio)
+        over.bindAttributesAndUniforms()
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GlUtil.checkGlError()
+    }
+
+    private fun open(layer: Layer): Reader? = try {
+        Reader(context, layer.address, 2 * maxOf(width, height))
+    } catch (e: IOException) {
+        // The rest of the video is still worth something.
+        Log.w("Stage", "A layer is left out", e)
+        null
     }
 
     /** One line for every clip along the top, that fills while its clip is shown. */
@@ -361,6 +463,8 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
 
     /** Lets go of what has not been seen for a while. */
     private fun forget() {
+        // Phones have few decoders, so one goes back as soon as its layer is gone.
+        readers.entries.removeAll { (_, reading) -> (frames - reading.used > 20).also { if (it) reading.reader?.release() } }
         if (sheets.size <= KEPT_SHEETS) return
         sheets.entries.removeAll { (_, sheet) -> (frames - sheet.used > 90).also { if (it) sheet.texture?.let(GlUtil::deleteTexture) } }
     }
@@ -368,8 +472,10 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
     override fun release() {
         super.release()
         try {
+            readers.values.forEach { it.reader?.release() }
+            readers.clear()
             (scenes.values + soften + lay + swarm).forEach(GlProgram::delete)
-            (soft + kept).forEach(Canvas::delete)
+            (soft + kept + listOfNotNull(dressed)).forEach(Canvas::delete)
             sheets.values.forEach { sheet -> sheet.texture?.let(GlUtil::deleteTexture) }
             sheets.clear()
         } catch (e: GlUtil.GlException) {
@@ -379,6 +485,12 @@ private class StageProgram(context: Context, private val stage: Stage) : BaseGlS
 
     private companion object {
         val WHOLE = floatArrayOf(1f, 1f)
+
+        /** Pictures begin at their top, and textures at their bottom. */
+
+        const val FIRST_PATIENCE_MS = 700L
+        const val WATCHING_PATIENCE_MS = 45L
+        const val SAVING_PATIENCE_MS = 8_000L
 
         /** The two triangles that a picture is made of. */
         val CORNERS = listOf(-1f to -1f, 1f to -1f, -1f to 1f, -1f to 1f, 1f to -1f, 1f to 1f)

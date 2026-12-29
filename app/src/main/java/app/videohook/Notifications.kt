@@ -20,6 +20,7 @@ import app.videohook.ui.percentText
 
 object Notifications {
     const val PROGRESS_ID = 1
+    const val MOVIE_ID = 3
     private const val PROGRESS_CHANNEL = "progress"
     private const val RESULT_CHANNEL = "result"
 
@@ -67,6 +68,34 @@ object Notifications {
         context, item?.id.hashCode(),
         Intent(context, DownloadService::class.java).setAction(action).putExtra(DownloadService.EXTRA_ID, item?.id),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** While an edited video is written, which can take longer than anyone wants to watch. */
+    fun movie(context: Context, name: String, done: Float, gif: Boolean): Notification = NotificationCompat.Builder(context, PROGRESS_CHANNEL)
+        .setSmallIcon(R.drawable.ic_stat_hook)
+        .setContentTitle(context.getString(if (gif) R.string.editor_saving_gif else R.string.editor_saving))
+        .setContentText(name)
+        .setContentIntent(openApp(context))
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+        .setProgress(100, (done * 100).toInt(), done <= 0)
+        .addAction(
+            R.drawable.ic_close, context.getString(R.string.cancel),
+            PendingIntent.getService(context, MOVIE_ID, Intent(context, SavingService::class.java).setAction(SavingService.ACTION_STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+        )
+        .build()
+
+    /** Says that an edited video is ready, or that it never will be. */
+    fun showMovie(context: Context, name: String, saved: Boolean, gif: Boolean) = notify(
+        context, MOVIE_ID + 1,
+        NotificationCompat.Builder(context, RESULT_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_hook)
+            .setContentTitle(context.getString(if (!saved) R.string.editor_failed else if (gif) R.string.editor_saved_gif else R.string.editor_saved))
+            .setContentText(name)
+            .setContentIntent(openApp(context))
+            .setAutoCancel(true)
+            .build(),
     )
 
     /** Says that a download finished or failed. */

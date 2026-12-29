@@ -142,4 +142,15 @@ class ProjectTest {
             assertEquals(listOf("Mine"), projects.styles.value.map { it.name })
         }
     }
+
+    @Test
+    fun `a clip stays within a file that turned out to be shorter`() {
+        val whole = Clip.video("a", 5_016)
+        assertEquals(whole.copy(lengthMs = 5_000, takeMs = 5_000), whole.within(5_000))
+        assertEquals(whole, whole.within(5_016))
+        val part = whole.copy(fromMs = 1_000, takeMs = 2_000)
+        assertEquals(part.copy(lengthMs = 5_000), part.within(5_000))
+        val end = whole.copy(fromMs = 4_900, takeMs = 116).within(5_000)
+        assertEquals(5_000, end.fromMs + end.takeMs)
+    }
 }

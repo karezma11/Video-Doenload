@@ -30,11 +30,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -94,21 +92,25 @@ import app.videohook.edit.Sparks
 import app.videohook.edit.Stills
 import app.videohook.edit.Style
 import app.videohook.edit.Template
+import app.videohook.edit.Tune
 import app.videohook.edit.Words
+import app.videohook.edit.at
 import app.videohook.edit.font
 import app.videohook.edit.grade
 import app.videohook.edit.matrix
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** What the chosen tool offers. */
 @Composable
-internal fun Panel(state: EditorState, styles: List<Style>, favorites: List<String>, actions: EditorScreenActions) {
+internal fun Panel(state: EditorState, styles: List<Style>, favorites: List<String>, position: () -> Long, actions: EditorScreenActions) {
     val clip = state.project.clips.getOrNull(state.clip) ?: return
     when (state.tool) {
         Tool.TEMPLATES -> Templates(state, clip, styles, favorites, actions)
         Tool.CLIP -> Page { ClipTools(state, clip, actions) }
-        Tool.WORDS -> Page { WordTools(state, actions) }
-        Tool.SOUND -> Page { SoundTools(state, clip, actions) }
+        Tool.WORDS -> Page { WordTools(state, stillAt(state, position), actions) }
+        Tool.LAYERS -> Page { LayerTools(state, stillAt(state, position), actions) }
+        Tool.SOUND -> Page { SoundTools(state, clip, position(), actions) }
         Tool.CUT -> Page {
             if (state.clip == 0) {
                 About(R.string.first_clip)
@@ -143,11 +145,16 @@ internal fun Panel(state: EditorState, styles: List<Style>, favorites: List<Stri
             if (clip.photo) {
                 About(R.string.only_videos)
             } else {
-                Level(R.string.speed_value, "${(clip.speed * 100).roundToInt() / 100f}×", clip.speed, 0.25f..4f, actions.onSettle) { speed ->
+                Level(R.string.speed_value, timesText(clip.speed), clip.speed, 0.25f..4f, actions.onSettle) { speed ->
                     actions.changeClip(state, "speed") { it.copy(speed = (speed * 20).roundToInt() / 20f) }
                 }
-                Chips(Pace.entries, clip.pace, { it.title }) { pace -> actions.changeClip(state) { it.copy(pace = pace) }; actions.onShow() }
-                ForAll { actions.onChange(null) { project -> project.copy(clips = project.clips.map { if (it.photo) it else it.copy(speed = clip.speed, pace = clip.pace) }) } }
+                Chips(Pace.entries, clip.pace.takeIf { clip.drawn.isEmpty() }, { it.title }) { pace -> actions.changeClip(state) { it.copy(pace = pace, drawn = emptyList()) }; actions.onShow() }
+                Heading(R.string.speed_draw)
+                // The video is only prepared again when the finger is up.
+                var drawing by remember(clip.speeds) { mutableStateOf<List<Float>?>(null) }
+                SpeedCurve(drawing ?: clip.speeds, stringResource(R.string.speed_draw), { drawing = it }) { drawn -> actions.changeClip(state) { it.copy(drawn = drawn) }; actions.onShow() }
+                About(R.string.speed_draw_about)
+                ForAll { actions.onChange(null) { project -> project.changeAll({ !it.photo }) { it.copy(speed = clip.speed, pace = clip.pace, drawn = clip.drawn) } } }
             }
         }
 
@@ -160,7 +167,15 @@ internal fun Panel(state: EditorState, styles: List<Style>, favorites: List<Stri
     }
 }
 
-private fun EditorScreenActions.changeClip(state: EditorState, topic: String? = null, change: (Clip) -> Clip) =
+/** The moment that is shown. While the video plays, everything that depends on it stays as it was, or the whole panel would be drawn again for every picture. */
+@Composable
+private fun stillAt(state: EditorState, position: () -> Long): Long {
+    val last = remember { longArrayOf(position()) }
+    if (!state.playing) last[0] = position()
+    return last[0]
+}
+
+internal fun EditorScreenActions.changeClip(state: EditorState, topic: String? = null, change: (Clip) -> Clip) =
     onChange(topic?.let { "$it ${state.clip}" }) { it.change(state.clip, change) }
 
 @Composable
@@ -169,13 +184,27 @@ private fun Page(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun About(text: Int) = Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun About(text: Int) = Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun Heading(text: Int) = Text(stringResource(text), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun Heading(text: Int) = Text(stringResource(text), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun ForAll(onClick: () -> Unit) = TextButton(onClick, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(stringResource(R.string.for_all)) }
+internal fun ForAll(onClick: () -> Unit) = SmallButton(R.string.for_all, onClick)
+
+@Composable
+internal fun SmallButton(text: Int, onClick: () -> Unit) = TextButton(onClick, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(stringResource(text)) }
+
+/** Puts something new into the video. */
+@Composable
+internal fun Add(text: Int, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
+        Row(Modifier.heightIn(min = 40.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp))
+            Text(stringResource(text), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
 
 @Composable
 internal fun Choice(text: String, chosen: Boolean, family: FontFamily? = null, onClick: () -> Unit) {
@@ -191,7 +220,7 @@ internal fun Choice(text: String, chosen: Boolean, family: FontFamily? = null, o
 }
 
 @Composable
-private fun <T> Chips(options: List<T>, chosen: T?, title: (T) -> Int, wrapped: Boolean = false, onPick: (T) -> Unit) {
+internal fun <T> Chips(options: List<T>, chosen: T?, title: (T) -> Int, wrapped: Boolean = false, onPick: (T) -> Unit) {
     if (wrapped) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { option -> Choice(stringResource(title(option)), option == chosen) { onPick(option) } }
@@ -205,7 +234,7 @@ private fun <T> Chips(options: List<T>, chosen: T?, title: (T) -> Int, wrapped: 
 
 /** A slider with its name and value. Numbers run from left to right in every language, like in the player. */
 @Composable
-private fun Level(name: Int, value: String, at: Float, range: ClosedFloatingPointRange<Float>, onSettle: () -> Unit, onChange: (Float) -> Unit) {
+internal fun Level(name: Int, value: String, at: Float, range: ClosedFloatingPointRange<Float>, onSettle: () -> Unit, onChange: (Float) -> Unit) {
     Column {
         Row {
             Text(stringResource(name), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -218,7 +247,7 @@ private fun Level(name: Int, value: String, at: Float, range: ClosedFloatingPoin
 }
 
 @Composable
-private fun Colors(name: Int, options: List<Int>, chosen: Int, own: Int = 0, onPick: (Int) -> Unit) {
+internal fun Colors(name: Int, options: List<Int>, chosen: Int, own: Int = 0, onPick: (Int) -> Unit) {
     Row(Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val title = stringResource(name)
         val original = stringResource(R.string.tint_own)
@@ -244,7 +273,7 @@ private fun Tints(project: Project, actions: EditorScreenActions) {
     Colors(R.string.tint_title, listOf(0) + INKS + TINTS, project.tint, own) { tint -> actions.onChange(null) { it.copy(tint = tint) } }
 }
 
-private fun percent(part: Float) = "${(part * 100).roundToInt()}%"
+internal fun percent(part: Float) = "${(part * 100).roundToInt()}%"
 
 @Composable
 private fun Card(title: String, chosen: Boolean, shape: Float, onClick: () -> Unit, picture: @Composable () -> Unit) {
@@ -305,7 +334,6 @@ private fun IconCard(icon: Int) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ClipTools(state: EditorState, clip: Clip, actions: EditorScreenActions) {
     if (clip.photo) {
@@ -313,28 +341,14 @@ private fun ClipTools(state: EditorState, clip: Clip, actions: EditorScreenActio
             actions.changeClip(state, "length") { it.lasting((seconds * 10).roundToInt() * 100L) }
         }
     } else {
-        Column {
-            Row {
-                Text(stringResource(R.string.clip_part), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Text("\u2066${preciseText(clip.fromMs)} – ${preciseText(clip.fromMs + clip.takeMs)}\u2069", style = MaterialTheme.typography.titleSmall)
-            }
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                RangeSlider(
-                    clip.fromMs.toFloat()..(clip.fromMs + clip.takeMs).toFloat(), { range ->
-                        actions.changeClip(state, "part") {
-                            val least = minOf(Clip.SHORTEST_MS * 2, it.lengthMs)
-                            val from = range.start.toLong().coerceIn(0, it.lengthMs - least)
-                            it.copy(fromMs = from, takeMs = (range.endInclusive.toLong() - from).coerceIn(least, it.lengthMs - from))
-                        }
-                    },
-                    Modifier.height(36.dp), valueRange = 0f..clip.lengthMs.toFloat(), onValueChangeFinished = actions.onSettle,
-                )
-            }
+        TimeRange(R.string.clip_part, clip.fromMs, clip.fromMs + clip.takeMs, clip.lengthMs, actions.onSettle, least = minOf(Clip.SHORTEST_MS * 2, clip.lengthMs)) { from, to ->
+            actions.changeClip(state, "part") { it.copy(fromMs = from, takeMs = to - from) }
         }
     }
     Row(Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
         val last = state.project.clips.lastIndex
         Tap(R.drawable.ic_split, R.string.clip_split, onClick = actions.onSplit)
+        Tap(R.drawable.ic_crop, R.string.clip_crop) { actions.onCrop(null) }
         Tap(R.drawable.ic_copy, R.string.clip_copy) { actions.onChange(null) { it.insert(state.clip, listOf(clip)) } }
         // Time runs from left to right, so earlier is to the left.
         Tap(R.drawable.ic_previous, R.string.clip_earlier, state.clip > 0) {
@@ -346,12 +360,14 @@ private fun ClipTools(state: EditorState, clip: Clip, actions: EditorScreenActio
             actions.onClip(state.clip + 1)
         }
         Tap(R.drawable.ic_refresh, R.string.clip_replace, onClick = actions.onReplace)
+        Tap(R.drawable.ic_lift, R.string.layer_lift, last > 0, actions.onLift)
+        Tap(R.drawable.ic_behind, R.string.layer_behind, onClick = actions.onBehind)
         Tap(R.drawable.ic_trash, R.string.clip_delete, last > 0) { actions.onChange(null) { it.remove(state.clip) } }
     }
 }
 
 @Composable
-private fun Tap(icon: Int, title: Int, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun Tap(icon: Int, title: Int, enabled: Boolean = true, onClick: () -> Unit) {
     val tint = MaterialTheme.colorScheme.onBackground.copy(alpha = if (enabled) 1f else 0.35f)
     Column(
         Modifier.widthIn(min = 68.dp).heightIn(min = 58.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = 6.dp),
@@ -384,7 +400,7 @@ private val TINTS = listOf(0xFFF3EBDD, 0xFFF6DCE0, 0xFFD9E3E1, 0xFFBFDDEE, 0xFF1
 private val COLORED = setOf(Effect.QUAD, Effect.EDGES, Effect.BLOOM, Effect.DREAM, Effect.DUOTONE)
 
 @Composable
-private fun WordTools(state: EditorState, actions: EditorScreenActions) {
+private fun WordTools(state: EditorState, now: Long, actions: EditorScreenActions) {
     val project = state.project
     val sample = stringResource(R.string.words_new)
     fun add() {
@@ -392,12 +408,7 @@ private fun WordTools(state: EditorState, actions: EditorScreenActions) {
         actions.onWords(project.words.size)
     }
     Row(Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(onClick = ::add, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
-            Row(Modifier.heightIn(min = 40.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp))
-                Text(stringResource(R.string.words_add), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
-            }
-        }
+        Add(R.string.words_add, ::add)
         project.words.forEachIndexed { index, words -> Choice(words.text.replace('\n', ' ').trim().take(22).ifEmpty { "…" }, index == state.words) { actions.onWords(index) } }
     }
     val index = state.words
@@ -425,17 +436,21 @@ private fun WordTools(state: EditorState, actions: EditorScreenActions) {
     Heading(R.string.words_style)
     Chips(Ink.entries, words.ink, { it.title }) { ink -> change { it.copy(ink = ink) } }
     Colors(R.string.words_color, INKS, words.color) { color -> change { it.copy(color = color) } }
-    Level(R.string.words_size, percent(words.size / 0.1f), words.size, 0.03f..0.32f, actions.onSettle) { size -> change("size") { it.copy(size = size) } }
+    Level(R.string.words_size, percent(words.size / 0.1f), words.size, Words.SIZES, actions.onSettle) { size -> change("size") { it.copy(size = size) } }
+    val time = project.time(words)
+    val since = (now - time.first).coerceIn(0, (time.last - time.first).coerceAtLeast(0))
+    val spot = words.keys.at(since, words.rest)
+    Level(R.string.layer_turn, "${spot.turn.roundToInt()}°", spot.turn, -180f..180f, actions.onSettle) { turn -> change("turn") { it.put(since, spot.copy(turn = straight(turn))) } }
     Heading(R.string.words_entry)
     Chips(Entry.entries, words.entry, { it.title }) { entry ->
         change { it.copy(entry = entry) }
-        actions.onSeek(project.time(words).first)
+        actions.onSeek(time.first)
         if (!state.playing) actions.onToggle()
     }
     Heading(R.string.words_when)
-    Chips(When.entries, words.whenShown, { it.title }) { time ->
+    Chips(When.entries, words.whenShown, { it.title }) { chosen ->
         change {
-            when (time) {
+            when (chosen) {
                 When.WHOLE -> it.copy(clip = null, fromMs = 0, toMs = 0)
                 When.START -> it.copy(clip = null, fromMs = 0, toMs = minOf(3_000, project.lengthMs))
                 When.END -> it.copy(clip = null, fromMs = -minOf(3_000, project.lengthMs), toMs = 0)
@@ -443,40 +458,19 @@ private fun WordTools(state: EditorState, actions: EditorScreenActions) {
             }
         }
     }
-}
-
-@Composable
-private fun SoundTools(state: EditorState, clip: Clip, actions: EditorScreenActions) {
-    val song = state.project.song
-    fun change(topic: String, change: (app.videohook.edit.Song) -> app.videohook.edit.Song) = actions.onChange(topic) { project -> project.copy(song = project.song?.let(change)) }
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface).clickable(onClick = actions.onSong).heightIn(min = 56.dp).padding(start = 14.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(R.drawable.ic_note), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(
-            song?.title?.ifEmpty { stringResource(R.string.editor_untitled) } ?: stringResource(R.string.song_choose), Modifier.weight(1f).padding(horizontal = 12.dp),
-            style = MaterialTheme.typography.titleSmall.anyScript(), maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        if (song != null) Action(R.drawable.ic_trash, R.string.song_remove) { actions.onChange(null) { it.copy(song = null) } } else Spacer(Modifier.width(10.dp))
-    }
-    if (song != null) {
-        Level(R.string.song_volume, percent(song.volume), song.volume, 0f..1f, actions.onSettle) { volume -> change("song volume") { it.copy(volume = volume) } }
-        if (song.lengthMs > 2_000) {
-            Level(R.string.song_from, preciseText(song.fromMs), song.fromMs / 1000f, 0f..(song.lengthMs - 1_000) / 1000f, actions.onSettle) { from -> change("song from") { it.copy(fromMs = (from * 10).roundToInt() * 100L) } }
+    if (words.clip == null) {
+        TimeRange(R.string.layer_time, time.first, minOf(time.last + 1, project.lengthMs), project.lengthMs, actions.onSettle) { from, to ->
+            // Up to the end stays up to the end, also when the video gets longer.
+            change("time") { it.copy(fromMs = from, toMs = if (to >= project.lengthMs) 0 else to) }
         }
-        SwitchRow(R.string.song_beat, R.string.song_beat_about, state.project.onBeat, actions.onBeat, sides = 0.dp)
     }
-    if (!clip.photo) {
-        Level(R.string.clip_volume, percent(clip.volume), clip.volume, 0f..1f, actions.onSettle) { volume -> actions.changeClip(state, "volume") { it.copy(volume = volume) } }
-        ForAll { actions.onChange(null) { project -> project.copy(clips = project.clips.map { if (it.photo) it else it.copy(volume = clip.volume) }) } }
-    }
+    Moves(words.keys, since, spot, actions, time.first) { keys -> change { if (keys.isEmpty()) it.copy(x = spot.x, y = spot.y, turn = spot.turn, size = (it.size * spot.size).coerceIn(Words.SIZES), keys = keys) else it.copy(keys = keys) } }
 }
 
 @Composable
 private fun Looks(state: EditorState, clip: Clip, actions: EditorScreenActions) {
     val context = LocalContext.current
-    val picture by produceState(Stills.cached(clip)?.asImageBitmap(), clip.address, clip.fromMs) { value = Stills.of(context, clip)?.asImageBitmap() }
+    val picture by produceState(Stills.cached(clip)?.asImageBitmap(), clip.address, clip.fromMs, clip.dress) { value = Stills.of(context, clip)?.asImageBitmap() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         LazyRow(Modifier.height(116.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(Look.entries, key = { it.name }) { look ->
@@ -492,9 +486,26 @@ private fun Looks(state: EditorState, clip: Clip, actions: EditorScreenActions) 
                 Level(R.string.look_strength, percent(state.project.strength), state.project.strength, 0f..1f, actions.onSettle) { strength -> actions.onChange("strength") { it.copy(strength = strength) } }
             }
             Level(R.string.look_grain, percent(state.project.grain), state.project.grain, 0f..1f, actions.onSettle) { grain -> actions.onChange("grain") { it.copy(grain = grain) } }
+            Heading(R.string.tune_title)
+            val tune = clip.dress.tune
+            fun change(topic: String, change: (Tune) -> Tune) = actions.changeClip(state, topic) { it.copy(dress = it.dress.copy(tune = change(it.dress.tune))) }
+            Level(R.string.tune_light, signed(tune.light), tune.light, -1f..1f, actions.onSettle) { light -> change("light") { it.copy(light = middle(light)) } }
+            Level(R.string.tune_contrast, signed(tune.contrast), tune.contrast, -1f..1f, actions.onSettle) { contrast -> change("contrast") { it.copy(contrast = middle(contrast)) } }
+            Level(R.string.tune_color, signed(tune.color), tune.color, -1f..1f, actions.onSettle) { color -> change("color") { it.copy(color = middle(color)) } }
+            Level(R.string.tune_warmth, signed(tune.warmth), tune.warmth, -1f..1f, actions.onSettle) { warmth -> change("warmth") { it.copy(warmth = middle(warmth)) } }
+            Row {
+                ForAll { actions.onChange(null) { project -> project.changeAll { it.copy(dress = it.dress.copy(tune = tune)) } } }
+                if (tune != Tune.NONE) SmallButton(R.string.crop_reset) { actions.changeClip(state) { it.copy(dress = it.dress.copy(tune = Tune.NONE)) } }
+            }
         }
     }
 }
+
+/** How far from the middle a value between -1 and 1 is. */
+private fun signed(value: Float) = (value * 100).roundToInt().let { if (it > 0) "+$it" else "$it" }
+
+/** Fingers can't find the exact middle, so it is a little wider. */
+private fun middle(value: Float) = if (abs(value) < 0.04f) 0f else value
 
 @Composable
 private fun <T> Sketches(options: List<T>, chosen: T, title: (T) -> Int, project: (T) -> Project, clip: Clip, modifier: Modifier = Modifier, onPick: (T) -> Unit) {

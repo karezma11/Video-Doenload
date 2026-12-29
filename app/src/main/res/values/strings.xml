@@ -276,6 +276,9 @@
     <string name="playlist_none">Select none</string>
     <string name="download_count">Download (%1$s)</string>
     <string name="pause_all">Pause all</string>
+    <string name="cut_sound">Get the sound</string>
+    <string name="cut_whole">Whole file</string>
+    <string name="cut_sound_only">Sound only</string>
     <string name="cut_start">Start</string>
     <string name="cut_end">End</string>
     <string name="cut_here">Current position</string>
@@ -395,7 +398,6 @@
     <string name="private_no_space">There is not enough free space to move the video.</string>
     <string name="private_unlock">Unlock to see your private videos</string>
     <string name="private_needs_lock">The private folder opens with the phone\'s own screen lock. Set a fingerprint, pattern or PIN first.</string>
-    <string name="private_leaves">Private videos stop when you leave the app.</string>
     <string name="link_short">Link</string>
     <string name="link_title">Play a link</string>
     <string name="link_hint">A video file, a live stream (m3u8, mpd or rtsp), or the page of a video.</string>
@@ -426,7 +428,6 @@
     <string name="tv_waiting">Opening on “%1$s”…</string>
     <string name="tv_playing">Showing on “%1$s”</string>
     <string name="tv_failed">The TV can\'t play this file. Many TVs only support MP4 videos.</string>
-    <string name="tv_lost">The connection to the TV ended.</string>
     <string name="captions_file">File on this phone</string>
     <string name="captions_file_wrong">There are no subtitles in this file.</string>
     <string name="captions_used">The subtitles were added.</string>
@@ -435,7 +436,6 @@
     <string name="captions_later">Show subtitles later</string>
     <string name="captions_inside">In the video</string>
     <string name="captions_site">From the site</string>
-    <string name="captions_look">Look for subtitles on the site</string>
     <string name="track_unnamed">Track %1$s</string>
     <string name="sound_language">Audio language</string>
     <string name="louder">Louder than 100%</string>
@@ -444,7 +444,6 @@
     <string name="loop_from">Start</string>
     <string name="loop_to">End</string>
     <string name="loop_off">Stop repeating</string>
-    <string name="loop_hint">Mark the start, then the end, and the part plays over and over.</string>
     <string name="lock">Lock the screen</string>
     <string name="unlock">Unlock</string>
     <string name="zoom_fill">Fill the screen</string>

@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 object Stills {
     private const val WIDTH = 270
     private const val HEIGHT = 480
+    private const val LARGE = 1080
 
     private val cache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -36,12 +37,16 @@ object Stills {
 
     private fun key(clip: Clip) = "${clip.address} ${clip.fromMs / 500}"
 
-    fun cached(clip: Clip): Bitmap? = cache.get(key(clip))
+    private fun dressedKey(clip: Clip) = if (clip.dress == Dress.NONE) key(clip) else "${key(clip)} ${clip.dress}"
 
-    suspend fun of(context: Context, clip: Clip): Bitmap? = cached(clip) ?: withContext(worker) {
-        cached(clip) ?: try {
+    fun cached(clip: Clip): Bitmap? = cache.get(dressedKey(clip))
+
+    /** [clip] as it is shown, or right from its file when it is not [dressed]. */
+    suspend fun of(context: Context, clip: Clip, dressed: Boolean = true): Bitmap? = cache.get(if (dressed) dressedKey(clip) else key(clip)) ?: withContext(worker) {
+        try {
             val uri = clip.address.toUri()
-            (if (clip.photo) Photos.read(context, uri, WIDTH) else moment(context, uri, clip.fromMs))?.also { cache.put(key(clip), it) }
+            val whole = cache.get(key(clip)) ?: (if (clip.photo) Photos.read(context, uri, WIDTH) else moment(context, uri, clip.fromMs))?.also { cache.put(key(clip), it) }
+            if (!dressed || clip.dress == Dress.NONE) whole else whole?.let(clip.dress::on)?.also { cache.put(dressedKey(clip), it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -50,14 +55,27 @@ object Stills {
         }
     }
 
-    private fun moment(context: Context, uri: Uri, ms: Long): Bitmap? {
+    /** Right from the file of [clip] and large enough to fill the screen. */
+    suspend fun large(context: Context, clip: Clip): Bitmap? = withContext(worker) {
+        try {
+            if (clip.photo) Photos.read(context, clip.address.toUri(), LARGE) else moment(context, clip.address.toUri(), clip.fromMs, LARGE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Stills", "No picture of ${clip.address}", e)
+            null
+        }
+    }
+
+    /** No side of it is longer than [side]. */
+    private fun moment(context: Context, uri: Uri, ms: Long, side: Int = HEIGHT): Bitmap? {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, uri)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                retriever.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, HEIGHT, HEIGHT)
+                retriever.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, side, side)
             } else {
-                retriever.getFrameAtTime(ms * 1000)?.let { it.scale(HEIGHT * it.width / max(it.width, it.height), HEIGHT * it.height / max(it.width, it.height)) }
+                retriever.getFrameAtTime(ms * 1000)?.let { it.scale(side * it.width / max(it.width, it.height), side * it.height / max(it.width, it.height)) }
             }
         } finally {
             retriever.release()

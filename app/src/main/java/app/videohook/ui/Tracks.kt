@@ -62,6 +62,8 @@ class TrackActions(
     /** Only what is on the phone can be shared, moved, changed and deleted. */
     val onShare: (List<Track>) -> Unit = {},
     val onCut: (Track) -> Unit = {},
+    /** Makes a song out of what is heard in a video. */
+    val onSound: (Track) -> Unit = {},
     val onEdit: (Track) -> Unit = {},
     /** Moves videos to the private folder. */
     val onMakePrivate: (List<Track>) -> Unit = {},
@@ -105,6 +107,7 @@ fun TrackMenu(open: Boolean, onClose: () -> Unit, track: Track, marks: Marks, ac
             if (PhoneVideos.isVideo(track.address)) {
                 add(R.string.edit to { actions.onEdit(track) })
                 add(R.string.cut to { actions.onCut(track) })
+                add(R.string.cut_sound to { actions.onSound(track) })
                 add(R.string.share to { actions.onShare(listOf(track)) })
                 add(R.string.private_move to { actions.onMakePrivate(listOf(track)) })
                 add(R.string.phone_delete to { actions.onDelete(listOf(track)) })

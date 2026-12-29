@@ -27,8 +27,8 @@ android {
         applicationId = "app.videohook"
         minSdk = 24
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.8.0"
+        versionCode = 14
+        versionName = "1.9.0"
     }
 
     signingConfigs {
@@ -123,6 +123,7 @@ dependencies {
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.exoplayer.rtsp)
+    implementation(libs.media3.inspector)
     implementation(libs.media3.session)
     implementation(libs.media3.transformer)
     implementation(libs.media3.ui.compose)

@@ -47,11 +47,11 @@ enum class Pace(vararg val speeds: Float) {
     LAND(2.7f, 2.6f, 2.3f, 1.8f, 1.2f, 0.75f, 0.55f, 0.5f, 0.5f, 0.5f),
 
     /** Lingers for a moment and takes off. */
-    LAUNCH(0.5f, 0.5f, 0.5f, 0.55f, 0.75f, 1.2f, 1.8f, 2.3f, 2.6f, 2.7f);
-
-    /** How long a second of the file is shown. */
-    val stretch: Float get() = speeds.sumOf { 1.0 / it }.toFloat() / speeds.size
+    LAUNCH(0.5f, 0.5f, 0.5f, 0.55f, 0.75f, 1.2f, 1.8f, 2.3f, 2.6f, 2.7f),
 }
+
+/** The slowest and the fastest that a speed can be drawn. */
+val DRAWN_SPEEDS = 0.25f..4f
 
 /** What a picture without the shape of the video does with the empty space. */
 enum class Fill { CROP, BLUR }
@@ -67,6 +67,8 @@ data class Clip(
     val takeMs: Long = lengthMs,
     val speed: Float = 1f,
     val pace: Pace = Pace.EVEN,
+    /** Speeds that someone drew, in place of those of [pace]. */
+    val drawn: List<Float> = emptyList(),
     val volume: Float = 1f,
     val fill: Fill = Fill.CROP,
     /** Which side of a picture stays when the others are cropped: from -1 to 1. */
@@ -74,20 +76,32 @@ data class Clip(
     val motion: Motion = Motion.NONE,
     val cut: Cut = Cut.NONE,
     val effect: Effect = Effect.NONE,
+    val dress: Dress = Dress.NONE,
 ) {
+    /** How fast each part of the file runs, before [speed]. All parts are equally long. */
+    val speeds: List<Float> get() = drawn.ifEmpty { pace.speeds.asList() }
+
+    val isEven: Boolean get() = drawn.isEmpty() && pace == Pace.EVEN
+
+    /** How long a second of the file is shown, before [speed]. */
+    private val stretch: Float get() = speeds.sumOf { 1.0 / it }.toFloat() / speeds.size
+
     /** How long it is on the screen. */
-    val shownMs: Long get() = if (photo) takeMs else (takeMs * pace.stretch / speed).roundToLong()
+    val shownMs: Long get() = if (photo) takeMs else (takeMs * stretch / speed).roundToLong()
 
     /** Shown for [ms], as far as the file is long enough. */
     fun lasting(ms: Long): Clip {
         if (photo) return copy(takeMs = ms.coerceIn(SHORTEST_MS, LONGEST_PHOTO_MS))
-        val take = (ms * speed / pace.stretch).roundToLong().coerceIn(minOf(SHORTEST_MS, lengthMs), lengthMs)
+        val take = (ms * speed / stretch).roundToLong().coerceIn(minOf(SHORTEST_MS, lengthMs), lengthMs)
         return copy(takeMs = take, fromMs = fromMs.coerceAtMost(lengthMs - take))
     }
 
+    /** The same out of a file that turned out to be [ms] long. */
+    fun within(ms: Long): Clip = if (ms >= lengthMs) this else copy(lengthMs = ms, takeMs = minOf(takeMs, (ms - fromMs).coerceAtLeast(minOf(SHORTEST_MS, ms))), fromMs = fromMs.coerceAtMost((ms - SHORTEST_MS).coerceAtLeast(0)))
+
     fun toJson(): JSONObject = JSONObject().put("address", address).put("photo", photo).put("length", lengthMs).put("from", fromMs).put("take", takeMs)
-        .put("speed", speed.toDouble()).put("pace", pace.name).put("volume", volume.toDouble()).put("fill", fill.name)
-        .put("focus", focus.toDouble()).put("motion", motion.name).put("cut", cut.name).put("effect", effect.name)
+        .put("speed", speed.toDouble()).put("pace", pace.name).put("drawn", JSONArray(drawn.map(Float::toDouble))).put("volume", volume.toDouble()).put("fill", fill.name)
+        .put("focus", focus.toDouble()).put("motion", motion.name).put("cut", cut.name).put("effect", effect.name).put("dress", dress.toJson())
 
     companion object {
         const val SHORTEST_MS = 200L
@@ -98,12 +112,15 @@ data class Clip(
         fun video(address: String, lengthMs: Long) = Clip(address, photo = false, lengthMs = lengthMs)
 
         fun fromJson(json: JSONObject): Clip? {
+            val drawn = json.optJSONArray("drawn")
             return Clip(
                 address = json.text("address") ?: return null, photo = json.optBoolean("photo"),
                 lengthMs = json.optLong("length").takeIf { it > 0 } ?: return null,
                 fromMs = json.optLong("from"), takeMs = json.optLong("take"), speed = json.float("speed", 1f), pace = json.one("pace", Pace.EVEN),
+                drawn = List(drawn?.length() ?: 0) { drawn!!.optDouble(it, 1.0).toFloat().coerceIn(DRAWN_SPEEDS) },
                 volume = json.float("volume", 1f), fill = json.one("fill", Fill.CROP), focus = json.float("focus", 0f),
                 motion = json.one("motion", Motion.NONE), cut = json.one("cut", Cut.NONE), effect = json.one("effect", Effect.NONE),
+                dress = json.optJSONObject("dress")?.let(Dress::fromJson) ?: Dress.NONE,
             )
         }
     }
@@ -127,6 +144,7 @@ data class Words(
     /** The middle of the words, from the left and from the top. */
     val x: Float = 0.5f,
     val y: Float = 0.5f,
+    val turn: Float = 0f,
     val entry: Entry = Entry.FADE,
     /** The clip they belong to. They are shown as long as it is, whatever [fromMs] and [toMs] say. */
     val clip: Int? = null,
@@ -134,17 +152,26 @@ data class Words(
     val fromMs: Long = 0,
     /** 0 is the end of the video. */
     val toMs: Long = 0,
+    /** Places on the way, whose sizes are parts of [size]. */
+    val keys: List<Key> = emptyList(),
 ) {
+    val rest: Spot get() = Spot(x, y, 1f, turn)
+
+    /** At [spot] when [since] has passed since they came. */
+    fun put(since: Long, spot: Spot): Words = if (keys.isEmpty()) copy(x = spot.x, y = spot.y, turn = spot.turn, size = (size * spot.size).coerceIn(SIZES)) else copy(keys = keys.with(since, spot))
+
     fun toJson(): JSONObject = JSONObject().put("text", text).put("face", face.name).put("ink", ink.name).put("color", color).put("size", size.toDouble())
-        .put("x", x.toDouble()).put("y", y.toDouble()).put("entry", entry.name).putOpt("clip", clip).put("from", fromMs).put("to", toMs)
+        .put("x", x.toDouble()).put("y", y.toDouble()).put("turn", turn.toDouble()).put("entry", entry.name).putOpt("clip", clip).put("from", fromMs).put("to", toMs).put("keys", keys.toJsonArray(Key::toJson))
 
     companion object {
         const val WHITE = -1
+        val SIZES = 0.03f..0.32f
 
         fun fromJson(json: JSONObject) = Words(
             text = json.optString("text"), face = json.one("face", Face.READEX), ink = json.one("ink", Ink.PLAIN), color = json.optInt("color", WHITE),
-            size = json.float("size", 0.075f), x = json.float("x", 0.5f), y = json.float("y", 0.5f), entry = json.one("entry", Entry.FADE),
+            size = json.float("size", 0.075f), x = json.float("x", 0.5f), y = json.float("y", 0.5f), turn = json.float("turn", 0f), entry = json.one("entry", Entry.FADE),
             clip = if (json.has("clip")) json.optInt("clip") else null, fromMs = json.optLong("from"), toMs = json.optLong("to"),
+            keys = json.optJSONArray("keys").mapObjects(Key::fromJson),
         )
     }
 }
@@ -158,9 +185,12 @@ data class Song(
     val volume: Float = 1f,
     /** When its beats come, in the song itself. Empty until someone has listened for them. */
     val beats: List<Long> = emptyList(),
+    /** So that it neither begins nor ends all at once. */
+    val fadeInMs: Long = 0,
+    val fadeOutMs: Long = 1_500,
 ) {
     fun toJson(): JSONObject = JSONObject().put("address", address).put("title", title).put("length", lengthMs).put("from", fromMs)
-        .put("volume", volume.toDouble()).put("beats", JSONArray(beats))
+        .put("volume", volume.toDouble()).put("beats", JSONArray(beats)).put("fadeIn", fadeInMs).put("fadeOut", fadeOutMs)
 
     companion object {
         fun fromJson(json: JSONObject): Song? {
@@ -168,6 +198,7 @@ data class Song(
             return Song(
                 address = json.text("address") ?: return null, title = json.optString("title"), lengthMs = json.optLong("length").takeIf { it > 0 } ?: return null,
                 fromMs = json.optLong("from"), volume = json.float("volume", 1f), beats = List(beats?.length() ?: 0) { beats!!.getLong(it) },
+                fadeInMs = json.optLong("fadeIn"), fadeOutMs = json.optLong("fadeOut", 1_500),
             )
         }
     }
@@ -204,7 +235,11 @@ data class Project(
     val layout: Layout = Layout.FULL,
     val clips: List<Clip> = emptyList(),
     val words: List<Words> = emptyList(),
+    /** What lies over the clips, the lowest first. */
+    val layers: List<Layer> = emptyList(),
     val song: Song? = null,
+    /** What is heard besides the song and the clips. */
+    val sounds: List<Sound> = emptyList(),
     /** Clips change with the beats of the song. */
     val onBeat: Boolean = false,
     val look: Look = Look.NONE,
@@ -218,6 +253,8 @@ data class Project(
     val template: String? = null,
     /** The clips as they were before a template made more out of them, so that the next template can start from them. */
     val material: List<Clip> = emptyList(),
+    /** The moment that stands for the whole video. Null leaves that to the phone. */
+    val coverMs: Long? = null,
     val changedAt: Long = 0,
 ) {
     /** When each clip begins, and after them when the video ends. */
@@ -239,25 +276,46 @@ data class Project(
     /** The beats that can be heard while the video plays, in its own time. */
     val beats: List<Long> by lazy { song?.run { beats.map { it - fromMs }.filter { it in 0..lengthMs } }.orEmpty() }
 
-    fun change(index: Int, change: (Clip) -> Clip): Project = copy(clips = clips.mapIndexed { at, clip -> if (at == index) change(clip) else clip }, material = emptyList())
+    /** Everything besides the song and the clips themselves, no longer than the video. */
+    val heard: List<Sound> by lazy { (sounds + layers.filter(Layer::isHeard).map(Layer::sound)).filter { it.volume > 0 }.mapNotNull { it.until(lengthMs) } }
+
+    /**
+     * What lies over the clips and what is heard with them stays with the clip that it began in. [place] is where
+     * each of the clips is among [changed], or null when it is gone.
+     */
+    private fun with(changed: List<Clip>, place: (Int) -> Int? = { it }): Project {
+        val next = copy(clips = changed, material = emptyList())
+        fun moved(ms: Long): Long {
+            if (ms >= lengthMs || changed.isEmpty()) return ms
+            val index = clipAt(ms)
+            place(index)?.let { return next.starts[it] + minOf(ms - starts[index], next.clips[it].shownMs) }
+            val after = (index + 1..clips.lastIndex).firstNotNullOfOrNull(place)
+            return if (after != null) next.starts[after] else (next.lengthMs - 1_000).coerceAtLeast(0)
+        }
+        return next.copy(
+            layers = layers.map { it.copy(atMs = moved(it.atMs)) }, sounds = sounds.map { it.copy(atMs = moved(it.atMs)) },
+            words = words.map { if (it.clip == null && it.fromMs > 0 && it.toMs > it.fromMs) moved(it.fromMs).let { from -> it.copy(fromMs = from, toMs = from + it.toMs - it.fromMs) } else it },
+        )
+    }
+
+    fun change(index: Int, change: (Clip) -> Clip): Project = with(clips.mapIndexed { at, clip -> if (at == index) change(clip) else clip })
+
+    /** Changes all clips, or those that [which] allows. */
+    fun changeAll(which: (Clip) -> Boolean = { true }, change: (Clip) -> Clip): Project = with(clips.map { if (which(it)) change(it) else it })
 
     /** Words that belong to a clip go where it goes. */
     fun move(from: Int, to: Int): Project {
         if (from !in clips.indices || to !in clips.indices) return this
         val order = clips.indices.toMutableList().apply { add(to, removeAt(from)) }
-        return copy(clips = order.map(clips::get), material = emptyList(), words = words.map { if (it.clip == null) it else it.copy(clip = order.indexOf(it.clip)) })
+        return with(order.map(clips::get), order::indexOf).run { copy(words = words.map { if (it.clip == null) it else it.copy(clip = order.indexOf(it.clip)) }) }
     }
 
-    fun remove(index: Int): Project = copy(
-        clips = clips.filterIndexed { at, _ -> at != index }, material = emptyList(),
-        words = words.filter { it.clip != index }.map { if (it.clip != null && it.clip > index) it.copy(clip = it.clip - 1) else it },
-    )
+    fun remove(index: Int): Project = with(clips.filterIndexed { at, _ -> at != index }) { if (it == index) null else if (it > index) it - 1 else it }
+        .run { copy(words = words.filter { it.clip != index }.map { if (it.clip != null && it.clip > index) it.copy(clip = it.clip - 1) else it }) }
 
     /** Puts [added] after the clip at [index]. */
-    fun insert(index: Int, added: List<Clip>): Project = copy(
-        clips = clips.take(index + 1) + added + clips.drop(index + 1), material = emptyList(),
-        words = words.map { if (it.clip != null && it.clip > index) it.copy(clip = it.clip + added.size) else it },
-    )
+    fun insert(index: Int, added: List<Clip>): Project = with(clips.take(index + 1) + added + clips.drop(index + 1)) { if (it > index) it + added.size else it }
+        .run { copy(words = words.map { if (it.clip != null && it.clip > index) it.copy(clip = it.clip + added.size) else it }) }
 
     /** Makes two clips of the one that is shown at [ms]. The same project when either would be too short. */
     fun split(ms: Long): Project {
@@ -269,11 +327,48 @@ data class Project(
             clip.copy(takeMs = shown) to clip.copy(takeMs = clip.takeMs - shown, cut = Cut.NONE)
         } else {
             // Each part of a changing pace would start it again, so both run evenly.
-            val even = clip.copy(pace = Pace.EVEN, speed = clip.takeMs.toFloat() / clip.shownMs)
+            val even = clip.copy(pace = Pace.EVEN, drawn = emptyList(), speed = clip.takeMs.toFloat() / clip.shownMs)
             val taken = (shown * even.speed).roundToLong()
             even.copy(takeMs = taken) to even.copy(fromMs = clip.fromMs + taken, takeMs = clip.takeMs - taken, cut = Cut.NONE)
         }
-        return change(index) { first }.insert(index, listOf(second))
+        // All of it is still shown at the same time as before.
+        return copy(
+            clips = clips.take(index) + first + second + clips.drop(index + 1), material = emptyList(),
+            words = words.map { if (it.clip != null && it.clip > index) it.copy(clip = it.clip + 1) else it },
+        )
+    }
+
+    /** Takes the clip at [index], whose file has pictures of [ratio], out of the row and lays it over the others. */
+    fun lifted(index: Int, ratio: Float): Project {
+        val clip = clips.getOrNull(index) ?: return this
+        if (clips.size < 2) return this
+        val at = starts[index]
+        val left = remove(index)
+        return left.copy(layers = left.layers + clip.layer(at.coerceAtMost((left.lengthMs - 500).coerceAtLeast(0)), ratio))
+    }
+
+    /** Puts [behind] in the place of the clip at [index], which lies over it from now on without its [screen]. */
+    fun backed(index: Int, behind: Clip, ratio: Float, screen: Screen): Project {
+        val clip = clips.getOrNull(index) ?: return this
+        val shown = clip.dress.ratio(ratio)
+        // As large as it was: from edge to edge.
+        val size = maxOf(1f, shown / shape.ratio)
+        return copy(
+            clips = clips.mapIndexed { at, old -> if (at == index) behind.lasting(clip.shownMs) else old }, material = emptyList(),
+            layers = layers + clip.layer(starts[index], ratio).let { it.copy(screen = screen, spot = it.spot.copy(size = size)) },
+        )
+    }
+
+    private fun Clip.layer(at: Long, ratio: Float) = Layer(
+        address, if (photo) Layer.Kind.PHOTO else Layer.Kind.VIDEO, ratio, if (photo) 0 else lengthMs, if (photo) 0 else fromMs, at, shownMs,
+        if (photo) 1f else takeMs.toFloat() / shownMs.coerceAtLeast(1), dress, Spot(size = 0.5f), volume = volume,
+    )
+
+    /** Makes a sound of its own out of what is heard in the clip at [index]. */
+    fun unmixed(index: Int, title: String): Project {
+        val clip = clips.getOrNull(index)?.takeIf { !it.photo && it.volume > 0 } ?: return this
+        val sound = Sound(clip.address, title, Sound.Kind.VIDEO, clip.lengthMs, clip.fromMs, clip.takeMs, starts[index], clip.volume, speed = clip.takeMs.toFloat() / clip.shownMs.coerceAtLeast(1))
+        return change(index) { it.copy(volume = 0f) }.copy(sounds = sounds + sound)
     }
 
     /**
@@ -300,8 +395,8 @@ data class Project(
 
     /** Without anything that a template did to it. */
     fun plain(): Project = Project(
-        id, name, shape, clips = material.ifEmpty { clips }.map { it.copy(speed = 1f, pace = Pace.EVEN, volume = 1f, motion = Motion.NONE, cut = Cut.NONE, effect = Effect.NONE) },
-        song = song, changedAt = changedAt,
+        id, name, shape, clips = material.ifEmpty { clips }.map { it.copy(speed = 1f, pace = Pace.EVEN, drawn = emptyList(), volume = 1f, motion = Motion.NONE, cut = Cut.NONE, effect = Effect.NONE) },
+        song = song, layers = layers, sounds = sounds, coverMs = coverMs, changedAt = changedAt,
     )
 
     /** Lets every clip end on a beat, near to where it ends now. */
@@ -309,7 +404,7 @@ data class Project(
         if (beats.size < 2) return this
         var at = 0L
         var planned = 0L
-        return copy(clips = clips.map { clip ->
+        return with(clips.map { clip ->
             planned += clip.shownMs
             val end = beats.filter { it - at >= SHORTEST_ON_BEAT_MS }.minByOrNull { abs(it - planned) } ?: (at + clip.shownMs)
             val changed = clip.lasting(end - at)
@@ -320,7 +415,8 @@ data class Project(
     }
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("shape", shape.name).put("layout", layout.name)
-        .put("clips", clips.toJsonArray(Clip::toJson)).put("words", words.toJsonArray(Words::toJson)).putOpt("song", song?.toJson()).put("onBeat", onBeat)
+        .put("clips", clips.toJsonArray(Clip::toJson)).put("words", words.toJsonArray(Words::toJson)).put("layers", layers.toJsonArray(Layer::toJson))
+        .putOpt("song", song?.toJson()).put("sounds", sounds.toJsonArray(Sound::toJson)).putOpt("cover", coverMs).put("onBeat", onBeat)
         .put("look", look.name).put("strength", strength.toDouble()).put("frame", frame.name).put("tint", tint).put("sparks", sparks.name).put("grain", grain.toDouble())
         .putOpt("template", template).put("material", material.toJsonArray(Clip::toJson)).put("changedAt", changedAt)
 
@@ -334,6 +430,8 @@ data class Project(
             return Project(
                 id = json.text("id") ?: return null, name = json.optString("name"), shape = json.one("shape", Shape.TALL), layout = json.one("layout", Layout.FULL),
                 clips = json.optJSONArray("clips").mapObjects(Clip::fromJson), words = json.optJSONArray("words").mapObjects(Words::fromJson),
+                layers = json.optJSONArray("layers").mapObjects(Layer::fromJson), sounds = json.optJSONArray("sounds").mapObjects(Sound::fromJson),
+                coverMs = if (json.has("cover")) json.optLong("cover") else null,
                 song = json.optJSONObject("song")?.let(Song::fromJson), onBeat = json.optBoolean("onBeat"),
                 look = json.one("look", Look.NONE), strength = json.float("strength", 1f), frame = json.one("frame", Frame.NONE), tint = json.optInt("tint"),
                 sparks = json.one("sparks", Sparks.NONE), grain = json.float("grain", 0f), template = json.text("template"),

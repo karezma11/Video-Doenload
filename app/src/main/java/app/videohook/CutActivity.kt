@@ -92,7 +92,7 @@ class CutActivity : ComponentActivity() {
         val first = savedInstanceState?.getLong(FROM) ?: 0
         val last = savedInstanceState?.getLong(TO) ?: 0
         ringtone = savedInstanceState?.getString(RINGTONE)
-        state = CutState(track, fromMs = first, toMs = last)
+        state = CutState(track, fromMs = first, toMs = last, soundOnly = savedInstanceState?.getBoolean(EXTRA_SOUND) ?: intent.getBooleanExtra(EXTRA_SOUND, false))
         player = ExoPlayer.Builder(this)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -120,6 +120,7 @@ class CutActivity : ComponentActivity() {
         state?.let {
             outState.putLong(FROM, it.fromMs)
             outState.putLong(TO, it.toMs)
+            outState.putBoolean(EXTRA_SOUND, it.soundOnly)
         }
         outState.putString(RINGTONE, ringtone)
     }
@@ -138,6 +139,7 @@ class CutActivity : ComponentActivity() {
         onBack = ::finish,
         onToggle = ::toggle,
         onRange = ::choose,
+        onSoundOnly = { on -> change { it.copy(soundOnly = on) } },
         onSave = { whenAllowed { save(forCalls = false) } },
         onRingtone = { whenAllowed { save(forCalls = true) } },
         onStop = { saving?.cancel() },
@@ -180,7 +182,7 @@ class CutActivity : ComponentActivity() {
                 shown.copy(
                     playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED, lengthMs = length,
                     fromMs = shown.fromMs.coerceAtMost(length.takeIf { it > 0 } ?: Long.MAX_VALUE),
-                    toMs = if (length > 0 && shown.toMs !in 1..length) minOf(length, FIRST_MS) else shown.toMs,
+                    toMs = if (length <= 0 || shown.toMs in 1..length) shown.toMs else if (shown.soundOnly) length else minOf(length, FIRST_MS),
                 )
             }
             if (player.playbackState == Player.STATE_ENDED) {
@@ -219,8 +221,8 @@ class CutActivity : ComponentActivity() {
         saving = lifecycleScope.launch {
             val folder = File(cacheDir, "cut/${UUID.randomUUID()}")
             try {
-                val sound = forCalls || shown.shape == null
-                val name = "${track.title} ${preciseText(shown.fromMs)}-${preciseText(shown.toMs)}"
+                val sound = forCalls || shown.soundOnly || shown.shape == null
+                val name = if (shown.isWhole) track.title else "${track.title} ${preciseText(shown.fromMs)}-${preciseText(shown.toMs)}"
                 val file = File(folder.apply { mkdirs() }, "${fileName(name)}.${if (sound) "m4a" else "mp4"}")
                 Cutter(this@CutActivity).cut(track.address.toUri(), shown.fromMs, shown.toMs, sound, file) { done -> change { it.copy(saving = done) } }
                 val place = app.settings.choices.value.place
@@ -326,6 +328,7 @@ class CutActivity : ComponentActivity() {
     companion object {
         private const val TAG = "CutActivity"
         private const val EXTRA_TRACK = "track"
+        private const val EXTRA_SOUND = "sound"
         private const val FROM = "from"
         private const val TO = "to"
         private const val RINGTONE = "ringtone"
@@ -333,7 +336,9 @@ class CutActivity : ComponentActivity() {
         /** What is chosen before the person chooses. A ringtone is rarely longer. */
         private const val FIRST_MS = 30_000L
 
-        fun intent(context: Context, track: Track): Intent = Intent(context, CutActivity::class.java).putExtra(EXTRA_TRACK, track.toJson().toString())
+        /** With [sound], all of what is heard is chosen first, without the picture. */
+        fun intent(context: Context, track: Track, sound: Boolean = false): Intent =
+            Intent(context, CutActivity::class.java).putExtra(EXTRA_TRACK, track.toJson().toString()).putExtra(EXTRA_SOUND, sound)
 
         /** Without what file systems don't take, and short enough for them. */
         fun fileName(name: String): String =

@@ -8,9 +8,16 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Log
 import android.webkit.MimeTypeMap
+import androidx.annotation.OptIn
 import androidx.core.net.toUri
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.inspector.MetadataRetriever
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,11 +39,41 @@ class Importer(private val context: Context) {
         }
     }
 
+    /** The same for something that lies over the clips, as a photo or a video. */
+    suspend fun layer(file: Uri, folder: File, atMs: Long, untilMs: Long): Layer? {
+        val clip = clips(listOf(file), folder).firstOrNull() ?: return null
+        val picture = Stills.of(context, clip, dressed = false) ?: return null
+        val layer = Layer(clip.address, if (clip.photo) Layer.Kind.PHOTO else Layer.Kind.VIDEO, picture.width.toFloat() / picture.height, if (clip.photo) 0 else clip.lengthMs)
+        return layer.lasting(atMs, if (clip.photo) minOf(atMs + 3_000, untilMs) else minOf(atMs + clip.lengthMs, untilMs))
+    }
+
     private fun clip(file: Uri, folder: File): Clip? {
         if (isPhoto(file)) return Clip.photo(Uri.fromFile(Photos.keep(context, file, folder, UUID.randomUUID().toString())).toString())
         keepAccess(file)
         val length = lengthOf(file) ?: return null
-        return Clip.video(file.toString(), length)
+        return Clip.video(file.toString(), playedLength(file)?.coerceAtMost(length) ?: length)
+    }
+
+    /**
+     * How long the video in [file] is played. Android also counts the silence that many files have before their
+     * sound begins. With that, the first picture of the clip after it would still seem to belong to this one.
+     */
+    @OptIn(UnstableApi::class)
+    private fun playedLength(file: Uri): Long? = try {
+        MetadataRetriever.Builder(context, MediaItem.fromUri(file)).build().use { it.retrieveDurationUs().get(10, TimeUnit.SECONDS) }?.let { it / 1000 }?.takeIf { it >= Clip.SHORTEST_MS }
+    } catch (e: ExecutionException) {
+        Log.w(TAG, "No exact length of $file", e)
+        null
+    } catch (e: TimeoutException) {
+        Log.w(TAG, "No exact length of $file", e)
+        null
+    }
+
+    /** [project] with clips that are no longer than their files are played. Those of older projects can be. */
+    suspend fun exact(project: Project): Project = withContext(Dispatchers.IO) {
+        val lengths = project.clips.filter { !it.photo && it.fromMs + it.takeMs >= it.lengthMs }.map(Clip::address).distinct().associateWith { playedLength(it.toUri()) }
+        if (project.clips.none { (lengths[it.address] ?: it.lengthMs) < it.lengthMs }) return@withContext project
+        project.copy(clips = project.clips.map { clip -> lengths[clip.address]?.let(clip::within) ?: clip })
     }
 
     /** The length of the video or sound in [file], in milliseconds. */
@@ -68,12 +105,17 @@ class Importer(private val context: Context) {
         }
     }
 
-    /** Without the clips and the song whose files are gone. */
+    /** Without everything whose files are gone. */
     suspend fun present(project: Project): Project = withContext(Dispatchers.IO) {
-        val gone = (project.clips + project.material).map { it.address }.distinct().filterNot(::canOpen).toSet()
-        val song = project.song?.takeIf { canOpen(it.address) }
-        if (gone.isEmpty()) return@withContext if (song == project.song) project else project.copy(song = song)
-        project.clips.indices.reversed().fold(project.copy(song = song)) { left, index -> if (project.clips[index].address in gone) left.remove(index) else left }
+        val files = project.clips.map(Clip::address) + project.material.map(Clip::address) + project.layers.filter { it.kind != Layer.Kind.STICKER }.map(Layer::address) +
+            project.sounds.map(Sound::address) + listOfNotNull(project.song?.address)
+        val gone = files.distinct().filterNot(::canOpen).toSet()
+        if (gone.isEmpty()) return@withContext project
+        val left = project.copy(
+            song = project.song?.takeIf { it.address !in gone }, sounds = project.sounds.filter { it.address !in gone },
+            layers = project.layers.filter { it.kind == Layer.Kind.STICKER || it.address !in gone },
+        )
+        project.clips.indices.reversed().fold(left) { all, index -> if (project.clips[index].address in gone) all.remove(index) else all }
     }
 
     private fun canOpen(address: String): Boolean = try {

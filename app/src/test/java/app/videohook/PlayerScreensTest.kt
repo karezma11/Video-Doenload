@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -231,7 +232,7 @@ class PlayerScreensTest : ScreenTest() {
 
     private fun cut(state: CutState, dark: Boolean = false) {
         compose.setContent {
-            HookTheme(dark) { CutScreen(state, CutActions(onRange = { from, to -> done += from to to }, onSave = { done += "save" }, onRingtone = { done += "ringtone" }, onStop = { done += "stop" })) { Box(it.background(scenery)) } }
+            HookTheme(dark) { CutScreen(state, CutActions(onRange = { from, to -> done += from to to }, onSoundOnly = { done += it }, onSave = { done += "save" }, onRingtone = { done += "ringtone" }, onStop = { done += "stop" })) { Box(it.background(scenery)) } }
         }
         compose.waitForIdle()
     }
@@ -245,6 +246,15 @@ class PlayerScreensTest : ScreenTest() {
         compose.onAllNodesWithText("الموضع الحالي")[0].performClick()
         compose.onNodeWithText("نغمة رنين").performClick()
         assertEquals(listOf<Any>(12_000L to 42_500L, 12_500L to 43_000L, 20_300L to 42_500L, "ringtone"), done)
+    }
+
+    @Test
+    fun `the sound of a whole video becomes a song`() {
+        cut(CutState(stream.track, lengthMs = 42_000, toMs = 30_000, shape = 16f / 9f, soundOnly = true))
+        capture("cut-sound")
+        compose.onNodeWithText("الصوت فقط").performScrollTo().assertIsOn().performClick()
+        compose.onNodeWithText("الملف كاملًا").performClick()
+        assertEquals(listOf<Any>(false, 0L to 42_000L), done)
     }
 
     @Test

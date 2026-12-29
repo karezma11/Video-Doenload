@@ -73,6 +73,11 @@ class Settings(context: Context) {
         get() = prefs.getFloat(RECORDING_SPEED, 1f)
         set(value) = prefs.edit { putFloat(RECORDING_SPEED, value) }
 
+    /** How large edited videos were saved the last time. */
+    var movieQuality: String?
+        get() = prefs.getString(MOVIE_QUALITY, null)
+        set(value) = prefs.edit { putString(MOVIE_QUALITY, value) }
+
     fun change(sound: Sound) {
         _sound.value = sound
         prefs.edit { putString(SOUND, sound.save()) }
@@ -114,6 +119,7 @@ class Settings(context: Context) {
         private const val LYRICS_LINE = "lyrics_line"
         private const val CAPTION_SIZE = "caption_size"
         private const val RECORDING_SPEED = "recording_speed"
+        private const val MOVIE_QUALITY = "movie_quality"
         private const val SOUND = "sound"
 
         private fun prefs(context: Context) = context.getSharedPreferences("choices", Context.MODE_PRIVATE)

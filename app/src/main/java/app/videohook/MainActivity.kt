@@ -644,6 +644,7 @@ class MainActivity : ComponentActivity() {
         onDownload = ::offerDownload,
         onShare = { tracks -> launch(Files.shareIntent(tracks.map { SavedFile(it.address, if (PhoneVideos.isVideo(it.address)) "video/*" else "audio/*") })) },
         onCut = ::cut,
+        onSound = { cut(it, sound = true) },
         onEdit = { edit(listOf(it.address.toUri()), it.title) },
         onMakePrivate = { if (unlocker.isPossible) hiding = it else say(getString(R.string.private_needs_lock)) },
         onGiveBack = ::giveBack,
@@ -946,9 +947,11 @@ class MainActivity : ComponentActivity() {
         onFavorite = app.projects::toggleFavorite,
     )
 
-    private fun cut(track: Track) {
+    private fun cut(track: Track) = cut(track, sound = false)
+
+    private fun cut(track: Track, sound: Boolean) {
         app.player?.pause()
-        startActivity(CutActivity.intent(this, track).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
+        startActivity(CutActivity.intent(this, track, sound).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
     }
 
     private fun saveBackup(to: Uri) {
@@ -1040,6 +1043,7 @@ class MainActivity : ComponentActivity() {
         onOpen = { item -> item.files.firstOrNull()?.let { launch(Files.viewIntent(it)) } },
         onShare = { launch(Files.shareIntent(it.files)) },
         onCut = { cut(Track.of(it, app.thumbs).first()) },
+        onSound = { cut(Track.of(it, app.thumbs).first(), sound = true) },
         onEdit = { item -> edit(item.files.filter { !it.mimeType.startsWith("audio/") }.map { it.uri.toUri() }, item.title) },
         onPause = app::pause,
         onResume = app::resume,

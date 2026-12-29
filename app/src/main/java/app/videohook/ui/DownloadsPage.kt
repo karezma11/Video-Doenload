@@ -59,6 +59,8 @@ class DownloadsActions(
     val onOpen: (DownloadItem) -> Unit = {},
     val onShare: (DownloadItem) -> Unit = {},
     val onCut: (DownloadItem) -> Unit = {},
+    /** Makes a song out of what is heard in a video. */
+    val onSound: (DownloadItem) -> Unit = {},
     val onEdit: (DownloadItem) -> Unit = {},
     val onPause: (id: String) -> Unit = {},
     val onResume: (id: String) -> Unit = {},
@@ -249,6 +251,7 @@ private fun ItemRow(
                         choice(R.string.list_add_to) { actions.onAdd(item) }
                         if (item.files.any { it.mimeType.startsWith("video/") }) choice(R.string.edit) { actions.onEdit(item) }
                         if (item.files.size == 1) choice(R.string.cut) { actions.onCut(item) }
+                        if (item.files.singleOrNull()?.mimeType?.startsWith("video/") == true) choice(R.string.cut_sound) { actions.onSound(item) }
                         choice(R.string.share) { actions.onShare(item) }
                         choice(R.string.open_elsewhere) { actions.onOpen(item) }
                         choice(R.string.remove) { actions.onRemove(item.id) }

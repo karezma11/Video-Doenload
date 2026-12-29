@@ -106,6 +106,8 @@ class HookApp : Application() {
         private set
     lateinit var projects: Projects
         private set
+    lateinit var movies: MovieSaver
+        private set
     lateinit var similar: Similar
         private set
     lateinit var lyrics: LyricsFinder
@@ -174,6 +176,7 @@ class HookApp : Application() {
         queues = Queues(File(filesDir, "queues.json"), scope)
         loudness = Loudness(File(filesDir, "loudness.json"), scope) { Loudness.measure(this, it) }
         projects = Projects(File(filesDir, "edit"), scope)
+        movies = MovieSaver(this)
         lyrics = LyricsFinder(File(filesDir, "lyrics"), inside = { if (it.stream) null else Tags.lyrics(this, it.address) })
         subtitles = Subtitles(scope, ask = { engine.captions(it, CAPTION_LANGUAGES) }, read = Web::text, own = OwnSubtitles(File(filesDir, "subtitles")), beside = ::wordsBeside)
         television = Television(this, scope, files = { TvFiles(this, streams, lan, it) }, words = { track -> subtitles.state.value.takeIf { it.track?.key == track.key }?.run { cues.map { it.copy(fromMs = (it.fromMs + delayMs).coerceAtLeast(0), toMs = (it.toMs + delayMs).coerceAtLeast(0)) } }.orEmpty() })

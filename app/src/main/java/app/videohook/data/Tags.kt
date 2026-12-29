@@ -60,6 +60,10 @@ data class Tags(val title: String = "", val artist: String = "", val album: Stri
             saved && (cover == null || TagLib.savePictures(open(), (listOf(Picture(cover, "", COVER, "image/jpeg")) + others).toTypedArray()))
         }?.also { if (it) rescan(context, address) } ?: false
 
+        /** Gives a file the [picture] that galleries show for it. */
+        suspend fun cover(context: Context, address: String, picture: ByteArray): Boolean =
+            file(context, address, "rw") { open -> TagLib.savePictures(open(), arrayOf(Picture(picture, "", COVER, "image/jpeg"))) } ?: false
+
         private val LYRICS = listOf("LYRICS", "UNSYNCEDLYRICS", "SYNCEDLYRICS")
 
         /** The library closes what it is given, so it gets a new one each time. */

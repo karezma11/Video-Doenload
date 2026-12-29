@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
 /** Finds the beats of a song, so that pictures can change with them. */
 object Beats {
     /** Each step of the loudness curve is this long. */
-    private const val STEP_MS = 10
+    const val STEP_MS = 10
 
     /** No more of a song than this is listened to. */
     private const val LONGEST_MS = 6 * 60_000L
@@ -102,7 +102,7 @@ object Beats {
     private const val CLEAR = 0.12f
 
     /** How loud the song is, step by step. */
-    private fun loudness(context: Context, address: String, check: () -> Unit): FloatArray {
+    internal fun loudness(context: Context, address: String, check: () -> Unit): FloatArray {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {

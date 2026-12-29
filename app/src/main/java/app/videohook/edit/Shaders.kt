@@ -55,6 +55,63 @@ void main() {
   gl_FragColor = texture2D(uPicture, vAt) * uAlpha * (1.0 - smoothstep(uShown.x - 0.1, uShown.x, far));
 }"""
 
+    /** Turns and cuts a picture, and changes its colors. [Dress] says how. */
+    const val DRESS = PRECISION + """
+uniform sampler2D uFrame;
+uniform vec2 uFrom;
+uniform vec4 uAcross;
+uniform mat4 uColors;
+uniform vec3 uBase;
+void main() {
+  vec3 color = texture2D(uFrame, uFrom + uAcross.xy * vAt.x + uAcross.zw * vAt.y).rgb;
+  gl_FragColor = vec4(clamp((uColors * vec4(color, 1.0)).rgb + uBase, 0.0, 1.0), 1.0);
+}"""
+
+    /** Takes a picture right from a decoder, the right way up. */
+    const val COPY = "#extension GL_OES_EGL_image_external : require\n" + PRECISION + """
+uniform samplerExternalOES uPicture;
+uniform mat4 uPlaced;
+void main() {
+  gl_FragColor = vec4(texture2D(uPicture, (uPlaced * vec4(vAt, 0.0, 1.0)).xy).rgb, 1.0);
+}"""
+
+    /** Draws a layer: like [LAY], with an outline, and without the color that is not wanted. */
+    const val LAYER = PRECISION + """
+uniform sampler2D uPicture;
+uniform float uFlipped;
+uniform vec2 uFrom;
+uniform vec4 uAcross;
+uniform mat4 uColors;
+uniform vec3 uBase;
+uniform float uAlpha;
+uniform vec3 uCut;
+uniform vec4 uScreen;
+uniform float uSoft;
+
+vec2 dye(vec3 color) { return vec2(-0.169 * color.r - 0.331 * color.g + 0.5 * color.b, 0.5 * color.r - 0.419 * color.g - 0.081 * color.b); }
+
+void main() {
+  vec2 from_edge = abs(vAt - 0.5) * uCut.xy - uCut.xy * 0.5 + uCut.z;
+  float outside = length(max(from_edge, 0.0)) + min(max(from_edge.x, from_edge.y), 0.0) - uCut.z;
+  float seen = uCut.z > 0.0 ? 1.0 - smoothstep(-0.006, 0.0, outside) : 1.0;
+  vec2 up = vec2(vAt.x, 1.0 - vAt.y);
+  vec2 at = uFrom + uAcross.xy * up.x + uAcross.zw * up.y;
+  vec4 color = texture2D(uPicture, vec2(at.x, mix(at.y, 1.0 - at.y, uFlipped)));
+  if (uScreen.a > 0.0) {
+    vec2 own = dye(uScreen.rgb);
+    float far = distance(dye(color.rgb), own);
+    float kept = smoothstep(uScreen.a, uScreen.a + uSoft, far);
+    // What shines back from the screen onto someone goes too.
+    float most = max(uScreen.r, max(uScreen.g, uScreen.b));
+    vec3 main = step(vec3(most), uScreen.rgb);
+    float other = max(max(color.r * (1.0 - main.r), color.g * (1.0 - main.g)), color.b * (1.0 - main.b));
+    color.rgb = mix(color.rgb, min(color.rgb, vec3(other)), main);
+    color *= kept;
+  }
+  color.rgb = clamp((uColors * vec4(color.rgb, 1.0)).rgb + uBase * color.a, 0.0, 1.0);
+  gl_FragColor = color * uAlpha * seen;
+}"""
+
     /** Many small pictures at once, whose corners are already where they belong. */
     const val SWARM_POINTS = """
 attribute vec4 aCorner;

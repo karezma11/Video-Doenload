@@ -293,6 +293,9 @@
     <string name="playlist_none">إلغاء تحديد الكل</string>
     <string name="download_count">تنزيل (%1$s)</string>
     <string name="pause_all">إيقاف الكل مؤقتًا</string>
+    <string name="cut_sound">استخراج الصوت</string>
+    <string name="cut_whole">الملف كاملًا</string>
+    <string name="cut_sound_only">الصوت فقط</string>
     <string name="cut_start">البداية</string>
     <string name="cut_end">النهاية</string>
     <string name="cut_here">الموضع الحالي</string>
@@ -428,7 +431,6 @@
     <string name="private_no_space">لا توجد مساحة كافية لنقل الفيديو.</string>
     <string name="private_unlock">افتح القفل لعرض فيديوهاتك الخاصة</string>
     <string name="private_needs_lock">يُفتح المجلد الخاص بقفل شاشة الهاتف. أضف بصمة أو نمطًا أو رمزًا أولًا.</string>
-    <string name="private_leaves">تتوقف الفيديوهات الخاصة عند مغادرة التطبيق.</string>
     <string name="link_short">رابط</string>
     <string name="link_title">تشغيل رابط</string>
     <string name="link_hint">رابط ملف فيديو، أو بث مباشر (m3u8 أو mpd أو rtsp)، أو صفحة فيديو.</string>
@@ -459,7 +461,6 @@
     <string name="tv_waiting">جارٍ الفتح على «%1$s»…</string>
     <string name="tv_playing">العرض الآن على «%1$s»</string>
     <string name="tv_failed">لا يستطيع التلفزيون تشغيل هذا الملف. يدعم كثير من أجهزة التلفزيون مقاطع MP4 فقط.</string>
-    <string name="tv_lost">انقطع الاتصال بالتلفزيون.</string>
     <string name="captions_file">ملف من الهاتف</string>
     <string name="captions_file_wrong">لا توجد ترجمة في هذا الملف.</string>
     <string name="captions_used">أُضيفت الترجمة.</string>
@@ -468,7 +469,6 @@
     <string name="captions_later">تأخير الترجمة</string>
     <string name="captions_inside">داخل الفيديو</string>
     <string name="captions_site">من الموقع</string>
-    <string name="captions_look">البحث عن ترجمة في الموقع</string>
     <string name="track_unnamed">المسار %1$s</string>
     <string name="sound_language">لغة الصوت</string>
     <string name="louder">رفع الصوت فوق 100%</string>
@@ -477,7 +477,6 @@
     <string name="loop_from">البداية</string>
     <string name="loop_to">النهاية</string>
     <string name="loop_off">إيقاف التكرار</string>
-    <string name="loop_hint">حدّد البداية ثم النهاية ليتكرر المقطع بينهما.</string>
     <string name="lock">قفل اللمس</string>
     <string name="unlock">فتح قفل اللمس</string>
     <string name="zoom_fill">ملء الشاشة</string>

@@ -24,7 +24,7 @@ data class Style(val id: String, val name: String, val project: Project) {
         val clips = other.clips.mapIndexed { index, clip ->
             val slot = slots.getOrNull(index % slots.size.coerceAtLeast(1)) ?: return@mapIndexed clip
             clip.copy(
-                pace = if (clip.photo) Pace.EVEN else slot.pace, speed = if (clip.photo) 1f else slot.speed, volume = slot.volume,
+                pace = if (clip.photo) Pace.EVEN else slot.pace, drawn = if (clip.photo) emptyList() else slot.drawn, speed = if (clip.photo) 1f else slot.speed, volume = slot.volume,
                 motion = slot.motion, cut = if (index == 0) Cut.NONE else slot.cut, fill = slot.fill, effect = slot.effect,
             ).lasting(slot.shownMs)
         }
@@ -84,9 +84,9 @@ class Projects(folder: File, private val scope: CoroutineScope) {
 
     fun keep(name: String, project: Project) {
         // The words stay as they are, but what was filmed is nobody else's concern.
-        val slots = project.clips.map { it.copy(address = "slot:", photo = true, lengthMs = Clip.LONGEST_PHOTO_MS, takeMs = it.shownMs) }
-            .mapIndexed { index, slot -> slot.copy(pace = project.clips[index].pace, speed = project.clips[index].speed, fromMs = 0) }
-        _styles.update { listOf(Style(newId(), name, project).let { style -> style.copy(project = project.copy(id = style.id, name = "", clips = slots, song = null)) }) + it }
+        val slots = project.clips.map { it.copy(address = "slot:", photo = true, lengthMs = Clip.LONGEST_PHOTO_MS, takeMs = it.shownMs, dress = Dress.NONE) }
+            .mapIndexed { index, slot -> slot.copy(pace = project.clips[index].pace, drawn = project.clips[index].drawn, speed = project.clips[index].speed, fromMs = 0) }
+        _styles.update { listOf(Style(newId(), name, project).let { style -> style.copy(project = project.copy(id = style.id, name = "", clips = slots, layers = emptyList(), song = null, sounds = emptyList(), coverMs = null)) }) + it }
         writeStyles()
     }
 
