@@ -118,6 +118,12 @@ class HookApp : Application() {
         private set
     val scribe by lazy { Scribe(this, scope) }
 
+    /** Downloads what [scribe] needs. Unlike its own function, this one lets it go on when the app is left. */
+    fun fetchModel() {
+        scribe.fetch()
+        if (scribe.model.value is Scribe.Model.Coming) WritingService.start(this)
+    }
+
     /** What was said in recordings. */
     val texts by lazy { Transcripts(File(filesDir, "texts"), scope) }
     val writer by lazy { NoteWriter(texts, scribe.model, scope, write = { address, onProgress -> scribe.write(address, onProgress = onProgress) }, onStart = { WritingService.start(this) }) }

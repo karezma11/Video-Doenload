@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Looper
 import android.provider.MediaStore
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -20,7 +21,11 @@ import app.videohook.data.Song
 import app.videohook.data.Transcript
 import app.videohook.player.PlaybackService
 import app.videohook.speech.Heard
+import app.videohook.speech.Scribe
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -45,9 +50,12 @@ class NotesFlowTest {
 
     @Test
     fun `the notification says what is being written, and how many are left`() {
-        assertEquals("تحويل الكلام إلى نص" to "Message 1", Notifications.writing(app, Writing(active = true, now = tracks[0])).text())
-        assertEquals("تحويل الكلام إلى نص" to "المتبقي: 3 تسجيلات", Notifications.writing(app, Writing(active = true, now = tracks[0], waiting = tracks.drop(1))).text())
-        assertEquals("تنزيل ما يلزم للتعرّف على الكلام" to "المتبقي: تسجيلان", Notifications.writing(app, Writing(active = true, waiting = tracks.drop(1))).text())
+        fun texts(state: Writing, model: Scribe.Model = Scribe.Model.Ready) = Notifications.writing(app, state, model).text()
+        assertEquals("تحويل الكلام إلى نص" to "Message 1", texts(Writing(active = true, now = tracks[0])))
+        assertEquals("تحويل الكلام إلى نص" to "المتبقي: 3 تسجيلات", texts(Writing(active = true, now = tracks[0], waiting = tracks.drop(1))))
+        val coming = Notifications.writing(app, Writing(active = true, waiting = tracks.drop(1)), Scribe.Model.Coming(0.5f))
+        assertEquals("تنزيل ما يلزم للتعرّف على الكلام" to "243 م.ب من 487 م.ب", coming.text())
+        assertEquals(50, coming.extras.getInt(Notification.EXTRA_PROGRESS))
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val shown = shadowOf(app.getSystemService(NotificationManager::class.java))
         Notifications.showWritten(app, 12)
@@ -59,9 +67,36 @@ class NotesFlowTest {
     @Test
     fun `the service ends when there is nothing to write`() {
         val service = Robolectric.buildService(WritingService::class.java, Intent(app, WritingService::class.java)).create().startCommand(0, 1)
-        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shadowOf(Looper.getMainLooper()).idle()
         assertTrue(shadowOf(service.get()).isStoppedBySelf)
         service.destroy()
+    }
+
+    @Test
+    fun `the service stays while the model is downloaded, also when no recording waits for it`() {
+        // Nothing is really downloaded here.
+        @Suppress("UNCHECKED_CAST")
+        val model = Scribe::class.java.getDeclaredField("_model").apply { isAccessible = true }.get(app.scribe) as MutableStateFlow<Scribe.Model>
+        val looper = shadowOf(Looper.getMainLooper())
+        model.value = Scribe.Model.Coming(0.1f)
+        val service = Robolectric.buildService(WritingService::class.java, Intent(app, WritingService::class.java)).create().startCommand(0, 1)
+        looper.idleFor(5, TimeUnit.SECONDS)
+        assertFalse(shadowOf(service.get()).isStoppedBySelf)
+        assertEquals(Notifications.WRITING_ID, shadowOf(service.get()).lastForegroundNotificationId)
+        // Someone asks for a recording meanwhile, and the download fails.
+        app.writer.write(listOf(tracks[0]))
+        assertTrue(app.writer.state.value.active)
+        model.value = Scribe.Model.Failed
+        looper.idleFor(1, TimeUnit.SECONDS)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        assertEquals(1, app.writer.state.value.left)
+        service.destroy()
+
+        // The button in the notification.
+        model.value = Scribe.Model.Coming(0.1f)
+        val next = Robolectric.buildService(WritingService::class.java, Intent(app, WritingService::class.java).setAction(WritingService.ACTION_STOP)).create().startCommand(0, 1)
+        assertEquals(Writing(), app.writer.state.value)
+        next.destroy()
     }
 
     @Test

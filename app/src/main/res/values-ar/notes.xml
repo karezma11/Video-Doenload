@@ -8,6 +8,7 @@
     <string name="notes_left">المتبقي: %1$s</string>
     <string name="notes_working">تحويل الكلام إلى نص</string>
     <string name="notes_getting_model">تنزيل ما يلزم للتعرّف على الكلام</string>
+    <string name="notes_got">%1$s من %2$s</string>
     <string name="notes_goes_on">يستمر التحويل بعد الخروج من التطبيق.</string>
     <string name="notes_waiting">في انتظار الدور</string>
     <string name="notes_before">قبله: %1$s</string>

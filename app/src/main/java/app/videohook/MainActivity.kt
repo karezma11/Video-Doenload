@@ -481,7 +481,7 @@ class MainActivity : ComponentActivity() {
         if (askingForModel) {
             val model by app.scribe.model.collectAsStateWithLifecycle()
             LaunchedEffect(model) { if (model == Scribe.Model.Ready) askingForModel = false }
-            SpeechModelSheet(model, onFetch = app.scribe::fetch, onStop = app.scribe::stopFetching, onDismiss = {
+            SpeechModelSheet(model, onFetch = app::fetchModel, onStop = app.scribe::stopFetching, onDismiss = {
                 askingForModel = false
                 if (model !is Scribe.Model.Coming) app.writer.stop()
             })
@@ -699,7 +699,11 @@ class MainActivity : ComponentActivity() {
 
     private fun notesActions() = NotesActions(
         onWrite = ::writeDown,
-        onStop = app.writer::stop,
+        onStop = { track ->
+            app.writer.stop(track)
+            // Nothing else needs the download that is shown there.
+            if (app.writer.state.value.left == 0) app.scribe.stopFetching()
+        },
         onKeep = app.texts::keep,
         onCopy = { text ->
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, text))

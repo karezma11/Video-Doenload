@@ -8,6 +8,7 @@
     <string name="notes_left">Left: %1$s</string>
     <string name="notes_working">Turning speech into text</string>
     <string name="notes_getting_model">Downloading what is needed to recognize speech</string>
+    <string name="notes_got">%1$s of %2$s</string>
     <string name="notes_goes_on">It goes on when you leave the app.</string>
     <string name="notes_waiting">Waiting for its turn</string>
     <string name="notes_before">Before it: %1$s</string>

@@ -16,8 +16,10 @@ import app.videohook.data.Status
 import app.videohook.engine.Failure
 import app.videohook.engine.Links
 import app.videohook.player.Track
+import app.videohook.speech.Scribe
 import app.videohook.ui.failureText
 import app.videohook.ui.percentText
+import app.videohook.ui.sizeText
 
 object Notifications {
     const val PROGRESS_ID = 1
@@ -100,21 +102,33 @@ object Notifications {
             .build(),
     )
 
-    /** While recordings are written down. */
-    fun writing(context: Context, state: Writing): Notification = NotificationCompat.Builder(context, PROGRESS_CHANNEL)
-        .setSmallIcon(R.drawable.ic_stat_hook)
-        .setContentTitle(context.getString(if (state.now == null) R.string.notes_getting_model else R.string.notes_working))
-        .setContentText(if (state.left > 1) context.getString(R.string.notes_left, recordings(context, state.left)) else state.now?.title)
-        .setContentIntent(openTexts(context, state.now))
-        .setOngoing(true)
-        .setOnlyAlertOnce(true)
-        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        .setProgress(100, (state.done * 100).toInt(), state.done <= 0)
-        .addAction(
-            R.drawable.ic_close, context.getString(R.string.notes_stop),
-            PendingIntent.getService(context, WRITING_ID, Intent(context, WritingService::class.java).setAction(WritingService.ACTION_STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
-        )
-        .build()
+    /** While recordings are written down, or what is needed for that is downloaded. */
+    fun writing(context: Context, state: Writing, model: Scribe.Model): Notification {
+        val coming = model as? Scribe.Model.Coming
+        val done = ((coming?.done ?: state.done) * 100).toInt()
+        fun size(part: Float) = sizeText(context.resources, (Scribe.SIZE * part).toLong())
+        return NotificationCompat.Builder(context, PROGRESS_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_hook)
+            .setContentTitle(context.getString(if (coming != null) R.string.notes_getting_model else R.string.notes_working))
+            .setContentText(
+                when {
+                    coming != null -> context.getString(R.string.notes_got, size(coming.done), size(1f))
+                    state.left > 1 -> context.getString(R.string.notes_left, recordings(context, state.left))
+                    else -> state.now?.title
+                },
+            )
+            // The download can also be for something other than recordings.
+            .setContentIntent(if (state.left == 0) openApp(context) else openTexts(context, state.now))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setProgress(100, done, done == 0)
+            .addAction(
+                R.drawable.ic_close, context.getString(R.string.notes_stop),
+                PendingIntent.getService(context, WRITING_ID, Intent(context, WritingService::class.java).setAction(WritingService.ACTION_STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+            )
+            .build()
+    }
 
     fun showWritten(context: Context, count: Int) = showWriting(context, R.string.notes_finished, recordings(context, count))
 
