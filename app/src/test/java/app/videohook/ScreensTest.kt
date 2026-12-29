@@ -1,5 +1,8 @@
 package app.videohook
 
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.Brush
@@ -13,6 +16,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import app.videohook.data.Choices
@@ -207,11 +211,29 @@ class ScreensTest : ScreenTest() {
     }
 
     @Test
+    fun `what writes speech down can be deleted when it is there`() {
+        var forgotten = 0
+        show(Page.SETTINGS) { SettingsPage(Choices(), EngineStatus(version = "2026.12.12"), UpdateState(), false, it, SettingsActions(onForgetSpeech = { forgotten++ }), speech = true) }
+        // Further down, or it would end up behind the bar.
+        compose.onNodeWithText("محرك التنزيل").performScrollTo()
+        capture("settings-speech")
+        compose.onNodeWithText("حذف ملف كتابة الكلام").performClick()
+        capture("settings-speech-ask")
+        compose.onNodeWithText("إلغاء").performClick()
+        assertEquals(0, forgotten)
+        compose.onNodeWithText("حذف ملف كتابة الكلام").performClick()
+        compose.onNodeWithText("حذف الملف").performClick()
+        assertEquals(1, forgotten)
+    }
+
+    @Test
     fun `settings change with one or two taps`() {
         val changes = mutableListOf<Choices>()
         settings { changes += it }
         capture("settings")
         compose.onNodeWithText("التنزيل عبر Wi-Fi فقط").performClick()
+        compose.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.1f) }
+        capture("settings-end")
         compose.onNodeWithText("اللغة").performClick()
         compose.onNode(isDialog()).assertIsDisplayed()
         capture("settings-language")

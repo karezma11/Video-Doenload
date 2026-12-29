@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Writing down what is said. -->
+<resources>
+    <string name="speech_add">كتابة الكلام تلقائيًا</string>
+    <string name="speech_title">الكلام المكتوب</string>
+    <string name="speech_writing">جارٍ كتابة الكلام…</string>
+    <string name="speech_writing_about">تتم الكتابة على الهاتف نفسه، وقد تستغرق مدة أطول من الفيديو على بعض الهواتف.</string>
+    <string name="speech_nothing">لم يُعثر على كلام في هذا الفيديو.</string>
+    <string name="speech_failed">تعذّرت كتابة الكلام.</string>
+    <string name="speech_line">السطر \u2066%1$s\u2069 من \u2066%2$s\u2069</string>
+    <string name="speech_previous">السطر السابق</string>
+    <string name="speech_next">السطر التالي</string>
+    <string name="speech_hear">سماع هذا السطر</string>
+    <string name="speech_correct">يخطئ البرنامج في بعض الكلمات، فراجع كل سطر وصحّحه هنا.</string>
+    <string name="speech_place">المكان</string>
+    <string name="speech_top">أعلى</string>
+    <string name="speech_middle">الوسط</string>
+    <string name="speech_bottom">أسفل</string>
+    <string name="speech_again">كتابته من جديد</string>
+    <string name="speech_remove">حذف الكلام المكتوب</string>
+    <string name="speech_model_title">كتابة الكلام على الهاتف</string>
+    <string name="speech_model_about">يحتاج ذلك إلى ملف يُنزَّل مرة واحدة حجمه \u2068%1$s\u2069، ثم يُضغط على الهاتف إلى \u2068%2$s\u2069.</string>
+    <string name="speech_model_private">يفهم العامية المصرية والكلمات الإنجليزية التي تتخللها. ولا يغادر الصوت الهاتف.</string>
+    <string name="speech_model_fetch">تنزيل الملف</string>
+    <string name="speech_model_coming">نُزّل \u2066%1$s\u2069، ويستمر التنزيل بعد إغلاق هذه النافذة.</string>
+    <string name="speech_model_failed">تعذّر تنزيل الملف. تحقّق من الاتصال ثم أعد المحاولة، وسيستكمل التنزيل من حيث توقف.</string>
+    <string name="speech_model_forget">حذف ملف كتابة الكلام</string>
+    <string name="speech_model_forget_about">يمكن تنزيله من جديد عند الحاجة، وحجمه \u2068%1$s\u2069.</string>
+</resources>

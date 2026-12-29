@@ -92,7 +92,7 @@ fun TemplatePicture(template: Template, modifier: Modifier = Modifier, moving: B
 @Composable
 fun ClipPicture(clip: Clip, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val picture by produceState(Stills.cached(clip)?.asImageBitmap(), clip.address, clip.fromMs / 500) { if (value == null) value = Stills.of(context, clip)?.asImageBitmap() }
+    val picture by produceState(Stills.cached(clip)?.asImageBitmap(), clip.address, clip.fromMs / 500, clip.dress) { value = Stills.of(context, clip)?.asImageBitmap() }
     Box(modifier.background(MaterialTheme.colorScheme.secondaryContainer)) {
         picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
@@ -102,7 +102,7 @@ fun ClipPicture(clip: Clip, modifier: Modifier = Modifier) {
 @Composable
 fun ProjectPicture(project: Project, clip: Clip?, modifier: Modifier = Modifier, words: Boolean = true) {
     val context = LocalContext.current
-    val picture by produceState<ImageBitmap?>(null, project.shape, project.look, project.strength, project.frame, project.sparks, project.words, clip?.address, clip?.fromMs) {
+    val picture by produceState<ImageBitmap?>(null, project.shape, project.look, project.strength, project.frame, project.sparks, project.words, clip?.address, clip?.fromMs, clip?.dress) {
         value = Stills.sketch(context, project, clip?.let { Stills.of(context, it) }, words = words).asImageBitmap()
     }
     Box(modifier.background(MaterialTheme.colorScheme.secondaryContainer)) {

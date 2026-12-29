@@ -103,12 +103,12 @@ fun IconRow(icon: Int, name: String, about: String?, onClick: () -> Unit) = Line
 
 /** For anything that holds several songs. */
 @Composable
-fun PictureRow(picture: String?, icon: Int, name: String, about: String?, round: Boolean = false, onClick: () -> Unit) = LineRow(name, about, onClick) {
+fun PictureRow(picture: String?, icon: Int, name: String, about: String?, round: Boolean = false, end: @Composable () -> Unit = {}, onClick: () -> Unit) = LineRow(name, about, onClick, end) {
     Picture(picture, Modifier.size(52.dp).clip(RoundedCornerShape(if (round) 26.dp else 10.dp)), icon = icon)
 }
 
 @Composable
-private fun LineRow(name: String, about: String?, onClick: () -> Unit, start: @Composable () -> Unit) {
+private fun LineRow(name: String, about: String?, onClick: () -> Unit, end: @Composable () -> Unit = {}, start: @Composable () -> Unit) {
     Row(
         Modifier.row().clickable(onClick = onClick).heightIn(min = 64.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -126,6 +126,7 @@ private fun LineRow(name: String, about: String?, onClick: () -> Unit, start: @C
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        end()
     }
 }
 

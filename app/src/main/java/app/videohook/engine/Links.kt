@@ -13,6 +13,19 @@ object Links {
         return if (bareAddress.matches(trimmed)) "https://$trimmed" else null
     }
 
+    private val mediaFile = Regex("""\.(mp4|m4v|mkv|webm|mov|avi|ts|m2ts|flv|3gp|ogv|mp3|m4a|aac|ogg|opus|flac|wav|m3u8|mpd)$""", RegexOption.IGNORE_CASE)
+
+    /** Whether a file with this [name] can be played. */
+    fun isMedia(name: String): Boolean = mediaFile.containsMatchIn(name)
+
+    /** The address of something that can be played as it is, without a page around it: a file, or a live stream. */
+    fun media(text: String): String? {
+        val address = text.trim().takeIf { it.isNotEmpty() && it.none(Char::isWhitespace) } ?: return null
+        if (address.startsWith("rtsp://", ignoreCase = true)) return address
+        if (!address.startsWith("http://", ignoreCase = true) && !address.startsWith("https://", ignoreCase = true)) return null
+        return address.takeIf { mediaFile.containsMatchIn(it.substringBefore('#').substringBefore('?')) }
+    }
+
     fun isYouTube(url: String): Boolean =
         site(url).let { it == "youtu.be" || it == "youtube.com" || it.endsWith(".youtube.com") }
 

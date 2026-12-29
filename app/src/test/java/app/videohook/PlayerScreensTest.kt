@@ -1,5 +1,9 @@
 package app.videohook
 
+import app.videohook.data.Choices
+import app.videohook.ui.LyricsActions
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import android.view.LayoutInflater
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -16,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -94,8 +99,8 @@ class PlayerScreensTest : ScreenTest() {
     @Test
     fun `the timer is chosen in two taps, and shows what is left`() {
         more(
-            stream, PlayerExtras(sleep = SleepPlan.At(5), sleepLeft = { 754_000 }, subtitles = Subtitles.State("p"), canFloat = true),
-            actions = PlayerActions(onSleepAfter = { done += it }, onSleepAtEnd = { done += "end" }, onSleepOff = { done += "off" }, onFloat = { done += "float" }),
+            stream, PlayerExtras(sleep = SleepPlan.At(5), sleepLeft = { 754_000 }, subtitles = Subtitles.State(stream.track, "p"), canFloat = true),
+            actions = PlayerActions(onSleepAfter = { done += it }, onSleepAfterSongs = { done += "songs $it" }, onSleepOff = { done += "off" }, onFloat = { done += "float" }),
         )
         capture("more")
         compose.onNodeWithText("نافذة عائمة").performClick()
@@ -103,8 +108,9 @@ class PlayerScreensTest : ScreenTest() {
         compose.onNodeWithText("مؤقت النوم").performClick()
         capture("more-sleep")
         compose.onNodeWithText("30 دقيقة").performClick()
-        compose.onNodeWithText("إلغاء المؤقت").performClick()
-        assertEquals(listOf<Any>("close", "float", "close", 30, "close", "off"), done)
+        compose.onNodeWithText("بعد 3 مقاطع").performClick()
+        compose.onNodeWithText("إلغاء المؤقت").performScrollTo().performClick()
+        assertEquals(listOf<Any>("close", "float", "close", 30, "close", "songs 3", "close", "off"), done)
     }
 
     @Test
@@ -120,7 +126,7 @@ class PlayerScreensTest : ScreenTest() {
     @Test
     fun `subtitles are looked for when somebody wants them`() {
         more(
-            stream, PlayerExtras(subtitles = Subtitles.State("p", tracks = listOf(ar, en), chosen = en)), dark = true,
+            stream, PlayerExtras(subtitles = Subtitles.State(stream.track, "p", tracks = listOf(ar, en), chosen = en)), dark = true,
             actions = PlayerActions(onLookForCaptions = { done += "look" }, onCaptions = { done += it ?: "none" }),
         )
         compose.onNodeWithText("الترجمة المكتوبة").performClick()
@@ -133,7 +139,7 @@ class PlayerScreensTest : ScreenTest() {
 
     @Test
     fun `lyrics take the place of the picture, and a touch goes to the line`() {
-        player(song, actions = PlayerActions(findLyrics = { Lyrics.timed(lines) }, position = { 17_000 }, onSeek = { done += it }))
+        player(song, actions = PlayerActions(lyrics = LyricsActions({ Lyrics.timed(lines) }), position = { 17_000 }, onSeek = { done += it }))
         compose.onNodeWithContentDescription("كلمات الأغنية").performClick()
         compose.mainClock.advanceTimeBy(1_500)
         compose.onNodeWithText("نحكي حكايات الزمان").assertIsDisplayed()
@@ -145,7 +151,7 @@ class PlayerScreensTest : ScreenTest() {
     @Test
     fun `lyrics can be missing, or fail and be asked for again`() {
         var answer: () -> Lyrics? = { throw IOException("offline") }
-        player(song, actions = PlayerActions(findLyrics = { done += "ask"; answer() }))
+        player(song, actions = PlayerActions(lyrics = LyricsActions({ done += "ask"; answer() })))
         compose.onNodeWithContentDescription("كلمات الأغنية").performClick()
         compose.waitForIdle()
         answer = { null }
@@ -159,7 +165,7 @@ class PlayerScreensTest : ScreenTest() {
     fun `two taps on the video jump, and subtitles stand over it`() {
         val notices = MutableSharedFlow<Notice>(replay = 1).apply { tryEmit(Notice.Continued(754_000)) }
         player(
-            stream, PlayerExtras(subtitles = Subtitles.State("p", chosen = ar, cues = listOf(Cue(16_000, 20_000, "تشرق الشمس على البحر\nويبدأ يوم جديد")))),
+            stream, PlayerExtras(subtitles = Subtitles.State(stream.track, "p", chosen = ar, cues = listOf(Cue(16_000, 20_000, "تشرق الشمس على البحر\nويبدأ يوم جديد")))),
             PlayerActions(position = { 17_000 }, onForward = { done += "forward" }, onBack = { done += "back" }, notices = notices),
         )
         capture("player-captions")
@@ -176,7 +182,7 @@ class PlayerScreensTest : ScreenTest() {
         var volume = 0.2f
         var brightness = 0.9f
         player(
-            stream, PlayerExtras(subtitles = Subtitles.State("p", chosen = ar, cues = listOf(Cue(16_000, 20_000, "ويبدأ يوم جديد")))), fullscreen = true,
+            stream, PlayerExtras(subtitles = Subtitles.State(stream.track, "p", chosen = ar, cues = listOf(Cue(16_000, 20_000, "ويبدأ يوم جديد")))), fullscreen = true,
             actions = PlayerActions(position = { 17_000 }, volume = Dial({ volume }, { volume = it }), brightness = Dial({ brightness }, { brightness = it })),
         )
         compose.onRoot().performTouchInput { swipe(Offset(width * 0.62f, height * 0.7f), Offset(width * 0.62f, height * 0.3f), 200) }
@@ -194,7 +200,7 @@ class PlayerScreensTest : ScreenTest() {
     fun `the small window holds the video and nothing to press`() {
         compose.setContent {
             HookTheme {
-                FloatingPlayer(stream, PlayerExtras(subtitles = Subtitles.State("p", chosen = ar, cues = listOf(Cue(16_000, 20_000, "ويبدأ يوم جديد")))), PlayerActions(position = { 17_000 })) { Box(it.background(scenery)) }
+                FloatingPlayer(stream, PlayerExtras(subtitles = Subtitles.State(stream.track, "p", chosen = ar, cues = listOf(Cue(16_000, 20_000, "ويبدأ يوم جديد")))), PlayerActions(position = { 17_000 })) { Box(it.background(scenery)) }
             }
         }
         compose.onNodeWithText("ويبدأ يوم جديد").assertIsDisplayed()
@@ -226,7 +232,7 @@ class PlayerScreensTest : ScreenTest() {
 
     private fun cut(state: CutState, dark: Boolean = false) {
         compose.setContent {
-            HookTheme(dark) { CutScreen(state, CutActions(onRange = { from, to -> done += from to to }, onSave = { done += "save" }, onRingtone = { done += "ringtone" }, onStop = { done += "stop" })) { Box(it.background(scenery)) } }
+            HookTheme(dark) { CutScreen(state, CutActions(onRange = { from, to -> done += from to to }, onSoundOnly = { done += it }, onSave = { done += "save" }, onRingtone = { done += "ringtone" }, onStop = { done += "stop" })) { Box(it.background(scenery)) } }
         }
         compose.waitForIdle()
     }
@@ -240,6 +246,15 @@ class PlayerScreensTest : ScreenTest() {
         compose.onAllNodesWithText("الموضع الحالي")[0].performClick()
         compose.onNodeWithText("نغمة رنين").performClick()
         assertEquals(listOf<Any>(12_000L to 42_500L, 12_500L to 43_000L, 20_300L to 42_500L, "ringtone"), done)
+    }
+
+    @Test
+    fun `the sound of a whole video becomes a song`() {
+        cut(CutState(stream.track, lengthMs = 42_000, toMs = 30_000, shape = 16f / 9f, soundOnly = true))
+        capture("cut-sound")
+        compose.onNodeWithText("الصوت فقط").performScrollTo().assertIsOn().performClick()
+        compose.onNodeWithText("الملف كاملًا").performClick()
+        assertEquals(listOf<Any>(false, 0L to 42_000L), done)
     }
 
     @Test
@@ -313,4 +328,41 @@ class PlayerScreensTest : ScreenTest() {
     }
 
     private val views = mutableListOf<android.view.View>()
+
+    @Test
+    fun `the options of the sound are one touch away`() {
+        more(song, PlayerExtras(choices = Choices(evenLoudness = true)), actions = PlayerActions(onChoices = { done += it }))
+        compose.onNodeWithText("خيارات الصوت").assertTextContains("توحيد مستوى الصوت")
+        compose.onNodeWithText("خيارات الصوت").performClick()
+        capture("more-audio")
+        compose.onNodeWithText("6 ث").performClick()
+        compose.onNodeWithText("تخطي الصمت").performClick()
+        assertEquals(listOf<Any>(Choices(evenLoudness = true, crossfade = 6), Choices(evenLoudness = true, skipSilence = true)), done)
+    }
+
+    @Test
+    fun `lyrics can come earlier or later, and from a file`() {
+        val actions = LyricsActions({ Lyrics.timed(lines) }, delay = { 250 }, onDelay = { _, ms -> done += ms }, isOwn = { true }, onFile = { done += "file" }, onForget = { done += "forget" })
+        player(song, PlayerExtras(), PlayerActions(lyrics = actions, position = { 17_000 }, onSeek = { done += it }, onChoices = { done += it.lyricsLine }))
+        compose.onNodeWithContentDescription("كلمات الأغنية").performClick()
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.onNodeWithText("+0.25", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("تأخير الكلمات").performClick()
+        compose.onNodeWithText("ونغني للحياة").performClick()
+        compose.onAllNodesWithContentDescription("المزيد").onFirst().performClick()
+        capture("lyrics-menu")
+        compose.onNodeWithText("إزالة الكلمات المختارة").performClick()
+        compose.onAllNodesWithContentDescription("المزيد").onFirst().performClick()
+        compose.onNodeWithText("إظهار السطر الحالي تحت الأزرار").performClick()
+        assertEquals(listOf<Any>(500L, 20_500L, "forget", true), done)
+    }
+
+    @Test
+    fun `the line of now stands under the buttons`() {
+        player(song, PlayerExtras(choices = Choices(lyricsLine = true)), PlayerActions(lyrics = LyricsActions({ Lyrics.timed(lines) }), position = { 17_000 }))
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("نحكي حكايات الزمان").assertIsDisplayed()
+        compose.onNodeWithText("ونغني للحياة").assertIsDisplayed()
+        capture("player-lyrics-line")
+    }
 }

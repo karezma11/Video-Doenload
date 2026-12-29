@@ -1,5 +1,7 @@
 package app.videohook.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -32,6 +35,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,7 +48,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -57,19 +64,25 @@ import app.videohook.data.PhoneMusic
 import app.videohook.data.Playlist
 import app.videohook.data.Playlists
 import app.videohook.data.Song
+import app.videohook.data.Recording
 import app.videohook.data.SongGroup
 import app.videohook.data.SongOrder
 import app.videohook.data.albums
 import app.videohook.data.artists
+import app.videohook.data.folders
+import app.videohook.data.hidden
 import app.videohook.data.matching
+import app.videohook.data.monthText
 import app.videohook.data.ordered
 import app.videohook.data.plain
+import app.videohook.data.quotes
+import app.videohook.data.recordings
 import app.videohook.data.songs
 import app.videohook.player.Track
 
 /** A list that is open on the music page. */
 data class MusicPlace(val kind: Kind, val key: String) {
-    enum class Kind { LIST, ARTIST, ALBUM, /** Choosing songs for a playlist. */ PICK, /** The two that make themselves. */ MOST, NEWEST }
+    enum class Kind { LIST, ARTIST, ALBUM, FOLDER, /** Choosing songs for a playlist. */ PICK, /** The ones that make themselves. */ MOST, NEWEST, UNHEARD, FORGOTTEN, /** Old recordings. */ CLEAN, /** What was said in a recording. */ TEXT }
 
     /** Where the back button leads. Null is the page itself. */
     fun parent() = if (kind == Kind.PICK) MusicPlace(Kind.LIST, key) else null
@@ -93,15 +106,31 @@ class MusicActions(
     val onReorder: (id: String, keys: List<String>) -> Unit = { _, _ -> },
     val onRemove: (id: String, key: String) -> Unit = { _, _ -> },
     val onAddTo: (id: String, tracks: List<Track>) -> Unit = { _, _ -> },
+    /** Takes a folder out of all lists, or brings it back. */
+    val onHide: (folder: String, hidden: Boolean) -> Unit = { _, _ -> },
     val tracks: TrackActions = TrackActions(),
+    val notes: NotesActions = NotesActions(),
+)
+
+/** What follows from what was played. */
+data class AutoLists(
+    /** In the order of how often they were listened to. */
+    val most: List<Track> = emptyList(),
+    val unheard: List<Track> = emptyList(),
+    val forgotten: List<Track> = emptyList(),
 )
 
 /** How many artists, albums and playlists a search shows. */
 private const val FEW = 3
 
 private enum class MusicTab(val title: Int) {
-    SONGS(R.string.tab_songs), LISTS(R.string.tab_lists), ARTISTS(R.string.tab_artists), ALBUMS(R.string.tab_albums)
+    SONGS(R.string.tab_songs), LISTS(R.string.tab_lists), ARTISTS(R.string.tab_artists), ALBUMS(R.string.tab_albums),
+    FOLDERS(R.string.tab_folders), RECORDINGS(R.string.tab_recordings)
 }
+
+private val kinds = mapOf(
+    Recording.WHATSAPP to R.string.recordings_whatsapp, Recording.CALL to R.string.recordings_calls, Recording.VOICE to R.string.recordings_voice,
+)
 
 private val orders = mapOf(
     SongOrder.NAME to R.string.sort_name, SongOrder.ARTIST to R.string.sort_artist,
@@ -114,43 +143,129 @@ fun MusicPage(
     lists: List<Playlist>,
     /** What was played, to choose from next to the songs on the phone. */
     recent: List<Track>,
-    /** What was listened to the most, in that order. */
-    most: List<Track>,
+    auto: AutoLists,
     marks: Marks,
     place: MusicPlace?,
     padding: PaddingValues,
     actions: MusicActions,
+    notes: Notes = Notes(),
 ) {
     // Coming back from a list leads to where the page was.
     val kept = rememberSaveableStateHolder()
-    kept.SaveableStateProvider(place?.save() ?: "tabs") {
-        when (place?.kind) {
-            null -> MusicTabs(phone, lists, most, marks, padding, actions)
-            MusicPlace.Kind.MOST -> OpenAutomatic(R.string.list_most, R.drawable.ic_most, most, R.string.list_most_empty, marks, padding, actions)
-            MusicPlace.Kind.NEWEST -> OpenAutomatic(
-                R.string.list_newest, R.drawable.ic_newest, remember(phone) { newest(phone) }, R.string.music_empty, marks, padding, actions,
-            )
-            MusicPlace.Kind.ARTIST -> OpenGroup(remember(phone) { phone.songs.artists() }, place, R.string.unknown_artist, marks, padding, actions)
-            MusicPlace.Kind.ALBUM -> OpenGroup(remember(phone) { phone.songs.albums() }, place, R.string.unknown_album, marks, padding, actions)
-            MusicPlace.Kind.LIST -> lists.firstOrNull { it.id == place.key }?.let { OpenPlaylist(it, marks, padding, actions) }
-            MusicPlace.Kind.PICK -> lists.firstOrNull { it.id == place.key }?.let { PickSongs(it, phone, recent, padding, actions) }
+    val picks = remember { Picks() }
+    LaunchedEffect(place) { picks.end() }
+    val direction = LocalLayoutDirection.current
+    val room = if (!picks.active) padding else PaddingValues(
+        padding.calculateStartPadding(direction), padding.calculateTopPadding(), padding.calculateEndPadding(direction), padding.calculateBottomPadding() + 72.dp,
+    )
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalPicks provides picks) {
+            kept.SaveableStateProvider(place?.save() ?: "tabs") { Place(phone, lists, recent, auto, marks, place, room, actions, notes) }
+        }
+        if (picks.active) {
+            // Only there while it is needed, so that it comes before the way back to the page.
+            BackHandler { picks.end() }
+            PickBar(picks, actions.tracks, Modifier.align(Alignment.BottomCenter).padding(padding).column())
         }
     }
 }
 
 @Composable
-private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, most: List<Track>, marks: Marks, padding: PaddingValues, actions: MusicActions) {
+private fun Place(
+    phone: PhoneMusic, lists: List<Playlist>, recent: List<Track>, auto: AutoLists, marks: Marks, place: MusicPlace?, padding: PaddingValues, actions: MusicActions,
+    notes: Notes,
+) {
+    when (place?.kind) {
+        null -> MusicTabs(phone, lists, auto, marks, padding, actions, notes)
+        MusicPlace.Kind.MOST -> OpenAutomatic(R.string.list_most, R.drawable.ic_most, auto.most, R.string.list_most_empty, marks, padding, actions)
+        MusicPlace.Kind.UNHEARD -> OpenAutomatic(R.string.list_unheard, R.drawable.ic_headphones, auto.unheard, R.string.list_unheard_empty, marks, padding, actions)
+        MusicPlace.Kind.FORGOTTEN -> OpenAutomatic(R.string.list_forgotten, R.drawable.ic_history, auto.forgotten, R.string.list_forgotten_empty, marks, padding, actions)
+        MusicPlace.Kind.NEWEST -> OpenAutomatic(R.string.list_newest, R.drawable.ic_newest, remember(phone) { newest(phone) }, R.string.music_empty, marks, padding, actions)
+        MusicPlace.Kind.ARTIST -> OpenGroup(remember(phone) { phone.songs.artists() }, place, R.string.unknown_artist, R.drawable.ic_person, marks, padding, actions)
+        MusicPlace.Kind.ALBUM -> OpenGroup(remember(phone) { phone.songs.albums() }, place, R.string.unknown_album, R.drawable.ic_album, marks, padding, actions)
+        MusicPlace.Kind.FOLDER -> {
+            val away = remember(phone, place) { phone.hidden.any { it.folder == place.key } }
+            val groups = remember(phone) { (phone.songs + phone.hidden).folders() }
+            OpenGroup(groups, place, R.string.folder_storage, R.drawable.ic_folder, marks, padding, actions) {
+                MoreMenu(listOf((if (away) R.string.folder_show else R.string.folder_hide) to { actions.onHide(place.key, !away) }))
+            }
+        }
+
+        MusicPlace.Kind.LIST -> lists.firstOrNull { it.id == place.key }?.let { OpenPlaylist(it, marks, padding, actions) }
+        MusicPlace.Kind.PICK -> lists.firstOrNull { it.id == place.key }?.let { PickSongs(it, phone, recent, padding, actions) }
+        MusicPlace.Kind.CLEAN -> CleanUp(
+            remember(phone) { phone.recordings.filter { it.recording == Recording.WHATSAPP } }, padding,
+            onDelete = { songs -> actions.tracks.onDelete(songs.map(Song::track)) }, onBack = { actions.onOpen(null) },
+        )
+
+        MusicPlace.Kind.TEXT -> {
+            // It may have been moved to the songs.
+            val recording = remember(phone, place) { (phone.recordings + phone.songs).firstOrNull { it.address == place.key } }
+            if (recording != null) {
+                NotesPage(recording, notes, marks.playing == recording.track.key, padding, actions.notes, onBack = { actions.onOpen(null) })
+            } else {
+                Box(Modifier.fillMaxWidth().padding(padding)) { Action(R.drawable.ic_back, R.string.back) { actions.onOpen(null) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, auto: AutoLists, marks: Marks, padding: PaddingValues, actions: MusicActions, notes: Notes) {
     var tab by rememberSaveable { mutableStateOf(MusicTab.SONGS) }
     var words by rememberSaveable { mutableStateOf<String?>(null) }
     var order by rememberSaveable { mutableStateOf(SongOrder.NAME) }
+    var kind by rememberSaveable { mutableStateOf<Recording?>(null) }
     var naming by rememberSaveable { mutableStateOf(false) }
     val query = plain(words.orEmpty()).trim()
     val songs = remember(phone, query, order) { phone.songs.matching(query).ordered(order) }
     val artists = remember(phone) { phone.songs.artists() }
     val albums = remember(phone) { phone.songs.albums() }
+    val present = remember(phone) { kinds.keys.filter { kind -> phone.recordings.any { it.recording == kind } } }
+    val quotes = remember(phone, query, notes.texts) { phone.recordings.quotes(query, notes.texts.orEmpty()) }
+    val recordings = remember(phone, query, kind, quotes) {
+        val only = kind.takeIf { query.isEmpty() && it in present }
+        val named = phone.recordings.matching(query).map { it.id }.toSet()
+        phone.recordings.filter { (it.id in named || it.id in quotes) && (only == null || it.recording == only) }
+    }
+    val folders = remember(phone) { phone.songs.folders() }
+    val hidden = remember(phone) { phone.hidden.folders() }
+    val messages = remember(phone) { phone.recordings.filter { it.recording == Recording.WHATSAPP } }
+    val resources = LocalResources.current
+    val locale = LocalConfiguration.current.locales[0]
+    val months = remember(recordings, locale) { recordings.groupBy { monthText(it.addedAt, locale) } }
+    val picks = LocalPicks.current
+    PickFrom(
+        remember(songs, recordings, tab, query.isEmpty()) {
+            (if (query.isNotEmpty()) songs + recordings else if (tab == MusicTab.RECORDINGS) recordings else songs).map(Song::track)
+        },
+    )
 
     fun LazyListScope.songRows() = itemsIndexed(songs, key = { _, song -> song.id }, contentType = { _, _ -> "song" }) { index, song ->
         TrackRow(remember(song) { song.track }, marks, actions.tracks, onPlay = { actions.tracks.onPlay(songs.map { it.track }, index, null) })
+    }
+
+    // Nobody listens to messages and calls in a row, so only the one plays.
+    fun LazyListScope.recordingRows(shown: List<Song> = recordings) = items(shown, key = { "recording ${it.id}" }, contentType = { "song" }) { recording ->
+        val track = remember(recording) { recording.track }
+        val unname = listOf(R.string.recording_unname to { actions.tracks.onName(track, "") }).takeIf { recording.isNamed }.orEmpty()
+        val quote = quotes[recording.id]
+        TrackRow(
+            track, marks, actions.tracks, more = unname, said = quote?.let { quoteText(it) },
+            onPlay = { if (quote == null) actions.tracks.onPlay(listOf(track), 0, null) else actions.notes.onPlay(track, quote.atMs, true) },
+        ) {
+            if (recording.address in notes.texts.orEmpty()) Icon(painterResource(R.drawable.ic_text), stringResource(R.string.notes_has), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
+    fun LazyListScope.folderRows(shown: List<SongGroup>) = items(shown, key = { "folder ${it.key}" }, contentType = { "group" }) { folder ->
+        IconRow(R.drawable.ic_folder, folder.name ?: stringResource(R.string.folder_storage), facts(folder.about, songsText(folder.songs.size))) {
+            actions.onOpen(MusicPlace(MusicPlace.Kind.FOLDER, folder.key))
+        }
+    }
+
+    fun LazyListScope.automaticRow(kind: MusicPlace.Kind, icon: Int, name: Int, size: Int) = item(key = "$kind") {
+        IconRow(icon, stringResource(name), songsText(size)) { actions.onOpen(MusicPlace(kind, "")) }
     }
 
     fun LazyListScope.groupRows(kind: MusicPlace.Kind, groups: List<SongGroup>) = items(groups, key = { "$kind ${it.key}" }, contentType = { "group" }) { group ->
@@ -180,38 +295,77 @@ private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, most: List<Track
         part(R.string.tab_artists, people.size) { groupRows(MusicPlace.Kind.ARTIST, people) }
         part(R.string.tab_albums, records.size) { groupRows(MusicPlace.Kind.ALBUM, records) }
         part(R.string.tab_songs, songs.size) { songRows() }
+        part(R.string.tab_recordings, recordings.size) { recordingRows() }
         when {
-            phone !is PhoneMusic.Ready -> item(key = "phone") { NotReady(phone, actions.onAllow) }
-            lists.isEmpty() && people.isEmpty() && records.isEmpty() && songs.isEmpty() -> item(key = "none") { EmptyText(stringResource(R.string.library_nothing)) }
+            phone !is PhoneMusic.Ready -> item(key = "phone") { NotAllowed(R.drawable.ic_note, R.string.music_allow_title, R.string.music_allow_hint, loading = phone == PhoneMusic.Loading, actions.onAllow) }
+            lists.isEmpty() && people.isEmpty() && records.isEmpty() && songs.isEmpty() && recordings.isEmpty() -> item(key = "none") { EmptyText(stringResource(R.string.library_nothing)) }
         }
     }
 
     val foundLists = if (query.isEmpty()) emptyList() else lists.filter { query in plain(nameOf(it)) }.take(FEW)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, horizontalAlignment = Alignment.CenterHorizontally) {
-        item(key = "title") { PageTitle(stringResource(R.string.page_music), R.string.music_search, words, onWords = { words = it }) }
+        item(key = "title") {
+            PageTitle(stringResource(R.string.page_music), R.string.music_search, words, onWords = { words = it }) {
+                val left = remember(tab, recordings, notes) { if (tab == MusicTab.RECORDINGS) notes.left(recordings) else emptyList() }
+                if (left.isNotEmpty()) NotesMenu(left, actions.notes.onWrite)
+            }
+        }
         if (query.isNotEmpty()) {
             found(foundLists)
             return@LazyColumn
         }
         item(key = "tabs") {
-            Box(Modifier.padding(top = 4.dp, bottom = 12.dp)) { Tabs(MusicTab.entries.map { it.title }, tab.ordinal) { tab = MusicTab.entries[it] } }
+            Box(Modifier.padding(top = 4.dp, bottom = 12.dp)) { Tabs(MusicTab.entries.map { it.title }, tab.ordinal) {
+                tab = MusicTab.entries[it]
+                picks?.end()
+            } }
         }
         when {
             tab == MusicTab.LISTS -> {
                 item(key = "new") { NewListRow { naming = true } }
                 listRows(lists.take(1))
-                item(key = "most") {
-                    IconRow(R.drawable.ic_most, stringResource(R.string.list_most), songsText(most.size)) { actions.onOpen(MusicPlace(MusicPlace.Kind.MOST, "")) }
-                }
+                automaticRow(MusicPlace.Kind.MOST, R.drawable.ic_most, R.string.list_most, auto.most.size)
                 if (phone.songs.isNotEmpty()) {
-                    item(key = "newest") {
-                        IconRow(R.drawable.ic_newest, stringResource(R.string.list_newest), songsText(minOf(phone.songs.size, NEWEST))) { actions.onOpen(MusicPlace(MusicPlace.Kind.NEWEST, "")) }
-                    }
+                    automaticRow(MusicPlace.Kind.NEWEST, R.drawable.ic_newest, R.string.list_newest, minOf(phone.songs.size, NEWEST))
+                    automaticRow(MusicPlace.Kind.UNHEARD, R.drawable.ic_headphones, R.string.list_unheard, auto.unheard.size)
+                    automaticRow(MusicPlace.Kind.FORGOTTEN, R.drawable.ic_history, R.string.list_forgotten, auto.forgotten.size)
                 }
                 listRows(lists.drop(1))
             }
 
-            phone !is PhoneMusic.Ready -> item(key = "phone") { NotReady(phone, actions.onAllow) }
+            phone !is PhoneMusic.Ready -> item(key = "phone") { NotAllowed(R.drawable.ic_note, R.string.music_allow_title, R.string.music_allow_hint, loading = phone == PhoneMusic.Loading, actions.onAllow) }
+            tab == MusicTab.RECORDINGS -> {
+                if (present.size > 1) item(key = "kinds") { Kinds(present, kind.takeIf { it in present }) { kind = it } }
+                if (notes.writing.active) item(key = "writing") { Box(Modifier.padding(top = 12.dp)) { NotesProgress(notes) { actions.notes.onStop(null) } } }
+                if (recordings.isEmpty()) {
+                    item(key = "empty") { EmptyText(stringResource(R.string.recordings_empty)) }
+                } else {
+                    if (messages.isEmpty() || kind != null && kind != Recording.WHATSAPP) {
+                        item(key = "count") { Count(recordingsText(recordings.size), Modifier.column().padding(top = 12.dp)) }
+                    } else {
+                        item(key = "clean") {
+                            Box(Modifier.padding(top = 8.dp)) {
+                                IconRow(R.drawable.ic_clean, stringResource(R.string.clean_title), facts(recordingsText(messages.size), sizeText(resources, messages.sumOf { it.bytes }))) {
+                                    actions.onOpen(MusicPlace(MusicPlace.Kind.CLEAN, ""))
+                                }
+                            }
+                        }
+                    }
+                }
+                months.forEach { (month, shown) ->
+                    item(key = "month $month") { SectionTitle(month, Modifier.column().padding(top = 16.dp, bottom = 6.dp)) }
+                    recordingRows(shown)
+                }
+            }
+
+            tab == MusicTab.FOLDERS -> {
+                folderRows(folders)
+                if (hidden.isNotEmpty()) {
+                    item(key = "hidden") { SectionTitle(stringResource(R.string.folders_hidden), Modifier.column().padding(top = 20.dp, bottom = 8.dp)) }
+                    folderRows(hidden)
+                }
+            }
+
             phone.songs.isEmpty() -> item(key = "empty") { EmptyText(stringResource(R.string.music_empty)) }
             tab == MusicTab.SONGS -> {
                 item(key = "play") {
@@ -220,7 +374,7 @@ private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, most: List<Track
                         onShuffled = { actions.tracks.onPlay(songs.map { it.track }, songs.indices.random(), true) },
                     )
                 }
-                item(key = "sort") { CountAndOrder(songs.size, order) { order = it } }
+                item(key = "sort") { CountAndOrder(songsText(songs.size), orders, order) { order = it } }
                 songRows()
             }
 
@@ -231,65 +385,27 @@ private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, most: List<Track
     if (naming) NameDialog(R.string.list_new, "", onDone = actions.onCreate, onClose = { naming = false })
 }
 
+/** Which of the recordings to show. Null is all of them. */
 @Composable
-private fun NotReady(phone: PhoneMusic, onAllow: () -> Unit) {
-    Column(
-        Modifier.column().padding(horizontal = 20.dp, vertical = 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (phone == PhoneMusic.Loading) {
-            CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp)
-            return@Column
-        }
-        Icon(painterResource(R.drawable.ic_note), contentDescription = null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(stringResource(R.string.music_allow_title), style = MaterialTheme.typography.titleMedium)
-        Text(
-            stringResource(R.string.music_allow_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Button(onClick = onAllow, Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) { Text(stringResource(R.string.music_allow)) }
+private fun Kinds(present: List<Recording>, chosen: Recording?, onPick: (Recording?) -> Unit) {
+    Row(Modifier.column().horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Choice(stringResource(R.string.tab_all), chosen == null) { onPick(null) }
+        present.forEach { kind -> Choice(stringResource(kinds.getValue(kind)), kind == chosen) { onPick(kind) } }
     }
 }
 
 @Composable
-private fun CountAndOrder(count: Int, order: SongOrder, onOrder: (SongOrder) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Row(Modifier.column().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            songsText(count),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        Box {
-            TextButton(onClick = { open = true }) {
-                Icon(painterResource(R.drawable.ic_sort), stringResource(R.string.sort), Modifier.size(18.dp))
-                Text(stringResource(orders.getValue(order)), Modifier.padding(start = 6.dp))
-            }
-            DropdownMenu(open, onDismissRequest = { open = false }, shape = RoundedCornerShape(14.dp)) {
-                orders.forEach { (value, name) ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(name), color = if (value == order) MaterialTheme.colorScheme.primary else Color.Unspecified) },
-                        onClick = {
-                            open = false
-                            onOrder(value)
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
+private fun recordingsText(count: Int): String = LocalResources.current.getQuantityString(R.plurals.recordings_count, count, count.toString())
 
 @Composable
-private fun OpenGroup(groups: List<SongGroup>, place: MusicPlace, unknown: Int, marks: Marks, padding: PaddingValues, actions: MusicActions) {
+private fun OpenGroup(
+    groups: List<SongGroup>, place: MusicPlace, unknown: Int, icon: Int, marks: Marks, padding: PaddingValues, actions: MusicActions, menu: @Composable () -> Unit = {},
+) {
     val group = groups.firstOrNull { it.key == place.key } ?: return
     val tracks = remember(group) { group.songs.map { it.track } }
+    PickFrom(tracks)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, horizontalAlignment = Alignment.CenterHorizontally) {
-        heading(group.name, unknown, tracks, if (place.kind == MusicPlace.Kind.ARTIST) R.drawable.ic_person else R.drawable.ic_album, actions)
+        heading(group.name, unknown, tracks, icon, actions, menu)
         itemsIndexed(tracks, key = { _, track -> track.key }) { index, track ->
             TrackRow(track, marks, actions.tracks, onPlay = { actions.tracks.onPlay(tracks, index, null) })
         }
@@ -304,6 +420,7 @@ private fun newest(phone: PhoneMusic): List<Track> = phone.songs.ordered(SongOrd
 /** A list that nobody has to look after. */
 @Composable
 private fun OpenAutomatic(name: Int, icon: Int, tracks: List<Track>, empty: Int, marks: Marks, padding: PaddingValues, actions: MusicActions) {
+    PickFrom(tracks)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, horizontalAlignment = Alignment.CenterHorizontally) {
         heading(null, name, tracks, icon, actions)
         if (tracks.isEmpty()) item(key = "empty") { EmptyText(stringResource(empty)) }
@@ -362,9 +479,10 @@ private fun OpenPlaylist(playlist: Playlist, marks: Marks, padding: PaddingValue
     val reorder = rememberReorder(state, remember(playlist) { playlist.tracks.map { it.key } })
     val tracks = reorder.keys.mapNotNull(byKey::get)
     val name = nameOf(playlist)
+    PickFrom(tracks, takeOut = { out -> out.forEach { actions.onRemove(playlist.id, it.key) } })
     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = padding, horizontalAlignment = Alignment.CenterHorizontally) {
         heading(name, 0, tracks, if (favorites) R.drawable.ic_heart_filled else R.drawable.ic_queue, actions) {
-            if (!favorites) ListMenu(onRename = { renaming = true }, onDelete = { deleting = true })
+            if (!favorites) MoreMenu(listOf(R.string.list_rename to { renaming = true }, R.string.list_delete to { deleting = true }))
         }
         item(key = "add") {
             TextButton(onClick = { actions.onOpen(MusicPlace(MusicPlace.Kind.PICK, playlist.id)) }, Modifier.heightIn(min = 48.dp)) {
@@ -398,25 +516,6 @@ private fun OpenPlaylist(playlist: Playlist, marks: Marks, padding: PaddingValue
             },
             dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.cancel)) } },
         )
-    }
-}
-
-@Composable
-private fun ListMenu(onRename: () -> Unit, onDelete: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Action(R.drawable.ic_more, R.string.more, tint = MaterialTheme.colorScheme.onSurfaceVariant) { open = true }
-        DropdownMenu(open, onDismissRequest = { open = false }, shape = RoundedCornerShape(14.dp)) {
-            listOf(R.string.list_rename to onRename, R.string.list_delete to onDelete).forEach { (name, action) ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(name), style = MaterialTheme.typography.bodyMedium) },
-                    onClick = {
-                        open = false
-                        action()
-                    },
-                )
-            }
-        }
     }
 }
 
@@ -465,7 +564,7 @@ private fun PickSongs(playlist: Playlist, phone: PhoneMusic, recent: List<Track>
             }
             item(key = "phone") { SectionTitle(stringResource(R.string.music_allow_title), Modifier.column().padding(top = 16.dp, bottom = 8.dp)) }
             when {
-                phone !is PhoneMusic.Ready -> item(key = "wait") { NotReady(phone, actions.onAllow) }
+                phone !is PhoneMusic.Ready -> item(key = "wait") { NotAllowed(R.drawable.ic_note, R.string.music_allow_title, R.string.music_allow_hint, loading = phone == PhoneMusic.Loading, actions.onAllow) }
                 songs.isEmpty() -> item(key = "none") { EmptyText(stringResource(if (query.isBlank()) R.string.music_empty else R.string.library_nothing)) }
                 else -> items(songs, key = { it.key }) { row(it) }
             }

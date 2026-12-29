@@ -57,6 +57,18 @@ class Memory(private val app: HookApp, private val player: ExoPlayer, private va
     /** For a button on the headphones, which can start the app. */
     suspend fun last(): Stopped? = stopped.await()
 
+    /** Something else is about to be played. What was there can be found again in the list of queues. */
+    fun beforeNew(items: List<MediaItem>) {
+        val index = player.currentMediaItemIndex
+        val tracks = queue(player.currentTimeline)
+        if (tracks.any { it.isPrivate }) return
+        if (tracks.size != player.mediaItemCount || index !in tracks.indices || tracks.map { it.id } == items.map { it.mediaId }) return
+        val shuffle = player.shuffleModeEnabled
+        app.queues.keep(
+            Stopped(tracks, index, player.currentPosition, shuffle, Repeat.of(player.repeatMode), if (shuffle) order(player.currentTimeline) else emptyList()),
+        )
+    }
+
     override fun onTimelineChanged(timeline: Timeline, reason: Int) {
         // Looking at a page also tells its real title.
         if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED || Track.page(player.currentMediaItem) != null) keepQueue()
@@ -80,7 +92,7 @@ class Memory(private val app: HookApp, private val player: ExoPlayer, private va
 
     override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
         // On to another song. The one before may not be finished.
-        if (old.mediaItemIndex != new.mediaItemIndex) old.mediaItem?.let(Track::of)?.let { if (lengthMs > 0) app.spots.stopped(it.key, old.positionMs, lengthMs, hasPicture) }
+        if (old.mediaItemIndex != new.mediaItemIndex) old.mediaItem?.let(Track::of)?.let { if (lengthMs > 0) app.spots.stopped(it, old.positionMs, lengthMs, hasPicture) }
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -92,7 +104,7 @@ class Memory(private val app: HookApp, private val player: ExoPlayer, private va
         val track = player.currentMediaItem?.let(Track::of) ?: return
         look()
         heardMs += everyMs
-        if (!counted && heardMs >= minOf(ENOUGH_MS, player.duration.takeIf { it > 0 }?.div(2) ?: ENOUGH_MS)) {
+        if (!counted && !track.isRecording && !track.isPrivate && heardMs >= minOf(ENOUGH_MS, player.duration.takeIf { it > 0 }?.div(2) ?: ENOUGH_MS)) {
             counted = true
             app.counts.count(track)
         }
@@ -102,7 +114,7 @@ class Memory(private val app: HookApp, private val player: ExoPlayer, private va
     fun keepNow() {
         val track = player.currentMediaItem?.let(Track::of) ?: return
         look()
-        if (lengthMs > 0) app.spots.stopped(track.key, player.currentPosition, lengthMs, hasPicture)
+        if (lengthMs > 0) app.spots.stopped(track, player.currentPosition, lengthMs, hasPicture)
         keepPlace()
     }
 
@@ -113,7 +125,7 @@ class Memory(private val app: HookApp, private val player: ExoPlayer, private va
 
     private fun keepPlace() {
         if (!ready) return
-        val track = player.currentMediaItem?.let(Track::of) ?: return
+        val track = player.currentMediaItem?.let(Track::of)?.takeUnless { it.isPrivate } ?: return
         app.lastQueue.keepPlace(track, player.currentMediaItemIndex, player.currentPosition, player.shuffleModeEnabled, Repeat.of(player.repeatMode))
     }
 
@@ -124,6 +136,7 @@ class Memory(private val app: HookApp, private val player: ExoPlayer, private va
         saving = scope.launch {
             delay(500)
             val timeline = player.currentTimeline
+            if (player.currentMediaItem?.let(Track::of)?.isPrivate == true) return@launch
             val shuffle = player.shuffleModeEnabled
             app.lastQueue.keep { queue(timeline) to if (shuffle) order(timeline) else emptyList() }
             keepPlace()

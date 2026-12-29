@@ -1,0 +1,55 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(videohook C CXX)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Slow code would make this many times slower, so it is never built for debugging.
+set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+add_compile_options(-O3 -ffunction-sections -fdata-sections)
+
+# whisper.cpp brings its own threads. On 64-bit phones, the code for the processor's best instructions is chosen while
+# the app runs, from the libraries that ggml_add_cpu_backend_variant() makes.
+if (ANDROID)
+    set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+endif()
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+if (ANDROID_ABI STREQUAL "arm64-v8a")
+    set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+    set(GGML_BACKEND_DL ON CACHE BOOL "" FORCE)
+    set(GGML_CPU_ALL_VARIANTS ON CACHE BOOL "" FORCE)
+else()
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+endif()
+if (ANDROID_ABI STREQUAL "armeabi-v7a")
+    # These parts need instructions that not all of the old phones have.
+    set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
+else()
+    set(GGML_LLAMAFILE ON CACHE BOOL "" FORCE)
+endif()
+add_subdirectory(whisper/ggml)
+
+add_library(whisper STATIC whisper/src/whisper.cpp whisper/common-ggml.cpp)
+target_include_directories(whisper PUBLIC whisper whisper/include whisper/src)
+target_compile_definitions(whisper PRIVATE WHISPER_VERSION="1.8.5")
+target_link_libraries(whisper PUBLIC ggml)
+set_target_properties(whisper PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+file(GLOB RNNOISE rnnoise/*.c)
+add_library(rnnoise STATIC ${RNNOISE})
+target_include_directories(rnnoise PUBLIC rnnoise)
+target_compile_definitions(rnnoise PRIVATE USE_WEIGHTS_FILE DISABLE_DEBUG_FLOAT)
+target_compile_options(rnnoise PRIVATE -w)
+set_target_properties(rnnoise PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+if (ANDROID)
+    add_library(videohook SHARED speech.cpp jni.cpp)
+    target_link_libraries(videohook PRIVATE whisper rnnoise log)
+    target_link_options(videohook PRIVATE -Wl,--gc-sections -Wl,-z,max-page-size=16384)
+else()
+    # To try it on a computer: listen <model> <sound, 16000 floats a second> <language> [<smaller model>]
+    add_executable(listen speech.cpp try.cpp)
+    target_link_libraries(listen PRIVATE whisper)
+endif()

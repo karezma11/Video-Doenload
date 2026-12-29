@@ -66,6 +66,9 @@ class Playlists(file: File, scope: CoroutineScope) {
         lists.map { list -> list.copy(tracks = list.tracks.filterNot { it.isFrom(downloadId) }) }
     }
 
+    /** [change] gives what each song is now, or null for one that is gone. */
+    fun correct(change: (Track) -> Track?) = update { lists -> lists.map { it.copy(tracks = it.tracks.mapNotNull(change)) } }
+
     private fun change(id: String, transform: (Playlist) -> Playlist) = update { lists -> lists.map { if (it.id == id) transform(it) else it } }
 
     private fun update(transform: (List<Playlist>) -> List<Playlist>) {
@@ -95,6 +98,8 @@ class History(file: File, scope: CoroutineScope) {
     }
 
     fun forget(downloadId: String) = update { list -> list.filterNot { it.isFrom(downloadId) } }
+
+    fun correct(change: (Track) -> Track?) = update { it.mapNotNull(change) }
 
     private fun update(transform: (List<Track>) -> List<Track>) {
         _tracks.update(transform)

@@ -53,9 +53,12 @@ object Captions {
     private val times = Regex("""(?:(\d+):)?(\d{1,2}):(\d{1,2})[.,](\d{3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})[.,](\d{3})""")
     private val marks = Regex("""<[^>]*>|\{\\[^}]*\}""")
 
-    /** Understands YouTube's own form, WebVTT and SubRip. Two lines never overlap, since they would hide each other. */
+    private val script = Regex("""^Dialogue:\s*(.*)$""", RegexOption.IGNORE_CASE)
+    private val scriptTime = Regex("""(\d+):(\d{1,2}):(\d{1,2})[.:](\d{1,3})""")
+
+    /** Understands YouTube's own form, WebVTT, SubRip, and the scripts (ASS and SSA) that many series come with. Two lines never overlap, since they would hide each other. */
     fun read(text: String): List<Cue> {
-        val cues = if ("-->" in text) lines(text) else xml.findAll(text).map { match ->
+        val cues = if ("-->" in text) lines(text) else if ("Dialogue:" in text) script(text) else xml.findAll(text).map { match ->
             val (start, length, words) = match.destructured
             val from = (start.toDouble() * 1000).toLong()
             Cue(from, from + ((length.toDoubleOrNull() ?: 3.0) * 1000).toLong(), clean(words))
@@ -75,6 +78,25 @@ object Captions {
             Cue(at(0), at(4), clean(lines.drop(index + 1).takeWhile { it.isNotBlank() && "-->" !in it }.joinToString("\n")))
         }
     }
+
+    /** The words of a script come last, and can have commas in them. How many things stand before them is written above. */
+    private fun script(text: String): List<Cue> {
+        val lines = text.substringAfter("[Events]").lines().map { it.trim() }
+        val names = lines.firstOrNull { it.startsWith("Format:", ignoreCase = true) }?.substringAfter(':')?.split(',')?.map { it.trim().lowercase() } ?: SCRIPT_NAMES
+        val (start, end) = names.indexOf("start") to names.indexOf("end")
+        fun at(time: String?): Long? = scriptTime.find(time.orEmpty())?.destructured?.let { (hours, minutes, seconds, rest) ->
+            ((hours.toLong() * 60 + minutes.toLong()) * 60 + seconds.toLong()) * 1000 + rest.padEnd(3, '0').toLong()
+        }
+        return lines.mapNotNull { line ->
+            val parts = script.find(line)?.groupValues?.get(1)?.split(',', limit = names.size) ?: return@mapNotNull null
+            // Signs and pictures are drawn with the same lines.
+            val words = parts.getOrNull(names.size - 1)?.takeUnless { drawing.containsMatchIn(it) } ?: return@mapNotNull null
+            Cue(at(parts.getOrNull(start)) ?: return@mapNotNull null, at(parts.getOrNull(end)) ?: return@mapNotNull null, clean(words.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")))
+        }
+    }
+
+    private val drawing = Regex("""\{[^}]*\\p[1-9]""")
+    private val SCRIPT_NAMES = listOf("layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text")
 
     private fun clean(words: String): String {
         var text = words.replace(marks, "")

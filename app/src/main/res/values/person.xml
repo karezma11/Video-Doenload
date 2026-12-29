@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Taking away what is behind people. -->
+<resources>
+    <string name="person_title">Remove the background behind people</string>
+    <string name="person_about">Works best when they are close to the camera</string>
+</resources>

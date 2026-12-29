@@ -17,6 +17,7 @@ import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.SpeedParameters
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.GainProcessor
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.ExperimentalApi
@@ -35,6 +36,7 @@ class Film(val composition: Composition, val stage: Stage)
 @OptIn(UnstableApi::class, ExperimentalApi::class)
 class Projector(private val context: Context) {
     private val photos = LruCache<String, Bitmap>(12)
+    private val weights by lazy { context.assets.open("noise/little.bin").use { it.readBytes() } }
 
     /**
      * [part] of the full size, such as 0.5 to watch it while it is edited. [cards] come from the function
@@ -46,14 +48,18 @@ class Projector(private val context: Context) {
         val stage = Stage(project, starts, cards, width, height, smooth)
         val clips = project.clips.map { clip ->
             val sound = if (clip.photo || clip.volume == 1f) emptyList() else listOf(GainProcessor(Volume(clip.volume)))
-            item(clip).setEffects(Effects(sound, listOf(stage))).build()
+            item(clip).setEffects(Effects(cleaning(clip.clean && !clip.photo && clip.volume > 0) + sound, listOf(stage))).build()
         }
         val sounds = project.clips.any { !it.photo && it.volume > 0 }
-        val tracks = if (sounds || project.song == null) setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO) else setOf(C.TRACK_TYPE_VIDEO)
+        val tracks = if (sounds || project.song == null && project.heard.isEmpty()) setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO) else setOf(C.TRACK_TYPE_VIDEO)
         val sequences = mutableListOf(EditedMediaItemSequence.Builder(tracks).addItems(clips).build())
         project.song?.let { sequences += EditedMediaItemSequence.withAudioFrom(song(it, starts.last())) }
+        project.heard.rows().forEach { sequences += row(it, starts.last()) }
         return Film(Composition.Builder(sequences).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build(), stage)
     }
+
+    /** Comes before the volume, since quiet voices are harder to tell from noise. */
+    private fun cleaning(clean: Boolean): List<AudioProcessor> = if (clean) listOf(NoiseProcessor { NoiseCleaner(weights) }) else emptyList()
 
     private fun item(clip: Clip): EditedMediaItem.Builder {
         val media = MediaItem.Builder().setUri(clip.address)
@@ -62,7 +68,7 @@ class Projector(private val context: Context) {
         }
         val part = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(clip.fromMs).setEndPositionMs(clip.fromMs + clip.takeMs).build()
         val item = EditedMediaItem.Builder(media.setClippingConfiguration(part).build()).setDurationUs(clip.lengthMs * 1000).setRemoveAudio(clip.volume <= 0)
-        return if (clip.speed == 1f && clip.pace == Pace.EVEN) item else item.setSpeed(SpeedParameters(speed(clip), true))
+        return if (clip.speed == 1f && clip.isEven) item else item.setSpeed(SpeedParameters(speed(clip), true))
     }
 
     /** The song from where it was set to begin, again and again until the video ends. */
@@ -73,12 +79,34 @@ class Projector(private val context: Context) {
             val us = minOf(eachUs, leftUs)
             leftUs -= us
             val part = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(song.fromMs).setEndPositionMs(song.fromMs + us / 1000).build()
-            val volume = Volume(song.volume, usIn = if (isEmpty() && song.fromMs > 0) 300_000 else 0, usOut = if (leftUs <= 0) 1_500_000 else 0, lengthUs = us)
+            val usIn = song.fadeInMs.coerceAtLeast(if (song.fromMs > 0) CLICK_MS else 0) * 1000
+            val volume = Volume(song.volume, usIn = if (isEmpty()) usIn else 0, usOut = if (leftUs <= 0) song.fadeOutMs.coerceAtLeast(CLICK_MS) * 1000 else 0, lengthUs = us)
             add(
                 EditedMediaItem.Builder(MediaItem.Builder().setUri(song.address).setClippingConfiguration(part).build())
                     .setDurationUs(song.lengthMs * 1000).setRemoveVideo(true).setEffects(Effects(listOf(GainProcessor(volume)), emptyList())).build(),
             )
         }
+    }
+
+    /** Sounds that follow each other, with silence between them. */
+    private fun row(sounds: List<Sound>, lengthUs: Long): EditedMediaItemSequence {
+        val sequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+        var atUs = 0L
+        for (sound in sounds) {
+            val gapUs = sound.atMs * 1000 - atUs
+            if (gapUs > 0) sequence.addGap(gapUs)
+            val part = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(sound.fromMs).setEndPositionMs(sound.fromMs + sound.takeMs).build()
+            // Counted as it is heard: Media3 changes the speed of a sound before everything else.
+            val heardUs = (sound.takeMs * 1000 / sound.speed.toDouble()).toLong()
+            val fades = Volume(sound.volume, usIn = sound.fadeInMs.coerceAtLeast(CLICK_MS) * 1000, usOut = sound.fadeOutMs.coerceAtLeast(CLICK_MS) * 1000, lengthUs = heardUs)
+            val item = EditedMediaItem.Builder(MediaItem.Builder().setUri(sound.address).setClippingConfiguration(part).build()).setDurationUs(sound.lengthMs * 1000).setRemoveVideo(true)
+                .setEffects(Effects(cleaning(sound.clean) + GainProcessor(fades), emptyList()))
+            if (sound.speed != 1f) item.setSpeed(SpeedParameters(evenly(sound.speed), true))
+            sequence.addItem(item.build())
+            atUs += gapUs.coerceAtLeast(0) + heardUs
+        }
+        if (atUs < lengthUs) sequence.addGap(lengthUs - atUs)
+        return sequence.build()
     }
 
     /** The photos of a layout that keeps them on the screen. Takes a while, so call it on another thread. */
@@ -89,9 +117,9 @@ class Projector(private val context: Context) {
         return buildMap {
             project.clips.forEachIndexed { index, clip ->
                 val whole = photo(clip, (short * 0.9f).roundToInt()) ?: return@forEachIndexed
-                val shape = project.layout.shape(whole.width.toFloat() / whole.height)
+                val shape = project.layout.shape(clip.dress.ratio(whole.width.toFloat() / whole.height))
                     ?: project.layout.place(index, project.clips.size, 10_000, project.shape.ratio, 1f).run { width / height * project.shape.ratio }
-                val photo = crop(whole, shape, project.look.grade, project.strength)
+                val photo = crop(clip.dress.on(whole), shape, project.look.grade, project.strength)
                 put(index, if (project.layout.isPrint) painter.card(photo, 0.05f, 0.17f) else painter.rounded(photo, project.layout.round))
             }
         }
@@ -130,6 +158,9 @@ class Projector(private val context: Context) {
     internal companion object {
         private const val FRAMES = 30
 
+        /** Even where nobody asked for it, sound begins and ends this softly. Otherwise it clicks. */
+        private const val CLICK_MS = 12L
+
         /** Encoders refuse sizes that can't be halved. */
         private fun even(size: Float) = (size / 2).roundToInt() * 2
 
@@ -137,14 +168,20 @@ class Projector(private val context: Context) {
         fun shownUs(clip: Clip): Long {
             val takenUs = clip.takeMs * 1000
             if (clip.photo) return takenUs
-            val speeds = clip.pace.speeds
+            val speeds = clip.speeds
             val eachUs = takenUs / speeds.size
             return speeds.indices.sumOf { part -> ((if (part == speeds.lastIndex) takenUs else (part + 1) * eachUs) - part * eachUs) / (speeds[part] * clip.speed).toDouble() }.toLong()
         }
 
+        private fun evenly(speed: Float) = object : SpeedProvider {
+            override fun getSpeed(timeUs: Long) = speed
+
+            override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
+        }
+
         /** The speed of [clip] in each part of it, by the time in the file since its beginning. */
         private fun speed(clip: Clip): SpeedProvider {
-            val speeds = clip.pace.speeds
+            val speeds = clip.speeds
             val eachUs = clip.takeMs * 1000 / speeds.size
             return object : SpeedProvider {
                 override fun getSpeed(timeUs: Long) = speeds[(timeUs / eachUs).toInt().coerceIn(speeds.indices)] * clip.speed

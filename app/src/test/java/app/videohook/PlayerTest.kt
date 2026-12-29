@@ -47,10 +47,12 @@ class PlayerTest {
     }
 
     @Test
-    fun `the player's service can be found by the app and by nobody else`() {
+    fun `the player's service can be found by the app and by cars`() {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-        val found = app.packageManager.queryIntentServices(Intent("androidx.media3.session.MediaSessionService").setPackage(app.packageName), 0)
-        assertEquals(PlaybackService::class.java.name, found.single().serviceInfo.name)
-        assertEquals(false, found.single().serviceInfo.exported)
+        for (action in listOf("androidx.media3.session.MediaSessionService", "androidx.media3.session.MediaLibraryService", "android.media.browse.MediaBrowserService")) {
+            val found = app.packageManager.queryIntentServices(Intent(action).setPackage(app.packageName), 0)
+            assertEquals(PlaybackService::class.java.name, found.single().serviceInfo.name)
+            assertEquals(true, found.single().serviceInfo.exported)
+        }
     }
 }

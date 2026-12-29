@@ -16,6 +16,7 @@ object SongCovers {
     /** Throws when the song has none, which is common. */
     @Throws(IOException::class)
     fun load(context: Context, song: String, pixels: Int): Bitmap {
+        if (PhoneVideos.isVideo(song)) return PhoneVideos.picture(context, song, pixels)
         val uri = song.toUri()
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             context.contentResolver.loadThumbnail(uri, Size(pixels, pixels), null)

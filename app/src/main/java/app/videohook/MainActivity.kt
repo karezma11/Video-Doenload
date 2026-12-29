@@ -1,27 +1,43 @@
 package app.videohook
 
 import android.app.PictureInPictureParams
+import android.app.SearchManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentSender
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.util.Log
 import android.util.Rational
+import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -38,57 +54,96 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalView
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.core.net.toUri
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.view.children
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.PlayerSurface
 import app.videohook.data.Backup
 import app.videohook.data.Choices
 import app.videohook.data.DownloadItem
+import app.videohook.data.Lyrics
+import app.videohook.data.PhoneFiles
+import app.videohook.data.PhoneGallery
 import app.videohook.data.PhoneMusic
 import app.videohook.data.PhoneSongs
+import app.videohook.data.PhoneVideos
 import app.videohook.data.Playlist
 import app.videohook.data.SavedFile
 import app.videohook.data.Settings
+import app.videohook.data.SongCovers
+import app.videohook.data.Tags
+import app.videohook.data.Vault
+import app.videohook.data.forgotten
+import app.videohook.data.hidden
+import app.videohook.data.recordings
 import app.videohook.data.songs
+import app.videohook.data.unheard
+import app.videohook.data.withoutRecordings
 import app.videohook.engine.Links
 import app.videohook.engine.MediaInfo
+import app.videohook.engine.MediaSaver
+import app.videohook.lan.Lan
 import app.videohook.player.NowPlaying
 import app.videohook.player.PlayerLink
+import app.videohook.player.Shelves
 import app.videohook.player.Track
+import app.videohook.speech.Scribe
 import app.videohook.ui.AddToListSheet
+import app.videohook.ui.AutoLists
+import app.videohook.ui.DeleteDialog
 import app.videohook.ui.Dial
 import app.videohook.ui.DownloadsActions
 import app.videohook.ui.DownloadsPage
 import app.videohook.ui.EditorActions
 import app.videohook.ui.EditorPage
+import app.videohook.ui.FilmActions
 import app.videohook.ui.FloatingPlayer
 import app.videohook.ui.HomeActions
 import app.videohook.ui.HomePage
 import app.videohook.ui.HomeStart
 import app.videohook.ui.HookTheme
 import app.videohook.ui.LocalInFront
+import app.videohook.ui.LyricsActions
 import app.videohook.ui.Marks
 import app.videohook.ui.MusicActions
 import app.videohook.ui.MusicPage
 import app.videohook.ui.MusicPlace
+import app.videohook.ui.NetworkActions
+import app.videohook.ui.NetworkPage
+import app.videohook.ui.Notes
+import app.videohook.ui.NotesActions
 import app.videohook.ui.Page
 import app.videohook.ui.Pages
+import app.videohook.ui.Pictures
 import app.videohook.ui.PlayerActions
 import app.videohook.ui.PlayerExtras
 import app.videohook.ui.PlayerScreen
+import app.videohook.ui.PrivateDialog
 import app.videohook.ui.SettingsActions
 import app.videohook.ui.SettingsPage
+import app.videohook.ui.SpeechModelSheet
+import app.videohook.ui.TagsEdit
+import app.videohook.ui.TagsSheet
 import app.videohook.ui.TrackActions
 import app.videohook.ui.UpdateActions
 import app.videohook.ui.UpdateDialog
+import app.videohook.ui.TvActions
+import app.videohook.ui.VideoActions
+import app.videohook.ui.VideoPlace
+import app.videohook.ui.VideoShelf
+import app.videohook.ui.VideosPage
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -99,6 +154,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as HookApp
@@ -123,6 +179,32 @@ class MainActivity : ComponentActivity() {
     /** The template or the person's own style that files are chosen for. */
     private var wanted: Pair<String?, String?> = null to null
 
+    private val unlocker = Unlocker(this)
+    private val askForVideos = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
+        if (answers.values.none { it } && SystemClock.elapsedRealtime() - askedAt < 500) openAppSettings()
+        app.videos.refresh()
+    }
+    private val openCaptions = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(::useCaptions) }
+
+    /** Videos that are about to go to the private folder. */
+    private var hiding by mutableStateOf<List<Track>>(emptyList())
+
+    private val openLyrics = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(::useLyrics) }
+
+    /** The song or video that a file with words is chosen for. */
+    private var singing: Track? = null
+    private val chooseCover = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(::useCover) }
+
+    /** What to do once Android let the app change files. */
+    private var allowed: (() -> Unit)? = null
+    private val askForFiles = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { goOn(it.resultCode == RESULT_OK) }
+    private val askToWrite = registerForActivityResult(ActivityResultContracts.RequestPermission()) { goOn(it) }
+
+    private var editing by mutableStateOf<TagsEdit?>(null)
+
+    /** Files that the app itself has to ask about, since older versions of Android don't. */
+    private var deleting by mutableStateOf<List<Track>>(emptyList())
+
     private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(::saveBackup) }
     private val openBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(::restoreBackup) }
 
@@ -131,9 +213,13 @@ class MainActivity : ComponentActivity() {
 
     private var page by mutableStateOf(Page.HOME)
     private var place by mutableStateOf<MusicPlace?>(null)
+    private var videoPlace by mutableStateOf<VideoPlace?>(null)
 
     /** Waiting for the person to choose a playlist for them. */
     private var adding by mutableStateOf<List<Track>>(emptyList())
+
+    /** Whether recordings wait for the person to agree to a download. */
+    private var askingForModel by mutableStateOf(false)
     private var playerOpen by mutableStateOf(false)
     private var fullscreen by mutableStateOf(false)
 
@@ -155,7 +241,9 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState != null) {
             page = Page.entries[savedInstanceState.getInt(PAGE)]
             place = MusicPlace.restore(savedInstanceState.getString(PLACE))
+            videoPlace = VideoPlace.restore(savedInstanceState.getString(VIDEO_PLACE))
             savedInstanceState.getStringArray(WANTED)?.let { (template, style) -> wanted = template to style }
+            singing = savedInstanceState.getString(SINGING)?.let { Track.fromJson(JSONObject(it)) }
             playerOpen = savedInstanceState.getBoolean(PLAYER)
             fullscreen = savedInstanceState.getBoolean(FULLSCREEN)
         } else {
@@ -175,6 +263,7 @@ class MainActivity : ComponentActivity() {
         link.connect()
         app.warmUp()
         app.songs.refresh()
+        app.videos.refresh()
         app.suggestions.refresh()
         app.checkForAppUpdate(always = false)
     }
@@ -207,8 +296,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         if (isInPictureInPictureMode || wasFloating) endWithWindow()
+        if (!isChangingConfigurations) lock()
         link.disconnect()
         super.onStop()
+    }
+
+    /** Whoever picks up the phone next has to unlock the private folder again. */
+    private fun lock() {
+        app.vault.lock()
+        if (videoPlace?.kind == VideoPlace.Kind.PRIVATE) videoPlace = null
+        app.player?.run {
+            if (currentMediaItem?.let(Track::of)?.isPrivate == true) {
+                stop()
+                clearMediaItems()
+            }
+        }
     }
 
     /** Newer versions of Android do this by themselves. See [offerFloating]. */
@@ -260,6 +362,8 @@ class MainActivity : ComponentActivity() {
         outState.putInt(PAGE, page.ordinal)
         outState.putStringArray(WANTED, arrayOf(wanted.first, wanted.second))
         outState.putString(PLACE, place?.save())
+        outState.putString(VIDEO_PLACE, videoPlace?.takeUnless { it.kind == VideoPlace.Kind.PRIVATE }?.save())
+        outState.putString(SINGING, singing?.toJson()?.toString())
         outState.putBoolean(PLAYER, playerOpen)
         outState.putBoolean(FULLSCREEN, fullscreen)
     }
@@ -273,7 +377,15 @@ class MainActivity : ComponentActivity() {
                 page = Page.DOWNLOADS
             }
 
+            ACTION_TEXT -> {
+                playerOpen = false
+                openMusic(intent.getStringExtra(EXTRA_URL)?.let { MusicPlace(MusicPlace.Kind.TEXT, it) })
+            }
+
             ACTION_SHOW -> intent.getStringExtra(EXTRA_URL)?.let(::offerDownload)
+            MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> lifecycleScope.launch {
+                Shelves(app).chosen(intent.getStringExtra(SearchManager.QUERY).orEmpty())?.let { (tracks, start) -> play(tracks, start) } ?: say(getString(R.string.results_none))
+            }
             ACTION_PLAY -> intent.getStringExtra(EXTRA_URL)?.let { url ->
                 play(listOf(Track.of(MediaInfo(url, intent.getStringExtra(EXTRA_TITLE) ?: Links.site(url), picture = intent.getStringExtra(EXTRA_PICTURE)))))
             }
@@ -305,6 +417,7 @@ class MainActivity : ComponentActivity() {
             BackHandler(!open && (page != Page.HOME || finder.find.collectAsStateWithLifecycle().value != Find.Nothing)) {
                 when {
                     page == Page.MUSIC && place != null -> place = place?.parent()
+                    page == Page.VIDEOS && videoPlace != null -> videoPlace = videoPlace?.parent()
                     page != Page.HOME -> page = Page.HOME
                     else -> finder.back()
                 }
@@ -314,8 +427,12 @@ class MainActivity : ComponentActivity() {
             val sleep by app.sleep.plan.collectAsStateWithLifecycle()
             val sound by app.sound.collectAsStateWithLifecycle()
             val subtitles by app.subtitles.state.collectAsStateWithLifecycle()
-            val extras = remember(sleep, sound, choices.endless, subtitles) {
-                PlayerExtras(sleep, app.sleep::left, sound, choices.endless, subtitles, canFloat)
+            val queues by app.queues.all.collectAsStateWithLifecycle()
+            val film by app.film.collectAsStateWithLifecycle()
+            val louder by app.louder.collectAsStateWithLifecycle()
+            val tv by app.television.view.collectAsStateWithLifecycle()
+            val extras = remember(sleep, sound, choices, subtitles, queues, film, louder, tv) {
+                PlayerExtras(sleep, app.sleep::left, sound, choices, queues, subtitles, film, louder, tv, canFloat && track?.isPrivate != true && tv.on == null)
             }
             AnimatedVisibility(open, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                 // Keeps showing the last one while it slides away.
@@ -328,8 +445,11 @@ class MainActivity : ComponentActivity() {
                     PlayerScreen(shown, shown.track.key in favorites, link.queue, fullscreen, playerActions, extras) { modifier -> Video(modifier) }
                 }
             }
-            LaunchedEffect(key) { app.subtitles.follow(track?.let(app::pageOf)) }
-            LaunchedEffect(open, moving, shape, choices.floating) { offerFloating(shape?.takeIf { open && moving && choices.floating }) }
+            LaunchedEffect(key) { app.subtitles.follow(track, track?.let(app::pageOf)) }
+            LaunchedEffect(open, moving, shape, choices.floating, key) { offerFloating(shape?.takeIf { open && moving && choices.floating && track?.isPrivate != true }) }
+            val secret = track?.isPrivate == true || page == Page.VIDEOS && videoPlace?.kind == VideoPlace.Kind.PRIVATE
+            // Neither a screenshot nor the list of open apps shows it.
+            LaunchedEffect(secret) { if (secret) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
             LaunchedEffect(key == null) { if (key == null) fullscreen = false }
             Fullscreen(open && fullscreen, shape)
             KeepScreenOn(open && moving && shape != null)
@@ -342,6 +462,29 @@ class MainActivity : ComponentActivity() {
                 onNew = { name -> addTo(app.playlists.create(name), adding) },
                 onClose = { adding = emptyList() },
             )
+        }
+        editing?.let { TagsSheet(it, onCover = { chooseCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, onSave = ::saveTags, onClose = { editing = null }) }
+        if (deleting.isNotEmpty()) {
+            DeleteDialog(deleting.size, onClose = { deleting = emptyList() }) {
+                val tracks = deleting
+                deleting = emptyList()
+                if (tracks.first().isPrivate) deletePrivate(tracks) else withFiles { gone(PhoneFiles.delete(this, tracks.map { it.address })) }
+            }
+        }
+        if (hiding.isNotEmpty()) {
+            PrivateDialog(onClose = { hiding = emptyList() }) {
+                val tracks = hiding
+                hiding = emptyList()
+                makePrivate(tracks)
+            }
+        }
+        if (askingForModel) {
+            val model by app.scribe.model.collectAsStateWithLifecycle()
+            LaunchedEffect(model) { if (model == Scribe.Model.Ready) askingForModel = false }
+            SpeechModelSheet(model, onFetch = app::fetchModel, onStop = app.scribe::stopFetching, onDismiss = {
+                askingForModel = false
+                if (model !is Scribe.Model.Coming) app.writer.stop()
+            })
         }
         if (update.prompt) {
             UpdateDialog(
@@ -373,15 +516,53 @@ class MainActivity : ComponentActivity() {
                 val suggestions by app.suggestions.state.collectAsStateWithLifecycle()
                 // The first song that was played makes better ones possible.
                 LaunchedEffect(Unit) { app.suggestions.refresh() }
-                HomePage(text, find, choices.format, HomeStart(recent, suggestions), marks, padding, remember { homeActions() })
+                val phone by app.songs.music.collectAsStateWithLifecycle()
+                val listened = remember(recent, phone) { recent.withoutRecordings(phone) }
+                HomePage(text, find, choices.format, HomeStart(listened, suggestions), marks, padding, remember { homeActions() })
             }
 
             Page.MUSIC -> {
                 val phone by app.songs.music.collectAsStateWithLifecycle()
                 val recent by app.history.tracks.collectAsStateWithLifecycle()
                 val counts by app.counts.all.collectAsStateWithLifecycle()
-                val most = remember(counts) { counts.take(MOST_PLAYED).map { it.track } }
-                MusicPage(phone, lists, recent, most, marks, place, padding, remember { musicActions() })
+                val listened = remember(recent, phone) { recent.withoutRecordings(phone) }
+                val auto = remember(counts, phone) {
+                    AutoLists(
+                        counts.map { it.track }.withoutRecordings(phone).take(MOST_PLAYED), counts.unheard(phone.songs), counts.forgotten(phone.songs, System.currentTimeMillis()),
+                    )
+                }
+                val texts by app.texts.all.collectAsStateWithLifecycle()
+                val writing by app.writer.state.collectAsStateWithLifecycle()
+                val model by app.scribe.model.collectAsStateWithLifecycle()
+                // The download can fail while nobody watches it, and then only the person can go on.
+                val stuck = writing.waiting.isNotEmpty() && model !is Scribe.Model.Coming && model != Scribe.Model.Ready
+                LaunchedEffect(stuck) { if (stuck) askingForModel = true }
+                MusicPage(phone, lists, listened, auto, marks, place, padding, remember { musicActions() }, Notes(texts, writing, model))
+            }
+
+            Page.VIDEOS -> {
+                val gallery by app.videos.gallery.collectAsStateWithLifecycle()
+                val watched by app.spots.watched.collectAsStateWithLifecycle()
+                val private by app.vault.videos.collectAsStateWithLifecycle()
+                val unlocked by app.vault.open.collectAsStateWithLifecycle()
+                val moving by app.vault.moving.collectAsStateWithLifecycle()
+                val shelf = remember(gallery, watched, private, unlocked, moving) {
+                    val present = (gallery as? PhoneGallery.Ready)?.videos?.map { it.address }?.toSet()
+                    VideoShelf(
+                        gallery, watched.filter { !PhoneVideos.isVideo(it.track.address) || present == null || it.track.address in present }.take(MOST_WATCHED),
+                        if (unlocked) private.map(app.vault::track) else emptyList(), moving,
+                    )
+                }
+                VideosPage(shelf, marks, videoPlace, padding, remember { videoActions() }) { room ->
+                    val view by app.network.view.collectAsStateWithLifecycle()
+                    val known by app.network.known.collectAsStateWithLifecycle()
+                    val address = videoPlace?.key?.ifEmpty { null }
+                    LaunchedEffect(address) { app.network.open(address) }
+                    LaunchedEffect(Unit) { app.network.look() }
+                    // What was open before must not show for a moment under the name of what is open now.
+                    val shown = if (view.address == address) view else view.copy(address = address, entries = null, problem = null)
+                    NetworkPage(shown, known, address?.toUri()?.host?.let { app.network.computer(it).name }.orEmpty(), room, remember { networkActions() })
+                }
             }
 
             Page.EDITOR -> {
@@ -403,7 +584,8 @@ class MainActivity : ComponentActivity() {
             Page.SETTINGS -> {
                 val engine by app.engine.status.collectAsStateWithLifecycle()
                 val update by app.updater.state.collectAsStateWithLifecycle()
-                SettingsPage(choices, engine, update, busyDownloading = items.any { it.isActive }, padding, remember { settingsActions() })
+                val speechModel by app.scribe.model.collectAsStateWithLifecycle()
+                SettingsPage(choices, engine, update, busyDownloading = items.any { it.isActive }, padding, remember { settingsActions() }, speech = speechModel == Scribe.Model.Ready)
             }
         }
     }
@@ -463,6 +645,7 @@ class MainActivity : ComponentActivity() {
         onRefresh = { app.suggestions.refresh(always = true) },
         onFavorites = { openMusic(MusicPlace.FAVORITES) },
         onMusic = { openMusic(null) },
+        onSettings = { page = Page.SETTINGS },
         tracks = trackActions(),
     )
 
@@ -470,6 +653,7 @@ class MainActivity : ComponentActivity() {
     private fun go(to: Page) {
         if (to == page) {
             if (to == Page.MUSIC) place = null
+            if (to == Page.VIDEOS) videoPlace = null
             if (to == Page.HOME) finder.type("")
         }
         page = to
@@ -487,9 +671,324 @@ class MainActivity : ComponentActivity() {
         onAdd = { adding = it },
         onFavorite = app.playlists::toggleFavorite,
         onDownload = ::offerDownload,
-        onShare = { launch(Files.shareIntent(listOf(SavedFile(it.address, "audio/*")))) },
+        onShare = { tracks -> launch(Files.shareIntent(tracks.map { SavedFile(it.address, if (PhoneVideos.isVideo(it.address)) "video/*" else "audio/*") })) },
         onCut = ::cut,
+        onSound = { cut(it, sound = true) },
+        onEdit = { edit(listOf(it.address.toUri()), it.title) },
+        onMakePrivate = { if (unlocker.isPossible) hiding = it else say(getString(R.string.private_needs_lock)) },
+        onGiveBack = ::giveBack,
+        onMove = { tracks ->
+            app.songs.move(tracks)
+            say(getString(if (tracks.first().isRecording) R.string.moved_to_songs else R.string.moved_to_recordings))
+        },
+        onEditTags = ::editTags,
+        onName = app.songs::rename,
+        onRead = ::read,
+        onDelete = ::delete,
     )
+
+    /** Shows what is said in a recording. That is written down first, unless it was before. */
+    private fun read(track: Track) {
+        openMusic(MusicPlace(MusicPlace.Kind.TEXT, track.address))
+        lifecycleScope.launch { if (track.address !in app.texts.ready()) writeDown(listOf(track)) }
+    }
+
+    private fun writeDown(tracks: List<Track>) {
+        app.writer.write(tracks)
+        askingForModel = app.scribe.model.value != Scribe.Model.Ready
+    }
+
+    private fun notesActions() = NotesActions(
+        onWrite = ::writeDown,
+        onStop = { track ->
+            app.writer.stop(track)
+            // Nothing else needs the download that is shown there.
+            if (app.writer.state.value.left == 0) app.scribe.stopFetching()
+        },
+        onKeep = app.texts::keep,
+        onCopy = { text ->
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, text))
+            // Newer versions of Android show by themselves what was copied.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) say(getString(R.string.notes_copied))
+        },
+        onShare = { launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, it), null)) },
+        onPlay = { track, atMs, open ->
+            // Or its beginning would lead to where it was left the last time.
+            app.spots.forget(track.key)
+            link.play(track, atMs)
+            if (open) playerOpen = true
+        },
+        position = link::position,
+    )
+
+    private fun videoActions() = VideoActions(
+        onAllow = {
+            askedAt = SystemClock.elapsedRealtime()
+            askForVideos.launch(PhoneVideos.PERMISSIONS)
+        },
+        onOpen = { videoPlace = it },
+        onPrivate = {
+            if (!unlocker.isPossible) {
+                say(getString(R.string.private_needs_lock))
+            } else {
+                unlocker.ask(getString(R.string.private_unlock)) {
+                    app.vault.unlock()
+                    videoPlace = VideoPlace(VideoPlace.Kind.PRIVATE)
+                }
+            }
+        },
+        onLink = { text ->
+            val file = Links.media(text)?.let(Track::ofLink)
+            val page = Links.firstUrl(text)?.let { Track.of(MediaInfo(it, Links.site(it))) }
+            (file ?: page)?.let { play(listOf(it)) } ?: say(getString(R.string.link_wrong))
+        },
+        onForget = { app.spots.forget(it.key) },
+        tracks = trackActions(),
+    )
+
+    private fun networkActions() = NetworkActions(
+        onOpen = { address ->
+            // The same one again is another try.
+            if (address != null && address == app.network.view.value.address) app.network.open(address) else videoPlace = address?.let { VideoPlace(VideoPlace.Kind.NETWORK, it) }
+        },
+        onLook = app.network::look,
+        onManual = { text -> Lan.host(text)?.let { videoPlace = VideoPlace(VideoPlace.Kind.NETWORK, Lan.address(it).toString()) } },
+        onForget = { app.network.forget(it.host) },
+        onLogin = app.network::login,
+        onPlay = { files, index ->
+            app.network.view.value.address?.toUri()?.let { folder ->
+                val computer = app.network.computer(folder.host.orEmpty()).name
+                play(files.map { Lan.track(folder.buildUpon().appendPath(it.name).build(), computer) }, index)
+            }
+        },
+    )
+
+    /** One after the other, since each of them can fill the phone. */
+    private fun makePrivate(tracks: List<Track>) = ask(PhoneFiles.askToChange(this, tracks.map { it.address })) {
+        // Goes on when the person looks at something else in the meantime.
+        app.scope.launch {
+            val moved = mutableListOf<String>()
+            var result = Vault.Result.MOVED
+            for (track in tracks) {
+                link.forget(setOf(track.address))
+                result = app.vault.add(track.address) { withContext(Dispatchers.IO) { PhoneFiles.delete(this@MainActivity, listOf(track.address)).isNotEmpty() } }
+                if (result != Vault.Result.MOVED) break
+                moved += track.address
+            }
+            app.correct { track -> track.takeUnless { it.address in moved } }
+            app.videos.refresh()
+            say(
+                getString(
+                    when (result) {
+                        Vault.Result.MOVED -> R.string.private_moved
+                        Vault.Result.NO_SPACE -> R.string.private_no_space
+                        Vault.Result.FAILED -> R.string.private_failed
+                    },
+                ),
+            )
+        }
+    }
+
+    private fun giveBack(tracks: List<Track>) = withOldFiles {
+        app.scope.launch {
+            val all = tracks.all { track ->
+                link.forget(setOf(track.address))
+                app.vault.giveBack(track.id.removePrefix(Track.PRIVATE))
+            }
+            app.videos.refresh()
+            say(getString(if (all) R.string.private_returned else R.string.private_failed))
+        }
+    }
+
+    private fun deletePrivate(tracks: List<Track>) {
+        link.forget(tracks.map { it.address }.toSet())
+        app.scope.launch {
+            tracks.forEach { app.vault.delete(it.id.removePrefix(Track.PRIVATE)) }
+            say(getString(R.string.phone_deleted))
+        }
+    }
+
+    /** Android 9 and older don't let an app put anything into the shared folders before the person agreed. */
+    private fun withOldFiles(then: () -> Unit) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) then() else withFiles(then)
+
+    /** Android asks by itself where it can, and says what happens to the files. */
+    private fun delete(tracks: List<Track>) {
+        if (!PhoneFiles.asksEachTime || tracks.first().isPrivate) {
+            deleting = tracks
+            return
+        }
+        val some = tracks.take(PhoneFiles.MOST).map { it.address }
+        ask(PhoneFiles.askToDelete(this, some)) {
+            gone(some)
+            tracks.drop(PhoneFiles.MOST).takeIf { it.isNotEmpty() }?.let(::delete)
+        }
+    }
+
+    private fun gone(addresses: List<String>) {
+        if (addresses.isEmpty()) return say(getString(R.string.phone_change_failed))
+        val all = addresses.toSet()
+        link.forget(all)
+        app.correct { track -> track.takeUnless { it.address in all } }
+        app.songs.refresh()
+        app.videos.refresh()
+        say(getString(R.string.phone_deleted))
+    }
+
+    private fun ask(question: IntentSender?, then: () -> Unit) {
+        if (question == null) return withFiles(then)
+        allowed = then
+        askForFiles.launch(IntentSenderRequest.Builder(question).build())
+    }
+
+    /** For the versions of Android that allow it once for all files. */
+    private fun withFiles(then: () -> Unit) {
+        if (PhoneFiles.mayChange(this)) return then()
+        allowed = then
+        askToWrite.launch(PhoneFiles.PERMISSION)
+    }
+
+    private fun goOn(yes: Boolean) {
+        val next = allowed
+        allowed = null
+        if (yes) next?.invoke()
+    }
+
+    private fun editTags(track: Track) {
+        lifecycleScope.launch {
+            val tags = Tags.read(this@MainActivity, track.address)
+            // Opens only now, since a sheet that grows while it comes up stays where it was meant to stop.
+            // What Android shows for a song without a title is its file's name.
+            editing = TagsEdit(track, tags?.run { copy(title = title.ifEmpty { track.title }) })
+        }
+    }
+
+    private fun useCover(picture: Uri) {
+        lifecycleScope.launch {
+            val cover = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openInputStream(picture)?.use { it.readBytes() }?.let(SongCovers::square)
+                } catch (e: Exception) {
+                    // It can come from any app, or from a cloud that doesn't answer.
+                    Log.w("MainActivity", "No cover", e)
+                    null
+                }
+            } ?: return@launch say(getString(R.string.phone_change_failed))
+            editing = editing?.copy(cover = cover, picture = BitmapFactory.decodeByteArray(cover, 0, cover.size)?.asImageBitmap())
+        }
+    }
+
+    private fun saveTags(tags: Tags) {
+        val (track, _, cover) = editing ?: return
+        ask(PhoneFiles.askToChange(this, listOf(track.address))) {
+            editing = null
+            lifecycleScope.launch {
+                if (!Tags.write(this@MainActivity, track.address, tags, cover)) return@launch say(getString(R.string.phone_change_failed))
+                Pictures.forget(track.address)
+                app.correct { if (it.address == track.address) it.copy(title = tags.title.trim(), author = tags.artist.trim()) else it }
+                app.songs.refresh()
+                say(getString(R.string.tags_saved))
+            }
+        }
+    }
+
+    private fun useLyrics(file: Uri) {
+        val track = singing ?: return
+        lifecycleScope.launch {
+            val lyrics = withContext(Dispatchers.IO) {
+                try {
+                    // Far more than any song has. Someone may have touched a film.
+                    contentResolver.openInputStream(file)?.use { input -> input.readBytesUpTo(500_000) }?.let(Lyrics::of)
+                } catch (e: Exception) {
+                    Log.w("MainActivity", "No lyrics", e)
+                    null
+                }
+            }
+            if (lyrics != null) app.lyrics.use(track, lyrics)
+            say(getString(if (lyrics != null) R.string.lyrics_used else R.string.lyrics_wrong))
+        }
+    }
+
+    private fun useCaptions(file: Uri) {
+        val track = singing ?: return
+        lifecycleScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                try {
+                    val name = contentResolver.query(file, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                    // The longest films have less than half of that.
+                    contentResolver.openInputStream(file)?.use { input -> input.readBytesUpTo(2_000_000) }?.let { (name ?: getString(R.string.captions)) to it }
+                } catch (e: Exception) {
+                    Log.w("MainActivity", "No subtitles", e)
+                    null
+                }
+            }
+            val used = found != null && app.subtitles.use(track, found.first, found.second)
+            if (used) app.desk?.chooseWords(null)
+            say(getString(if (used) R.string.captions_used else R.string.captions_file_wrong))
+        }
+    }
+
+    /** Keeps the picture that is on the screen right now, as large as the video has it. */
+    private fun savePicture() = withOldFiles {
+        val size = app.player?.videoSize
+        val surface = window.decorView.findSurface()
+        if (size == null || size.width <= 0 || size.height <= 0 || surface == null || !surface.holder.surface.isValid) {
+            say(getString(R.string.frame_failed))
+            return@withOldFiles
+        }
+        val picture = createBitmap((size.width * size.pixelWidthHeightRatio).roundToInt(), size.height)
+        PixelCopy.request(surface, picture, { result ->
+            lifecycleScope.launch {
+                val saved = result == PixelCopy.SUCCESS && withContext(Dispatchers.IO) {
+                    val file = File(cacheDir, "video-hook-${SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())}.jpg")
+                    try {
+                        file.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+                        MediaSaver(this@MainActivity).savePicture(file)
+                        true
+                    } catch (e: Exception) {
+                        Log.w("MainActivity", "Picture not saved", e)
+                        false
+                    } finally {
+                        file.delete()
+                    }
+                }
+                say(getString(if (saved) R.string.frame_saved else R.string.frame_failed))
+            }
+        }, Handler(Looper.getMainLooper()))
+    }
+
+    private fun View.findSurface(): SurfaceView? = when (this) {
+        is SurfaceView -> this
+        is ViewGroup -> children.firstNotNullOfOrNull { it.findSurface() }
+        else -> null
+    }
+
+    private fun filmActions() = FilmActions(
+        onSoundLanguage = { app.desk?.chooseSound(it) },
+        onWords = { app.desk?.chooseWords(it) },
+        onCaptionFile = {
+            singing = link.now.value?.track
+            pickFile { openCaptions.launch(arrayOf("*/*")) }
+        },
+        onCaptionDelay = app.subtitles::delay,
+        onLouder = { app.louder.value = it },
+        onStep = { app.desk?.step(it) },
+        onSavePicture = ::savePicture,
+        onLoopFrom = { app.desk?.loopFrom() },
+        onLoopTo = { app.desk?.loopTo() },
+        onLoopOff = { app.desk?.repeat(null) },
+    )
+
+    /** Null when there is more. */
+    private fun InputStream.readBytesUpTo(most: Int): ByteArray? {
+        val bytes = ByteArrayOutputStream()
+        val part = ByteArray(16_384)
+        while (true) {
+            val count = read(part)
+            if (count < 0) return bytes.toByteArray()
+            bytes.write(part, 0, count)
+            if (bytes.size() > most) return null
+        }
+    }
 
     private fun edit(files: List<Uri>, name: String?) {
         app.player?.pause()
@@ -507,19 +1006,21 @@ class MainActivity : ComponentActivity() {
         onTemplate = { choose(template = it.name) },
         onStyle = { choose(style = it.id) },
         onProject = { startActivity(EditorActivity.open(this, it)) },
-        onRemove = app.projects::remove,
+        onRemove = { app.projects.remove(it, app.movies.jobOf(it)) },
         onForget = app.projects::forget,
         onFavorite = app.projects::toggleFavorite,
     )
 
-    private fun cut(track: Track) {
+    private fun cut(track: Track) = cut(track, sound = false)
+
+    private fun cut(track: Track, sound: Boolean) {
         app.player?.pause()
-        startActivity(CutActivity.intent(this, track).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
+        startActivity(CutActivity.intent(this, track, sound).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
     }
 
     private fun saveBackup(to: Uri) {
-        val backup = Backup(app.playlists.all.value, app.counts.all.value)
         lifecycleScope.launch {
+            val backup = Backup(app.playlists.all.value, app.counts.all.value, texts = app.texts.ready().values.toList())
             val saved = withContext(Dispatchers.IO) {
                 try {
                     val text = backup.save(System.currentTimeMillis()) { if (it.stream) null else app.pageOf(it) }
@@ -536,7 +1037,7 @@ class MainActivity : ComponentActivity() {
 
     private fun restoreBackup(from: Uri) {
         lifecycleScope.launch {
-            val songs = withTimeoutOrNull(10_000) { app.songs.music.first { it != PhoneMusic.Loading } }?.songs.orEmpty()
+            val songs = withTimeoutOrNull(10_000) { app.songs.music.first { it != PhoneMusic.Loading } }?.let { it.songs + it.hidden + it.recordings }.orEmpty()
             val backup = withContext(Dispatchers.IO) {
                 try {
                     contentResolver.openInputStream(from)?.use { it.readBytes().decodeToString() }?.let { text ->
@@ -554,7 +1055,7 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
             fun count(songs: Int) = resources.getQuantityString(R.plurals.songs_count, songs, songs.toString())
-            val added = getString(R.string.backup_restored, count(backup.restore(app.playlists, app.counts)))
+            val added = getString(R.string.backup_restored, count(backup.restore(app.playlists, app.counts, app.texts)))
             say(if (backup.missing == 0) added else "$added ${getString(R.string.backup_missing, count(backup.missing))}")
         }
     }
@@ -579,7 +1080,13 @@ class MainActivity : ComponentActivity() {
             addTo(id, tracks)
             place = MusicPlace(MusicPlace.Kind.LIST, id)
         },
+        onHide = { folder, hidden ->
+            app.songs.hide(folder, hidden)
+            place = null
+            if (hidden) say(getString(R.string.folder_was_hidden))
+        },
         tracks = trackActions(),
+        notes = notesActions(),
     )
 
     private fun addTo(listId: String, tracks: List<Track>) {
@@ -601,6 +1108,7 @@ class MainActivity : ComponentActivity() {
         onOpen = { item -> item.files.firstOrNull()?.let { launch(Files.viewIntent(it)) } },
         onShare = { launch(Files.shareIntent(it.files)) },
         onCut = { cut(Track.of(it, app.thumbs).first()) },
+        onSound = { cut(Track.of(it, app.thumbs).first(), sound = true) },
         onEdit = { item -> edit(item.files.filter { !it.mimeType.startsWith("audio/") }.map { it.uri.toUri() }, item.title) },
         onPause = app::pause,
         onResume = app::resume,
@@ -616,6 +1124,7 @@ class MainActivity : ComponentActivity() {
         onChange = ::change,
         onUpdateApp = ::updateApp,
         onUpdateEngine = app::updateEngine,
+        onForgetSpeech = app.scribe::forget,
         onBackup = {
             val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             pickFile { saveBackup.launch("video-hook-$day.json") }
@@ -654,7 +1163,8 @@ class MainActivity : ComponentActivity() {
             link.stop()
         },
         onSleepAfter = app.sleep::after,
-        onSleepAtEnd = app.sleep::atEndOfSong,
+        onSleepAfterSongs = app.sleep::afterSongs,
+        onSleepAt = app.sleep::at,
         onSleepOff = app.sleep::cancel,
         onSound = app.settings::change,
         onEndless = { change(app.settings.choices.value.copy(endless = it)) },
@@ -663,12 +1173,38 @@ class MainActivity : ComponentActivity() {
         onFloat = { link.now.value?.shape?.let(::float) },
         onCut = ::cut,
         onEdit = { edit(listOf(it.address.toUri()), it.title) },
-        findLyrics = app.lyrics::of,
+        onChoices = ::change,
+        onQueue = {
+            app.queues.remove(it)
+            link.open(it.stopped)
+        },
+        onForgetQueue = app.queues::remove,
+        lyrics = LyricsActions(
+            find = app.lyrics::of,
+            changes = app.lyrics.changes,
+            delay = app.lyrics::delay,
+            onDelay = { track, ms -> app.scope.launch { app.lyrics.delay(track, ms) } },
+            isOwn = app.lyrics::isOwn,
+            onFile = { track ->
+                singing = track
+                pickFile { openLyrics.launch(arrayOf("*/*")) }
+            },
+            onForget = { track -> app.scope.launch { app.lyrics.use(track, null) } },
+        ),
+        film = filmActions(),
+        tv = TvActions(app.television::look, app.television::stopLooking, app.television::choose, app.television::leave),
         position = link::position,
         notices = app.notices,
         volume = Dial(
-            read = { audio.getStreamVolume(AudioManager.STREAM_MUSIC) / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).toFloat() },
-            write = ::changeVolume,
+            read = {
+                val level = audio.getStreamVolume(AudioManager.STREAM_MUSIC) / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).toFloat()
+                if (level < 1f) level else app.louder.value
+            },
+            write = { level ->
+                app.louder.value = level.coerceAtLeast(1f)
+                changeVolume(level.coerceAtMost(1f))
+            },
+            most = 2f,
         ),
         brightness = Dial(
             read = {
@@ -739,11 +1275,15 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val PAGE = "page"
         private const val PLACE = "place"
+        private const val VIDEO_PLACE = "video_place"
+        private const val MOST_WATCHED = 20
         private const val WANTED = "wanted"
+        private const val SINGING = "singing"
         private const val PLAYER = "player"
         private const val FULLSCREEN = "fullscreen"
         private const val ACTION_PLAYER = "app.videohook.PLAYER"
         private const val ACTION_DOWNLOADS = "app.videohook.LIBRARY"
+        private const val ACTION_TEXT = "app.videohook.TEXT"
         private const val ACTION_PLAY = "app.videohook.PLAY"
         private const val ACTION_SHOW = "app.videohook.SHOW"
         private const val MOST_PLAYED = 50
@@ -754,6 +1294,9 @@ class MainActivity : ComponentActivity() {
         fun playerIntent(context: Context): Intent = Intent(context, MainActivity::class.java).setAction(ACTION_PLAYER)
 
         fun downloadsIntent(context: Context): Intent = Intent(context, MainActivity::class.java).setAction(ACTION_DOWNLOADS)
+
+        /** Shows the text of a [recording], or the page where all of them are. */
+        fun textIntent(context: Context, recording: Track?): Intent = Intent(context, MainActivity::class.java).setAction(ACTION_TEXT).putExtra(EXTRA_URL, recording?.address)
 
         /** Shows what is at [url] on the first page. */
         fun showIntent(context: Context, url: String): Intent = Intent(context, MainActivity::class.java).setAction(ACTION_SHOW).putExtra(EXTRA_URL, url)

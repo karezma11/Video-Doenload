@@ -57,11 +57,11 @@ class Editor(project: Project) {
 }
 
 /** What has to be prepared again when it changes. Everything else is only drawn differently. */
-data class Reel(val clips: List<Clip>, val song: Song?, val shape: Shape, val layout: Layout) {
+data class Reel(val clips: List<Clip>, val song: Song?, val sounds: List<Sound>, val shape: Shape, val layout: Layout) {
     companion object {
         fun of(project: Project) = Reel(
-            project.clips.map { it.copy(fill = Fill.CROP, focus = 0f, motion = Motion.NONE, cut = Cut.NONE) },
-            project.song?.copy(title = "", beats = emptyList()), project.shape, project.layout,
+            project.clips.map { it.copy(fill = Fill.CROP, focus = 0f, motion = Motion.NONE, cut = Cut.NONE, dress = Dress.NONE) },
+            project.song?.copy(title = "", beats = emptyList()), project.heard.map { it.copy(title = "") }, project.shape, project.layout,
         )
     }
 }

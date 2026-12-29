@@ -1,8 +1,10 @@
 package app.videohook
 
+import app.videohook.data.Tags
 import app.videohook.data.Lyrics
 import app.videohook.data.LyricsFinder
 import app.videohook.data.LyricsLine
+import app.videohook.data.OwnSubtitles
 import app.videohook.data.SongNames
 import app.videohook.data.Web
 import app.videohook.engine.CaptionTrack
@@ -146,6 +148,14 @@ class WordsTest {
         assertEquals(listOf("https://a/x/1.vtt", "https://b/2.vtt"), Captions.pieces("https://a/x/list.m3u8", "#EXTM3U\n1.vtt\n#EXTINF\nhttps://b/2.vtt\n"))
     }
 
+    private fun <T> eventually(expected: T, actual: () -> T) {
+        val end = System.currentTimeMillis() + 5_000
+        while (actual() != expected && System.currentTimeMillis() < end) Thread.sleep(10)
+        assertEquals(expected, actual())
+    }
+
+    private fun video(name: String) = Track(name, "https://a/$name", true, name, "")
+
     @Test
     fun `a chosen language goes on with the next video`() {
         val asked = mutableListOf<String>()
@@ -155,26 +165,75 @@ class WordsTest {
             CoroutineScope(Job() + Dispatchers.Unconfined),
             ask = { asked += it; listOf(ar, CaptionTrack("en", true, "https://a/en")) },
             read = { if (broken) throw IOException("x") else "1\n00:00:01,000 --> 00:00:02,000\n$it" },
+            own = OwnSubtitles(folder.root),
         )
-        subtitles.follow("one")
+        subtitles.follow(video("one"), "one")
+        Thread.sleep(100)
         assertEquals(emptyList<String>(), asked)
         subtitles.look()
         assertEquals(2, subtitles.state.value.tracks!!.size)
         assertNull(subtitles.state.value.chosen)
         subtitles.choose(ar)
         assertEquals("https://a/ar", subtitles.state.value.cues.single().text)
-        subtitles.follow("two")
-        assertEquals(listOf("one", "two"), asked)
-        assertEquals(ar, subtitles.state.value.chosen)
+        subtitles.follow(video("two"), "two")
+        eventually(listOf("one", "two")) { asked }
+        eventually(ar) { subtitles.state.value.chosen }
         broken = true
         subtitles.choose(ar)
         assertTrue(subtitles.state.value.failed)
         assertNull(subtitles.state.value.chosen)
         subtitles.choose(null)
         assertFalse(subtitles.state.value.failed)
-        subtitles.follow(null)
+        subtitles.follow(null, null)
         assertEquals(Subtitles.State(), subtitles.state.value)
         assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun `a file with subtitles stays with its video, and so does its timing`() = runBlocking {
+        fun subtitles(beside: Pair<String, ByteArray>? = null) =
+            Subtitles(CoroutineScope(Job() + Dispatchers.Unconfined), ask = { emptyList() }, read = { "" }, own = OwnSubtitles(folder.root), beside = { beside })
+        val film = Track("film", "content://film", false, "film", "")
+        val text = "1\n00:00:01,000 --> 00:00:02,000\nصباح الخير".toByteArray(charset("windows-1256"))
+        subtitles().run {
+            follow(film, null)
+            assertFalse(use(film, "holiday.srt", "no subtitles".toByteArray()))
+            assertNull(state.value.file)
+            assertTrue(use(film, "film.srt", text))
+            assertEquals("صباح الخير", state.value.cues.single().text)
+            delay(750)
+        }
+        eventually(750L) { OwnSubtitles(folder.root).of(film)?.delayMs }
+        subtitles("other.srt" to text).run {
+            follow(film, null)
+            eventually("film.srt") { state.value.file }
+            assertEquals(750L, state.value.delayMs)
+            choose(null)
+            assertEquals(emptyList<Cue>(), state.value.cues)
+        }
+        eventually(null) { OwnSubtitles(folder.root).of(film) }
+        // What lies next to the video is found by itself.
+        subtitles("other.srt" to text).run {
+            follow(film, null)
+            eventually("other.srt") { state.value.file }
+        }
+    }
+
+    @Test
+    fun `reads the subtitles that fans draw`() {
+        val script = """
+            [Script Info]
+            Title: x
+            [V4+ Styles]
+            Format: Name, Fontname
+            Style: Default,Arial
+            [Events]
+            Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+            Comment: 0,0:00:00.00,0:00:09.00,Default,,0,0,0,,not shown
+            Dialogue: 0,0:00:03.50,0:00:05.00,Default,,0,0,0,,{\\an8\\i1}Second, with a comma
+            Dialogue: 0,0:00:01.25,0:00:02.00,Default,,0,0,0,,First\\Nin two lines
+        """.trimIndent().replace("\\\\", "\\")
+        assertEquals(listOf(Cue(1_250, 2_000, "First\nin two lines"), Cue(3_500, 5_000, "Second, with a comma")), Captions.read(script))
     }
 
     @Test
@@ -206,5 +265,44 @@ class WordsTest {
         assertEquals(3, similar.to(song, emptySet()).size)
         assertEquals(listOf("Blue Morning The Quiet Hours"), words)
         assertFalse(similar.has(Track("9/0", "content://b", false, "t", "x")))
+    }
+
+    @Test
+    fun `a file can move all of its lines, and can be from an old computer`() {
+        assertEquals(listOf(4_500L, 9_500L), Lyrics.timed("[ar:x]\n[offset:+500]\n[00:05.00]a\n[00:10.00]b").lines.map { it.atMs })
+        val words = "[00:05.00]يا ليل يا عين"
+        assertEquals("يا ليل يا عين", Lyrics.of(words.toByteArray(java.nio.charset.Charset.forName("windows-1256")))!!.lines.single().text)
+        assertEquals("يا ليل يا عين", Lyrics.of(words.toByteArray(Charsets.UTF_16))!!.lines.single().text)
+        assertEquals("يا ليل يا عين", Lyrics.of("\uFEFF$words".toByteArray())!!.lines.single().text)
+        assertFalse(Lyrics.of("يا ليل\nيا عين".toByteArray())!!.isTimed)
+        assertNull(Lyrics.of("\n \n".toByteArray()))
+    }
+
+    @Test
+    fun `the words that the person chose come first, then those in the song`() = runBlocking {
+        var inside: String? = null
+        val finder = LyricsFinder(folder.root, inside = { inside }) { "[]" }
+        val track = Track("1", "content://1", false, "Blue Morning", "The Quiet Hours", seconds = 200)
+        assertNull(finder.of(track))
+        inside = "from the song"
+        assertEquals("from the song", finder.of(track)!!.lines.single().text)
+        finder.use(track, Lyrics.plain("my own"))
+        assertTrue(finder.isOwn(track))
+        assertEquals("my own", LyricsFinder(folder.root, inside = { inside }) { "[]" }.of(track)!!.lines.single().text)
+        finder.use(track, null)
+        assertEquals("from the song", finder.of(track)!!.lines.single().text)
+        assertEquals(2, finder.changes.value)
+        assertEquals(0L, finder.delay(track))
+        finder.delay(track, -750)
+        assertEquals(-750L, finder.delay(track))
+    }
+
+    @Test
+    fun `changing the name of a song keeps what else it says`() {
+        val old = mapOf("TITLE" to arrayOf("Old"), "ARTIST" to arrayOf("A", "B"), "GENRE" to arrayOf("Pop"), "COMPOSER" to arrayOf("C"))
+        val tags = Tags.of(old)
+        assertEquals(Tags("Old", "A، B", genre = "Pop"), tags)
+        val new = tags.copy(title = " New ", genre = "", year = "2026").into(old)
+        assertEquals(mapOf("TITLE" to listOf("New"), "ARTIST" to listOf("A", "B"), "COMPOSER" to listOf("C"), "DATE" to listOf("2026")), new.mapValues { it.value.toList() })
     }
 }

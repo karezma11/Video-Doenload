@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Recordings as text. -->
+<resources>
+    <string name="notes_read">Read as text</string>
+    <string name="notes_has">Has a text</string>
+    <string name="notes_menu">Options for recordings</string>
+    <string name="notes_all">Write all down</string>
+    <string name="notes_left">Left: %1$s</string>
+    <string name="notes_working">Turning speech into text</string>
+    <string name="notes_getting_model">Downloading what is needed to recognize speech</string>
+    <string name="notes_got">%1$s of %2$s</string>
+    <string name="notes_goes_on">It goes on when you leave the app.</string>
+    <string name="notes_waiting">Waiting for its turn</string>
+    <string name="notes_before">Before it: %1$s</string>
+    <string name="notes_stop">Stop</string>
+    <string name="notes_about">Written automatically. There can be mistakes, above all with Egyptian Arabic.</string>
+    <string name="notes_none">This recording has no text yet.</string>
+    <string name="notes_write">Turn into text</string>
+    <string name="notes_silent">No speech was heard in this recording.</string>
+    <string name="notes_failed">Could not turn this recording into text.</string>
+    <string name="notes_copy">Copy the text</string>
+    <string name="notes_copied">The text was copied.</string>
+    <string name="notes_share">Share the text</string>
+    <string name="notes_edit">Edit the text</string>
+    <string name="notes_again">Write it down again</string>
+    <string name="notes_again_ask">A new text replaces this one, and your changes to it are lost.</string>
+    <string name="notes_play_from">Play from \u2066%1$s\u2069</string>
+    <string name="notes_paragraph">Paragraph at \u2066%1$s\u2069</string>
+    <string name="notes_finished">Speech was turned into text</string>
+    <string name="notes_paused">Turning speech into text has stopped</string>
+    <string name="notes_paused_about">The time that Android allows for this in a day is over. Left: %1$s. You can go on from the page of the recordings.</string>
+</resources>

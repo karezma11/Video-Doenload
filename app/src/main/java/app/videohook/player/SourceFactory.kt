@@ -26,6 +26,8 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import app.videohook.engine.Failure
 import app.videohook.engine.StreamPart
 import app.videohook.engine.Streams
+import app.videohook.lan.Lan
+import app.videohook.lan.LanDataSource
 import com.yausername.youtubedl_android.YoutubeDLException
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -39,11 +41,13 @@ class StreamException(message: String) : IOException(message)
 
 /** Opens saved files directly, and finds the real addresses of a page only when its turn comes. */
 @OptIn(UnstableApi::class)
-class SourceFactory(context: Context, private val streams: Streams) : MediaSource.Factory {
+class SourceFactory(context: Context, private val streams: Streams, lan: Lan) : MediaSource.Factory {
     private val files = DefaultMediaSourceFactory(context)
+    private val shared = DefaultMediaSourceFactory(DataSource.Factory { LanDataSource(lan) })
 
     override fun createMediaSource(item: MediaItem): MediaSource =
-        Track.page(item)?.let { PageSource(item, it, streams) } ?: files.createMediaSource(item)
+        Track.page(item)?.let { PageSource(item, it, streams) }
+            ?: (if (item.localConfiguration?.uri?.scheme == Lan.SCHEME) shared else files).createMediaSource(item)
 
     override fun getSupportedTypes(): IntArray = files.supportedTypes
 

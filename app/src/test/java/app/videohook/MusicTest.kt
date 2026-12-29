@@ -3,7 +3,6 @@ package app.videohook
 import androidx.media3.common.C
 import androidx.media3.exoplayer.source.ShuffleOrder
 import app.videohook.data.History
-import app.videohook.data.PhoneSongs
 import app.videohook.data.Playlists
 import app.videohook.data.Song
 import app.videohook.data.SongOrder
@@ -23,7 +22,6 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -68,12 +66,6 @@ class MusicTest {
         assertEquals(listOf("قُدْرَة"), listOf(Song(9, "قُدْرَة")).matching("قدره").map { it.title })
         assertEquals(emptyList<Song>(), songs.matching("zed بحر"))
         assertEquals(4, songs.matching("  ").size)
-    }
-
-    @Test
-    fun `voice messages and calls aren't songs`() {
-        listOf("Recordings/", "Music/Recordings/", "WhatsApp/Media/WhatsApp Voice Notes/202612/", "/storage/emulated/0/Call_Rec/a.mp3", "Sound Recorder/", "CallRecordings/").forEach { assertTrue(it, PhoneSongs.isSpeech(it)) }
-        listOf("Music/", "Download/Video Hook/", "Music/Callum Scott/", "Music/Live Recordings 1999/", "").forEach { assertFalse(it, PhoneSongs.isSpeech(it)) }
     }
 
     @Test

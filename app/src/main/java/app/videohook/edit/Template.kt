@@ -92,7 +92,7 @@ class Template(
         val clips = spread.clips.mapIndexed { index, clip ->
             val slot = slots[index % slots.size]
             clip.copy(
-                pace = if (clip.photo) Pace.EVEN else slot.pace, speed = if (clip.photo) 1f else slot.speed, motion = slot.motion,
+                pace = if (clip.photo) Pace.EVEN else slot.pace, drawn = emptyList(), speed = if (clip.photo) 1f else slot.speed, motion = slot.motion,
                 cut = if (index == 0) Cut.NONE else slot.cut, effect = slot.effect, volume = if (sound || project.song == null && slot.pace == Pace.EVEN && slot.speed == 1f) 1f else 0f,
             ).lasting(slot.ms)
         }

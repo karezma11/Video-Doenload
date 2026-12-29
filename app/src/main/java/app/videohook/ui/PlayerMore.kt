@@ -1,5 +1,6 @@
 package app.videohook.ui
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -7,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +26,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,6 +56,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -63,12 +72,19 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.videohook.R
 import app.videohook.Subtitles
+import app.videohook.data.Choices
+import app.videohook.data.KeptQueue
 import app.videohook.data.Preset
 import app.videohook.data.Sound
 import app.videohook.engine.CaptionTrack
+import app.videohook.player.Choosable
+import app.videohook.player.Crossfade
+import app.videohook.player.Film
 import app.videohook.player.NowPlaying
 import app.videohook.player.SleepPlan
 import app.videohook.player.SleepTimer
+import app.videohook.tv.TvView
+import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -78,14 +94,22 @@ data class PlayerExtras(
     /** What is left of the timer, in milliseconds. */
     val sleepLeft: (SleepPlan) -> Long? = { null },
     val sound: Sound = Sound(),
-    val endless: Boolean = true,
+    val choices: Choices = Choices(),
+    /** What was played before the queue of now. */
+    val queues: List<KeptQueue> = emptyList(),
     val subtitles: Subtitles.State = Subtitles.State(),
+    /** What the file itself has to choose from. */
+    val film: Film = Film(),
+    /** How many times as loud as the file says. */
+    val louder: Float = 1f,
+    /** The TVs around, and the one that plays instead of this phone. */
+    val tv: TvView = TvView(),
     /** Whether this phone can show the video in a small window. */
     val canFloat: Boolean = false,
 )
 
 private enum class Part(val title: Int) {
-    ALL(R.string.more), SLEEP(R.string.sleep), SOUND(R.string.sound), CAPTIONS(R.string.captions), SPEED(R.string.speed_label)
+    ALL(R.string.more), SLEEP(R.string.sleep), SOUND(R.string.sound), AUDIO(R.string.audio_options), LANGUAGE(R.string.sound_language), CAPTIONS(R.string.captions), SPEED(R.string.speed_label)
 }
 
 /** The rarely used settings of the player, so that the screen itself stays quiet. */
@@ -102,6 +126,8 @@ fun MoreSheet(now: NowPlaying, extras: PlayerExtras, actions: PlayerActions, onC
 fun More(now: NowPlaying, extras: PlayerExtras, actions: PlayerActions, onClose: () -> Unit) {
     var part by rememberSaveable { mutableStateOf(Part.ALL) }
     val back = { part = Part.ALL }
+    // What only this phone can do is of no use while a TV plays.
+    val here = extras.tv.on == null
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (part != Part.ALL) {
             Row(Modifier.column().padding(horizontal = 20.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -112,12 +138,24 @@ fun More(now: NowPlaying, extras: PlayerExtras, actions: PlayerActions, onClose:
         when (part) {
             Part.ALL -> {
                 Choice(R.drawable.ic_timer, R.string.sleep, sleepText(extras)) { part = Part.SLEEP }
-                Choice(R.drawable.ic_equalizer, R.string.sound, soundText(extras.sound)) { part = Part.SOUND }
-                Choice(R.drawable.ic_speed, R.string.speed_label, speedText(now.speed)) { part = Part.SPEED }
-                if (extras.subtitles.page != null) {
-                    Choice(R.drawable.ic_captions, R.string.captions, extras.subtitles.chosen?.let { captionText(it) } ?: stringResource(R.string.captions_off)) {
-                        actions.onLookForCaptions()
+                if (here) {
+                    Choice(R.drawable.ic_equalizer, R.string.sound, soundText(extras.sound)) { part = Part.SOUND }
+                    Choice(R.drawable.ic_sliders, R.string.audio_options, audioText(extras)) { part = Part.AUDIO }
+                }
+                if (here && extras.film.sounds.size > 1) {
+                    Choice(R.drawable.ic_voice, R.string.sound_language, extras.film.sounds.run { firstOrNull { it.chosen }?.let { trackText(it, indexOf(it)) } }) { part = Part.LANGUAGE }
+                }
+                if (here) Choice(R.drawable.ic_speed, R.string.speed_label, speedText(now.speed)) { part = Part.SPEED }
+                if (now.shape != null || extras.subtitles.page != null) {
+                    Choice(R.drawable.ic_captions, R.string.captions, captionsText(extras)) {
+                        if (extras.subtitles.page != null) actions.onLookForCaptions()
                         part = Part.CAPTIONS
+                    }
+                }
+                if (here) {
+                    Choice(R.drawable.ic_loop, R.string.loop, if (extras.film.loop == null) null else stringResource(R.string.toggle_on)) {
+                        onClose()
+                        if (extras.film.loop == null) actions.film.onLoopFrom() else actions.film.onLoopOff()
                     }
                 }
                 if (extras.canFloat && now.shape != null) {
@@ -142,7 +180,21 @@ fun More(now: NowPlaying, extras: PlayerExtras, actions: PlayerActions, onClose:
 
             Part.SLEEP -> Sleep(extras.sleep, actions, onClose)
             Part.SOUND -> SoundPart(extras.sound, actions.onSound)
-            Part.CAPTIONS -> CaptionChoices(extras.subtitles, actions, onClose)
+            Part.AUDIO -> {
+                Louder(extras.louder, actions.film.onLouder)
+                AudioOptions(extras.choices, actions.onChoices)
+            }
+
+            Part.LANGUAGE -> Column(Modifier.selectableGroup()) {
+                extras.film.sounds.forEachIndexed { index, sound ->
+                    Option(trackText(sound, index), sound.chosen) {
+                        onClose()
+                        actions.film.onSoundLanguage(sound.id)
+                    }
+                }
+            }
+
+            Part.CAPTIONS -> CaptionChoices(extras, actions, onClose)
             Part.SPEED -> Column(Modifier.selectableGroup()) {
                 speeds.forEach { speed ->
                     Option(speedText(speed), speed == now.speed) {
@@ -205,27 +257,115 @@ private fun sleepText(extras: PlayerExtras): String {
     val rest = left
     return when {
         extras.sleep == null -> stringResource(R.string.toggle_off)
-        rest == null -> stringResource(R.string.sleep_end)
+        extras.sleep is SleepPlan.Songs -> songsLeftText(extras.sleep.left)
+        rest == null -> ""
         else -> stringResource(R.string.sleep_left, "\u2068${timeText(((rest + 999) / 1000).toInt())}\u2069")
     }
 }
 
 @Composable
+private fun songsLeftText(count: Int) =
+    if (count == 1) stringResource(R.string.sleep_end) else LocalResources.current.getQuantityString(R.plurals.sleep_count, count, count.toString())
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun Sleep(plan: SleepPlan?, actions: PlayerActions, onClose: () -> Unit) {
     val resources = LocalResources.current
+    var clock by rememberSaveable { mutableStateOf(false) }
     fun pick(action: () -> Unit) {
         onClose()
         action()
     }
-    SleepTimer.MINUTES.forEach { minutes ->
-        Plain(resources.getQuantityString(R.plurals.minutes_count, minutes, minutes.toString())) { pick { actions.onSleepAfter(minutes) } }
+
+    @Composable
+    fun part(name: Int, chips: @Composable () -> Unit) {
+        Text(
+            stringResource(name), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.column().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+        )
+        FlowRow(Modifier.column().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
     }
-    Plain(stringResource(R.string.sleep_end)) { pick(actions.onSleepAtEnd) }
+    part(R.string.sleep_time) {
+        SleepTimer.MINUTES.forEach { minutes ->
+            Choice(resources.getQuantityString(R.plurals.minutes_count, minutes, minutes.toString()), false) { pick { actions.onSleepAfter(minutes) } }
+        }
+        Choice(stringResource(R.string.sleep_clock), false) { clock = true }
+    }
+    part(R.string.sleep_songs) {
+        SleepTimer.SONGS.forEach { count -> Choice(songsLeftText(count), plan == SleepPlan.Songs(count)) { pick { actions.onSleepAfterSongs(count) } } }
+    }
+    Text(
+        stringResource(R.string.sleep_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.column().padding(horizontal = 20.dp, vertical = 12.dp),
+    )
     if (plan != null) {
         HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
         Plain(stringResource(R.string.sleep_off), strong = true) { pick(actions.onSleepOff) }
     }
+    if (clock) {
+        ClockDialog(onClose = { clock = false }) { hour, minute ->
+            clock = false
+            pick { actions.onSleepAt(hour, minute) }
+        }
+    }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ClockDialog(onClose: () -> Unit, onPick: (hour: Int, minute: Int) -> Unit) {
+    val now = remember { Calendar.getInstance() }
+    val state = rememberTimePickerState(now[Calendar.HOUR_OF_DAY], now[Calendar.MINUTE], is24Hour = DateFormat.is24HourFormat(LocalContext.current))
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.sleep_clock), style = MaterialTheme.typography.titleMedium) },
+        text = { TimePicker(state) },
+        confirmButton = { TextButton(onClick = { onPick(state.hour, state.minute) }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** Which of the options are on, for the line that leads to them. */
+@Composable
+private fun audioText(extras: PlayerExtras): String = listOfNotNull(
+    R.string.crossfade.takeIf { extras.choices.crossfade > 0 }, R.string.even_loudness.takeIf { extras.choices.evenLoudness }, R.string.skip_silence.takeIf { extras.choices.skipSilence },
+).map { stringResource(it) }.plus(listOfNotNull(percentText(extras.louder).takeIf { extras.louder > 1 })).joinToString("، ").ifEmpty { stringResource(R.string.toggle_off) }
+
+/** The marks keep the sign on the right side of the number in Arabic too. */
+private fun percentText(factor: Float) = "\u2066${Math.round(factor * 100)}%\u2069"
+
+@Composable
+private fun Louder(factor: Float, onLouder: (Float) -> Unit) {
+    Column(Modifier.column().padding(horizontal = 20.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(R.string.louder), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.louder_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Row(
+        Modifier.column().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) { LOUDER.forEach { choice -> Choice(percentText(choice), Math.round(factor * 100) == Math.round(choice * 100)) { onLouder(choice) } } }
+}
+
+private val LOUDER = listOf(1f, 1.25f, 1.5f, 1.75f, 2f)
+
+/** How one song follows another, and how loud. The same choices are on the settings page. */
+@Composable
+fun AudioOptions(choices: Choices, onChoices: (Choices) -> Unit) {
+    Column(Modifier.column().padding(horizontal = 20.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(R.string.crossfade), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.crossfade_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Row(
+        Modifier.column().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Crossfade.CHOICES.forEach { seconds -> Choice(crossfadeText(seconds), seconds == choices.crossfade) { onChoices(choices.copy(crossfade = seconds)) } }
+    }
+    SwitchRow(R.string.even_loudness, R.string.even_loudness_hint, choices.evenLoudness, { onChoices(choices.copy(evenLoudness = it)) }, Modifier.column(), sides = 20.dp)
+    SwitchRow(R.string.skip_silence, R.string.skip_silence_hint, choices.skipSilence, { onChoices(choices.copy(skipSilence = it)) }, Modifier.column(), sides = 20.dp)
+}
+
+@Composable
+fun crossfadeText(seconds: Int): String = if (seconds == 0) stringResource(R.string.toggle_off) else stringResource(R.string.seconds_short, seconds.toString())
 
 @Composable
 private fun Plain(text: String, strong: Boolean = false, onClick: () -> Unit) {
@@ -327,36 +467,94 @@ private fun captionText(track: CaptionTrack): String {
     return if (track.machine) stringResource(R.string.captions_machine, name) else name
 }
 
+/** What the file calls a language, or else its place among the others. */
 @Composable
-private fun CaptionChoices(state: Subtitles.State, actions: PlayerActions, onClose: () -> Unit) {
-    val tracks = state.tracks
-    when {
-        tracks == null && state.looking -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp) }
-        tracks == null -> {
-            EmptyText(stringResource(R.string.captions_failed), Modifier.padding(horizontal = 20.dp))
-            Plain(stringResource(R.string.retry), strong = true, onClick = actions.onLookForCaptions)
-        }
+private fun trackText(track: Choosable, index: Int): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val language = track.language?.let { code -> Locale.forLanguageTag(code).getDisplayName(locale).ifBlank { code }.replaceFirstChar { it.titlecase(locale) } }
+    // The names in files are written by anybody.
+    return facts(language, track.name?.takeIf { it != language }, if (track.channels >= 6) "\u20665.1\u2069" else null).ifEmpty { stringResource(R.string.track_unnamed, (index + 1).toString()) }
+}
 
-        tracks.isEmpty() -> EmptyText(stringResource(R.string.captions_none), Modifier.padding(horizontal = 20.dp))
-        else -> Column(Modifier.selectableGroup()) {
-            fun pick(track: CaptionTrack?) {
-                actions.onCaptions(track)
-                if (track == null) onClose()
+@Composable
+private fun captionsText(extras: PlayerExtras): String {
+    val subtitles = extras.subtitles
+    return subtitles.file ?: subtitles.chosen?.let { captionText(it) } ?: extras.film.words.run { firstOrNull { it.chosen }?.let { trackText(it, indexOf(it)) } } ?: stringResource(R.string.captions_off)
+}
+
+/** Subtitles from the video itself, from a file, and from its site. */
+@Composable
+private fun CaptionChoices(extras: PlayerExtras, actions: PlayerActions, onClose: () -> Unit) {
+    val state = extras.subtitles
+    val words = extras.film.words
+    val own = state.chosen == null && state.file == null
+    // Stays open until they are there, since that can fail.
+    var waiting by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.looking) {
+        if (waiting && !state.looking && state.chosen != null && !state.failed) onClose()
+        waiting = state.looking
+    }
+
+    @Composable
+    fun part(name: Int) = SectionTitle(stringResource(name), Modifier.column().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp))
+
+    Column(Modifier.selectableGroup()) {
+        Option(stringResource(R.string.captions_off), own && words.none { it.chosen }) {
+            actions.film.onWords(null)
+            actions.onCaptions(null)
+            onClose()
+        }
+        state.file?.let { Option(it, true) { } }
+        if (words.isNotEmpty()) part(R.string.captions_inside)
+        words.forEachIndexed { index, track ->
+            Option(trackText(track, index), own && track.chosen) {
+                actions.onCaptions(null)
+                actions.film.onWords(track.id)
+                onClose()
             }
-            // Stays open until they are there, since that can fail.
-            var waiting by rememberSaveable { mutableStateOf(false) }
-            LaunchedEffect(state.looking) {
-                if (waiting && !state.looking && state.chosen != null && !state.failed) onClose()
-                waiting = state.looking
+        }
+        if (state.page != null) {
+            val tracks = state.tracks
+            part(R.string.captions_site)
+            when {
+                tracks == null && state.looking -> Box(Modifier.column().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp) }
+                tracks == null -> {
+                    Note(R.string.captions_failed, wrong = true)
+                    Plain(stringResource(R.string.retry), strong = true, onClick = actions.onLookForCaptions)
+                }
+
+                tracks.isEmpty() -> Note(R.string.captions_none)
+                else -> {
+                    if (state.failed) Note(R.string.captions_failed, wrong = true)
+                    tracks.forEach { track ->
+                        Option(captionText(track), track == state.chosen) {
+                            actions.film.onWords(null)
+                            actions.onCaptions(track)
+                        }
+                    }
+                }
             }
-            if (state.failed) {
-                Text(
-                    stringResource(R.string.captions_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-            }
-            Option(stringResource(R.string.captions_off), state.chosen == null) { pick(null) }
-            tracks.forEach { track -> Option(captionText(track), track == state.chosen) { pick(track) } }
         }
     }
+    Plain(stringResource(R.string.captions_file), strong = true) {
+        onClose()
+        actions.film.onCaptionFile()
+    }
+    // What is written into the video itself can't come at any other time.
+    if (state.cues.isNotEmpty()) {
+        Timing(R.string.captions_earlier, R.string.captions_later, state.delayMs, Modifier.column().padding(horizontal = 8.dp), actions.film.onCaptionDelay)
+    }
+    part(R.string.captions_size)
+    Row(
+        Modifier.column().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) { CAPTION_SIZES.forEach { size -> Choice(percentText(size), size == extras.choices.captionSize) { actions.onChoices(extras.choices.copy(captionSize = size)) } } }
 }
+
+private val CAPTION_SIZES = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+
+@Composable
+private fun Note(text: Int, wrong: Boolean = false) = Text(
+    stringResource(text), style = MaterialTheme.typography.bodySmall, color = if (wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier.column().padding(horizontal = 20.dp, vertical = 8.dp),
+)

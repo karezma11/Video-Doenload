@@ -17,13 +17,16 @@ import android.graphics.Typeface
 import android.text.Layout as TextLayout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.util.Log
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withRotation
 import androidx.core.graphics.withScale
 import androidx.core.graphics.withTranslation
+import androidx.core.net.toUri
 import app.videohook.R
+import java.io.IOException
 import java.text.BreakIterator
 import kotlin.math.ceil
 
@@ -223,6 +226,30 @@ class Painter(private val context: Context) {
     }
 
     fun dot(size: Int): Bitmap = createBitmap(size, size).also { Canvas(it).drawCircle(size / 2f, size / 2f, size * 0.46f, filled(Color.WHITE)) }
+
+    /** The picture of a photo or a sticker that lies over a video whose shorter side is [side]. Null when its file is gone. */
+    fun layer(layer: Layer, side: Int): Bitmap? = if (layer.kind == Layer.Kind.STICKER) {
+        sticker(layer.address, (side / 2).coerceAtMost(512))
+    } else {
+        try {
+            Photos.read(context, layer.address.toUri(), side)
+        } catch (e: IOException) {
+            Log.w("Painter", "${layer.address} is gone", e)
+            null
+        }
+    }
+
+    /** One of the phone's own little pictures, as large as [size] allows. */
+    fun sticker(text: String, size: Int): Bitmap = createBitmap(size, size).also { bitmap ->
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            textSize = size * 0.8f
+            textAlign = Paint.Align.CENTER
+            color = Color.WHITE
+        }
+        val wide = paint.measureText(text)
+        if (wide > size) paint.textSize *= size / wide
+        Canvas(bitmap).drawText(text, size / 2f, size / 2f - (paint.ascent() + paint.descent()) / 2, paint)
+    }
 
     /** For lines that are as long as they need to be. */
     fun bar(color: Int): Bitmap = createBitmap(4, 4).also { it.eraseColor(color) }

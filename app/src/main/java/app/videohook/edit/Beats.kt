@@ -13,6 +13,7 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -20,7 +21,7 @@ import kotlinx.coroutines.withContext
 /** Finds the beats of a song, so that pictures can change with them. */
 object Beats {
     /** Each step of the loudness curve is this long. */
-    private const val STEP_MS = 10
+    const val STEP_MS = 10
 
     /** No more of a song than this is listened to. */
     private const val LONGEST_MS = 6 * 60_000L
@@ -102,7 +103,18 @@ object Beats {
     private const val CLEAR = 0.12f
 
     /** How loud the song is, step by step. */
-    private fun loudness(context: Context, address: String, check: () -> Unit): FloatArray {
+    internal fun loudness(context: Context, address: String, check: () -> Unit): FloatArray {
+        val meter = Meter()
+        decode(context, address, 0, LONGEST_MS, check) { sound, format, _ ->
+            meter.set(format)
+            meter.add(sound)
+        }
+        return meter.steps.toFloatArray()
+    }
+
+    /** Gives [use] all that is heard in a file, piece by piece, from a little before [fromMs] to a little after [toMs]. */
+    @Throws(IOException::class)
+    internal fun decode(context: Context, address: String, fromMs: Long, toMs: Long, check: () -> Unit, use: (sound: ByteBuffer, format: MediaFormat, atUs: Long) -> Unit) {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -110,11 +122,14 @@ object Beats {
             val track = (0 until extractor.trackCount).firstOrNull { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
                 ?: throw IOException("No sound in $address")
             extractor.selectTrack(track)
+            if (fromMs > 0) extractor.seekTo(fromMs * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             val format = extractor.getTrackFormat(track)
             codec = MediaCodec.createDecoderByType(checkNotNull(format.getString(MediaFormat.KEY_MIME)))
             codec.configure(format, null, null, 0)
             codec.start()
-            return listen(extractor, codec, check)
+            listen(extractor, codec, toMs, check, use)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IllegalStateException) {
             // This is how a codec says that it can't go on with a file.
             throw IOException("Can't listen to $address", e)
@@ -126,9 +141,9 @@ object Beats {
         }
     }
 
-    private fun listen(extractor: MediaExtractor, codec: MediaCodec, check: () -> Unit): FloatArray {
+    private fun listen(extractor: MediaExtractor, codec: MediaCodec, toMs: Long, check: () -> Unit, use: (ByteBuffer, MediaFormat, Long) -> Unit) {
         val info = MediaCodec.BufferInfo()
-        val meter = Meter()
+        var format = codec.outputFormat
         var fed = false
         while (true) {
             check()
@@ -136,20 +151,20 @@ object Beats {
                 val input = codec.dequeueInputBuffer(WAIT_US)
                 if (input >= 0) {
                     val size = extractor.readSampleData(checkNotNull(codec.getInputBuffer(input)), 0)
-                    fed = size < 0 || extractor.sampleTime > LONGEST_MS * 1000
+                    fed = size < 0 || extractor.sampleTime > toMs * 1000
                     codec.queueInputBuffer(input, 0, if (fed) 0 else size, if (fed) 0 else extractor.sampleTime, if (fed) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
                     extractor.advance()
                 }
             }
             val output = codec.dequeueOutputBuffer(info, WAIT_US)
-            if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) meter.set(codec.outputFormat)
+            if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) format = codec.outputFormat
             if (output < 0) continue
             codec.getOutputBuffer(output)?.let { sound ->
                 sound.position(info.offset).limit(info.offset + info.size)
-                meter.add(sound.order(ByteOrder.nativeOrder()))
+                use(sound.order(ByteOrder.nativeOrder()), format, info.presentationTimeUs)
             }
             codec.releaseOutputBuffer(output, false)
-            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return meter.steps.toFloatArray()
+            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
         }
     }
 

@@ -22,13 +22,29 @@ val androidForTests by tasks.registering(Sync::class) {
 android {
     namespace = "app.videohook"
     compileSdk = 36
+    ndkVersion = "27.3.13750724"
 
     defaultConfig {
         applicationId = "app.videohook"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.6.0"
+        versionCode = 15
+        versionName = "2.0.0"
+        externalNativeBuild {
+            cmake {
+                // Phones of the coming years read memory in larger pages, for which libraries have to be laid out.
+                arguments += listOf("-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
+                targets += "videohook"
+            }
+        }
+    }
+
+    // Writes down speech and cleans sound. README.md tells where its parts come from.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     signingConfigs {
@@ -87,6 +103,8 @@ android {
             all {
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
                 it.systemProperty("roborazzi.test.record", "true")
+                // The TV of the tests talks in secret with the app, for which Android's own code looks into Java's.
+                it.jvmArgs("--add-opens=java.base/java.net=ALL-UNNAMED")
                 it.dependsOn(androidForTests)
                 it.systemProperty("robolectric.offline", "true")
                 it.systemProperty("robolectric.dependency.dir", androidForTests.get().destinationDir.path)
@@ -119,11 +137,18 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
+    implementation(libs.media3.exoplayer.dash)
+    implementation(libs.media3.exoplayer.rtsp)
+    implementation(libs.media3.inspector)
     implementation(libs.media3.session)
     implementation(libs.media3.transformer)
     implementation(libs.media3.ui.compose)
     implementation(libs.youtubedl.library)
     implementation(libs.youtubedl.ffmpeg)
+    implementation(libs.taglib)
+    implementation(libs.jcifs)
+    implementation(libs.bouncycastle)
+    implementation(libs.litert)
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)

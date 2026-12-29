@@ -4,12 +4,13 @@ import app.videohook.player.Track
 import org.json.JSONException
 import org.json.JSONObject
 
-/** Playlists, favorites and play counts in one file, to keep somewhere else or take to another phone. */
+/** Playlists, favorites, play counts and the texts of recordings in one file, to keep somewhere else or take to another phone. */
 data class Backup(
     val playlists: List<Playlist>,
     val counts: List<Played>,
     /** Songs of the playlists that this phone doesn't have. */
     val missing: Int = 0,
+    val texts: List<Transcript> = emptyList(),
 ) {
     /** [pageOf] tells where a downloaded file came from, which still works when the file is gone. */
     fun save(now: Long, pageOf: (Track) -> String?): String {
@@ -18,6 +19,7 @@ data class Backup(
             .put("app", APP).put("version", 1).put("at", now)
             .put("playlists", playlists.toJsonArray { list -> list.toJson().put("tracks", list.tracks.toJsonArray { it.toJson().withPage(it) }) })
             .put("counts", counts.toJsonArray { it.toJson().withPage(it.track) })
+            .put("texts", texts.toJsonArray(Transcript::toJson))
             .toString(1)
     }
 
@@ -25,13 +27,14 @@ data class Backup(
      * Adds everything to what is there, and takes nothing away. Tells how many songs came into the
      * playlists.
      */
-    fun restore(playlists: Playlists, counts: PlayCounts): Int {
+    fun restore(playlists: Playlists, counts: PlayCounts, texts: Transcripts): Int {
         val before = playlists.all.value.sumOf { it.tracks.size }
         for (list in this.playlists) {
             val same = playlists[list.id] ?: playlists.all.value.firstOrNull { it.id != Playlists.FAVORITES && it.name == list.name }
             if (same == null) playlists.create(list.name, list.tracks) else playlists.add(same.id, list.tracks)
         }
         counts.restore(this.counts)
+        texts.restore(this.texts)
         return playlists.all.value.sumOf { it.tracks.size } - before
     }
 
@@ -66,13 +69,16 @@ data class Backup(
                     track(from)?.let { Played(it, from.optInt("times", 1), from.optLong("lastAt")) }
                 },
                 missing = lists.sumOf { it.optJSONArray("tracks")?.length() ?: 0 } - playlists.sumOf { it.tracks.size },
+                texts = json.optJSONArray("texts").mapObjects(Transcript::fromJson).mapNotNull { text -> here(text.track)?.let { text.copy(track = it) } },
             )
         }
 
         /** The song on this phone that [track] stands for: the same one, or one with the same names and length. */
         fun find(track: Track, songs: List<Song>): Track? {
             fun isSame(song: Song) = plain(song.title) == plain(track.title) && plain(song.artist.orEmpty()) == plain(track.author)
-            songs.firstOrNull { it.address == track.address && isSame(it) }?.let { return it.track }
+            // The title of a recording is made up here, and can change.
+            fun isSameRecording(song: Song) = song.recording != null && track.isRecording && song.seconds == track.seconds
+            songs.firstOrNull { it.address == track.address && (isSame(it) || isSameRecording(it)) }?.let { return it.track }
             return songs.firstOrNull { isSame(it) && kotlin.math.abs(it.seconds - (track.seconds ?: it.seconds)) <= 2 }?.track
         }
     }

@@ -49,6 +49,10 @@ class JsonFile(file: File, private val scope: CoroutineScope) {
         }
     }
 
+    fun delete() {
+        scope.launch(writer) { synchronized(storage) { storage.delete() } }
+    }
+
     private companion object {
         const val TAG = "JsonFile"
     }

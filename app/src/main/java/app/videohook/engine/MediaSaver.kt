@@ -34,6 +34,12 @@ class MediaSaver(private val context: Context, private val place: Place = Place.
         return saved
     }
 
+    /** Puts a picture where the gallery finds it. */
+    @Throws(IOException::class)
+    fun savePicture(file: File): SavedFile = Environment.DIRECTORY_PICTURES.let {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveToMediaStore(file, it) else saveToFolder(file, it)
+    }
+
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
     private fun saveToMediaStore(file: File, directory: String): SavedFile {
         val resolver = context.contentResolver
@@ -47,6 +53,7 @@ class MediaSaver(private val context: Context, private val place: Place = Place.
         }
         val collection = when (directory) {
             Environment.DIRECTORY_MOVIES -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            Environment.DIRECTORY_PICTURES -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             Environment.DIRECTORY_MUSIC, Environment.DIRECTORY_RINGTONES -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
             else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
         }

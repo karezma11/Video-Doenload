@@ -30,6 +30,16 @@ data class Choices(
     val skipAds: Boolean = true,
     /** Leaving the app keeps a video on the screen, in a small window. */
     val floating: Boolean = true,
+    /** For how many seconds the end of a song and the beginning of the next sound together. */
+    val crossfade: Int = 0,
+    /** Plays quiet and loud songs equally loud. */
+    val evenLoudness: Boolean = false,
+    /** Jumps over the silent parts of songs and recordings. */
+    val skipSilence: Boolean = false,
+    /** Shows the words that are sung right now under the buttons of the player. */
+    val lyricsLine: Boolean = false,
+    /** How large subtitles are, next to their usual size. */
+    val captionSize: Float = 1f,
 )
 
 /** What the person chose on the settings page. */
@@ -46,12 +56,27 @@ class Settings(context: Context) {
             endless = prefs.getBoolean(ENDLESS, true),
             skipAds = prefs.getBoolean(SKIP_ADS, true),
             floating = prefs.getBoolean(FLOATING, true),
+            crossfade = prefs.getInt(CROSSFADE, 0),
+            evenLoudness = prefs.getBoolean(EVEN_LOUDNESS, false),
+            skipSilence = prefs.getBoolean(SKIP_SILENCE, false),
+            lyricsLine = prefs.getBoolean(LYRICS_LINE, false),
+            captionSize = prefs.getFloat(CAPTION_SIZE, 1f),
         ),
     )
     val choices: StateFlow<Choices> = _choices.asStateFlow()
 
     private val _sound = MutableStateFlow(Sound.restore(prefs.getString(SOUND, null)))
     val sound: StateFlow<Sound> = _sound.asStateFlow()
+
+    /** People listen to messages faster than to songs, and want that the next time too. */
+    var recordingSpeed: Float
+        get() = prefs.getFloat(RECORDING_SPEED, 1f)
+        set(value) = prefs.edit { putFloat(RECORDING_SPEED, value) }
+
+    /** How large edited videos were saved the last time. */
+    var movieQuality: String?
+        get() = prefs.getString(MOVIE_QUALITY, null)
+        set(value) = prefs.edit { putString(MOVIE_QUALITY, value) }
 
     fun change(sound: Sound) {
         _sound.value = sound
@@ -70,6 +95,11 @@ class Settings(context: Context) {
             putBoolean(ENDLESS, choices.endless)
             putBoolean(SKIP_ADS, choices.skipAds)
             putBoolean(FLOATING, choices.floating)
+            putInt(CROSSFADE, choices.crossfade)
+            putBoolean(EVEN_LOUDNESS, choices.evenLoudness)
+            putBoolean(SKIP_SILENCE, choices.skipSilence)
+            putBoolean(LYRICS_LINE, choices.lyricsLine)
+            putFloat(CAPTION_SIZE, choices.captionSize)
         }
     }
 
@@ -83,6 +113,13 @@ class Settings(context: Context) {
         private const val ENDLESS = "endless"
         private const val SKIP_ADS = "skip_ads"
         private const val FLOATING = "floating"
+        private const val CROSSFADE = "crossfade"
+        private const val EVEN_LOUDNESS = "even_loudness"
+        private const val SKIP_SILENCE = "skip_silence"
+        private const val LYRICS_LINE = "lyrics_line"
+        private const val CAPTION_SIZE = "caption_size"
+        private const val RECORDING_SPEED = "recording_speed"
+        private const val MOVIE_QUALITY = "movie_quality"
         private const val SOUND = "sound"
 
         private fun prefs(context: Context) = context.getSharedPreferences("choices", Context.MODE_PRIVATE)

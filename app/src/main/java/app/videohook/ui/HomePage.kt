@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -98,6 +99,7 @@ class HomeActions(
     val onRefresh: () -> Unit = {},
     val onFavorites: () -> Unit = {},
     val onMusic: () -> Unit = {},
+    val onSettings: () -> Unit = {},
     val tracks: TrackActions = TrackActions(),
 )
 
@@ -121,11 +123,10 @@ fun HomePage(text: String, find: Find, usual: Format, start: HomeStart, marks: M
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "name") {
-            Text(
-                stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.column().padding(top = 4.dp).semantics { heading() },
-            )
+            Row(Modifier.column(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+                Action(R.drawable.ic_settings, R.string.page_settings, Modifier.offset(x = 12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant, onClick = actions.onSettings)
+            }
         }
         item(key = "field") { Field(text, actions) }
         when (find) {
@@ -203,7 +204,7 @@ private fun LazyListScope.start(start: HomeStart, marks: Marks, actions: HomeAct
         }
     }
     if (start.recent.isNotEmpty()) {
-        shelf("recent", start.recent.take(RECENT), marks, actions, 116.dp, 1f) { Heading(stringResource(R.string.recent)) }
+        shelf("recent", start.recent.take(RECENT), marks, actions.tracks, 116.dp, 1f) { Heading(stringResource(R.string.recent)) }
     } else {
         item(key = "hint") {
             Text(
@@ -225,7 +226,7 @@ private fun LazyListScope.start(start: HomeStart, marks: Marks, actions: HomeAct
         }
     }
     shelves.forEachIndexed { index, shelf ->
-        shelf("shelf $index", shelf.tracks, marks, actions, 212.dp, 16f / 9f) {
+        shelf("shelf $index", shelf.tracks, marks, actions.tracks, 212.dp, 16f / 9f) {
             Text(
                 shelfText(shelf),
                 style = MaterialTheme.typography.labelLarge.anyScript(),
@@ -265,34 +266,10 @@ private fun shelfText(shelf: Shelf): String = when (shelf.reason) {
 }
 
 @Composable
-private fun RowScope.Shortcut(icon: Int, name: Int, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
-        Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(painterResource(icon), contentDescription = null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(stringResource(name), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun Heading(text: String, end: @Composable () -> Unit = {}) {
+fun Heading(text: String, end: @Composable () -> Unit = {}) {
     Row(Modifier.column().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
         end()
-    }
-}
-
-/** Songs side by side. The last one that fits is cut off, which shows that there are more. */
-private fun LazyListScope.shelf(
-    key: String, tracks: List<Track>, marks: Marks, actions: HomeActions, width: Dp, shape: Float, title: @Composable () -> Unit,
-) = item(key = key) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        title()
-        LazyRow(Modifier.bleed(), contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsIndexed(tracks, key = { _, track -> track.key }) { index, track ->
-                TrackCard(track, marks, actions.tracks, width, shape) { actions.tracks.onPlay(tracks, index, null) }
-            }
-        }
     }
 }
 
@@ -566,4 +543,4 @@ private fun LazyListScope.listed(listing: Listing, usual: Format, picked: List<S
 }
 
 @Composable
-private fun videosText(count: Int): String = LocalResources.current.getQuantityString(R.plurals.videos_count, count, count.toString())
+fun videosText(count: Int): String = LocalResources.current.getQuantityString(R.plurals.videos_count, count, count.toString())

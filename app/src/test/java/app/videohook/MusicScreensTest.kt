@@ -1,10 +1,22 @@
 package app.videohook
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTextReplacement
+import app.videohook.data.KeptQueue
+import app.videohook.data.Stopped
+import app.videohook.data.Tags
+import app.videohook.ui.AutoLists
+import app.videohook.ui.CleanUp
+import app.videohook.ui.QueueSheet
+import app.videohook.ui.TagsEdit
+import app.videohook.ui.TagsForm
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
@@ -25,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import app.videohook.data.PhoneMusic
 import app.videohook.data.Playlist
 import app.videohook.data.Playlists
+import app.videohook.data.Recording
 import app.videohook.data.Song
 import app.videohook.engine.Format
 import app.videohook.player.NowPlaying
@@ -60,7 +73,13 @@ class MusicScreensTest : ScreenTest() {
         Song(5, "Blue Morning", "The Quiet Hours", "Early", 3, 241, 70),
         Song(6, "Slow Train", "The Quiet Hours", "Early", 3, 198, 71),
     )
-    private val phone = PhoneMusic.Ready(songs)
+    private val recordings = listOf(
+        Song(11, "24 ديسمبر، 8:15 م", "تسجيل من واتساب", seconds = 34, recording = Recording.WHATSAPP),
+        Song(12, "Call with Mona", "مكالمة مسجّلة", seconds = 412, recording = Recording.CALL),
+        Song(13, "23 ديسمبر، 11:02 ص", "تسجيل من واتساب", seconds = 128, recording = Recording.WHATSAPP),
+        Song(14, "محاضرة الأحد", "تسجيل صوتي", seconds = 3_720, recording = Recording.VOICE),
+    )
+    private val phone = PhoneMusic.Ready(songs, recordings)
 
     private fun video(id: String, title: String, author: String, picture: String?, seconds: Int = 230) =
         "https://www.youtube.com/watch?v=$id".let { Track(it, it, true, title, author, picture, seconds) }
@@ -81,6 +100,7 @@ class MusicScreensTest : ScreenTest() {
             Playlist("new", "للمذاكرة", emptyList()),
         )
     }
+    private val auto by lazy { AutoLists(listOf(songs[2].track, videos[2], songs[0].track), songs.take(3).map { it.track }, songs.takeLast(2).map { it.track }) }
     private val marks = Marks(songs[2].track.key, setOf(songs[0].track.key))
     private val now = NowPlaying(songs[2].track, playing = true, positionMs = 92_000, durationMs = 305_000, hasNext = true, hasPrevious = true)
     private val done = mutableListOf<Any>()
@@ -91,7 +111,7 @@ class MusicScreensTest : ScreenTest() {
     )
 
     private fun music(place: MusicPlace? = null, dark: Boolean = false, phone: PhoneMusic = this.phone, actions: MusicActions = MusicActions(tracks = tracks)) =
-        show(Page.MUSIC, dark, now) { MusicPage(phone, lists, recent, listOf(songs[2].track, videos[2], songs[0].track), marks, place, it, actions) }
+        show(Page.MUSIC, dark, now) { MusicPage(phone, lists, recent, auto, marks, place, it, actions) }
 
     private fun home(start: HomeStart, dark: Boolean = false, actions: HomeActions = HomeActions(tracks = tracks), now: NowPlaying? = null) =
         show(Page.HOME, dark, now) { HomePage("", Find.Nothing, Format.VIDEO_BEST, start, marks, it, actions) }
@@ -323,7 +343,7 @@ class MusicScreensTest : ScreenTest() {
         capture("queue")
         compose.onNodeWithText("مساء الخير").performClick()
         compose.onAllNodesWithContentDescription("إزالة من قائمة الانتظار").onLast().performClick()
-        compose.onNodeWithText("إضافة إلى قائمة تشغيل").performClick()
+        compose.onNodeWithContentDescription("إضافة إلى قائمة تشغيل").performClick()
         assertEquals(listOf<Any>("jump 3", "remove 6", "add 7"), done)
     }
 
@@ -333,5 +353,156 @@ class MusicScreensTest : ScreenTest() {
         compose.onNodeWithContentDescription("التالي").performClick()
         compose.onAllNodesWithText("على ضفاف النيل").onFirst().performClick()
         assertEquals(listOf<Any>("next", "open"), done)
+    }
+
+    @Test
+    fun `recordings have a place of their own, and play alone`() {
+        val moved = mutableListOf<Track>()
+        music(actions = MusicActions(tracks = TrackActions(onPlay = { list, start, _ -> done += list.size to list[start].title }, onMove = { moved += it })))
+        compose.onAllNodesWithText("Call with Mona").assertCountEquals(0)
+        compose.onNodeWithText("التسجيلات").performClick()
+        capture("music-recordings")
+        compose.onAllNodesWithText("على ضفاف النيل").assertCountEquals(1) // Only what is playing, at the bottom.
+        compose.onNodeWithText("المكالمات").performClick()
+        compose.onNodeWithText("تسجيل واحد").assertIsDisplayed()
+        compose.onAllNodesWithText("محاضرة الأحد").assertCountEquals(0)
+        compose.onNodeWithText("Call with Mona").performClick()
+        assertEquals(listOf<Any>(1 to "Call with Mona"), done)
+        compose.onAllNodesWithContentDescription("المزيد").onFirst().performClick()
+        compose.onNodeWithText("نقل إلى الأغاني").performClick()
+        assertEquals(listOf(recordings[1].track), moved)
+    }
+
+    @Test
+    fun `a search finds recordings after the songs`() {
+        music()
+        compose.onNodeWithContentDescription("البحث في الموسيقى").performClick()
+        compose.onNodeWithContentDescription("البحث في الموسيقى").performTextInput("mona")
+        compose.onNodeWithText("Call with Mona").assertIsDisplayed()
+        compose.onNodeWithText("التسجيلات").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a phone without recordings says what would be there`() {
+        music(phone = PhoneMusic.Ready(songs))
+        compose.onNodeWithText("التسجيلات").performClick()
+        compose.onNodeWithText("لا توجد تسجيلات", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a recording has no lyrics`() {
+        compose.setContent { HookTheme(false) { PlayerScreen(now.copy(track = recordings[0].track), false, emptyFlow(), false, PlayerActions()) { Box(it) } } }
+        capture("player-recording")
+        compose.onAllNodesWithContentDescription("كلمات الأغنية").assertCountEquals(0)
+    }
+
+    private val inFolders = PhoneMusic.Ready(
+        songs.mapIndexed { index, song -> song.copy(folder = "/storage/emulated/0/" + if (index < 4) "Music/عربي" else "Download") },
+        recordings.map { it.copy(bytes = it.seconds * 8_000L, addedAt = 1_798_000_000L - it.id * 3_000_000) },
+        listOf(Song(21, "Notification", folder = "/storage/emulated/0/Ringtones")),
+    )
+
+    @Test
+    fun `folders can be opened and hidden, and the hidden ones come last`() {
+        val actions = MusicActions(onOpen = { done += it!!.key }, onHide = { folder, hidden -> done += folder to hidden })
+        music(phone = inFolders, actions = actions)
+        compose.onNodeWithText("المجلدات").performClick()
+        capture("music-folders")
+        compose.onNodeWithText("المجلدات المخفية").assertIsDisplayed()
+        compose.onNodeWithText("عربي").performClick()
+        assertEquals(listOf<Any>("/storage/emulated/0/Music/عربي"), done)
+    }
+
+    @Test
+    fun `an open folder can be hidden`() {
+        music(MusicPlace(MusicPlace.Kind.FOLDER, "/storage/emulated/0/Download"), phone = inFolders, actions = MusicActions(onHide = { folder, hidden -> done += folder to hidden }))
+        compose.onNodeWithText("Slow Train").assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("المزيد").onFirst().performClick()
+        compose.onNodeWithText("إخفاء المجلد").performClick()
+        assertEquals(listOf<Any>("/storage/emulated/0/Download" to true), done)
+    }
+
+    @Test
+    fun `holding a song marks it, and then many can be deleted together`() {
+        val gone = mutableListOf<String>()
+        music(actions = MusicActions(tracks = TrackActions(onDelete = { list -> gone += list.map { it.title } }, onPlay = { _, _, _ -> done += "play" })))
+        compose.onNodeWithText("مساء الخير").performTouchInput { longClick() }
+        compose.onNodeWithText("Blue Morning").performClick()
+        compose.onNodeWithText("المحدد: 2").assertIsDisplayed()
+        capture("music-selection")
+        compose.onNodeWithContentDescription("تحديد الكل").performClick()
+        compose.onNodeWithText("المحدد: 6").assertIsDisplayed()
+        compose.onNodeWithContentDescription("تحديد الكل").performClick()
+        compose.onNodeWithText("Blue Morning").performClick()
+        compose.onAllNodesWithContentDescription("المزيد").onLast().performClick()
+        compose.onNodeWithText("حذف من الهاتف").performClick()
+        assertEquals(listOf("Blue Morning"), gone)
+        compose.onAllNodesWithText("المحدد", substring = true).assertCountEquals(0)
+        assertEquals(emptyList<Any>(), done)
+    }
+
+    @Test
+    fun `marked songs of a playlist can be taken out of it`() {
+        music(MusicPlace(MusicPlace.Kind.LIST, "road"), actions = MusicActions(onRemove = { list, key -> done += list to key }))
+        compose.onNodeWithText("Blue Morning").performTouchInput { longClick() }
+        compose.onNodeWithText("رحلة إلى الشمال").performClick()
+        compose.onAllNodesWithContentDescription("المزيد").onLast().performClick()
+        compose.onNodeWithText("إزالة من القائمة").performClick()
+        assertEquals(listOf<Any>("road" to songs[4].track.key, "road" to songs[1].track.key), done)
+    }
+
+    @Test
+    fun `old messages are found by their age, and deleted at once`() {
+        val gone = mutableListOf<String>()
+        val now = 1_798_000_000_000
+        compose.setContent {
+            HookTheme { Surface(color = MaterialTheme.colorScheme.background) { CleanUp(inFolders.recordings.filter { it.recording == Recording.WHATSAPP } + Song(15, "28 ديسمبر", seconds = 9, bytes = 72_000, addedAt = now / 1000), PaddingValues(20.dp), { gone += it.map { song -> song.title } }, {}, now) } }
+        }
+        compose.onNodeWithText("أقدم من سنة").performClick()
+        capture("music-clean")
+        compose.onNodeWithText("28 ديسمبر").assertDoesNotExist()
+        compose.onNodeWithText("23 ديسمبر، 11:02 ص").performClick()
+        compose.onNodeWithText("حذف تسجيل واحد", substring = true).performClick()
+        assertEquals(listOf("24 ديسمبر، 8:15 م"), gone)
+    }
+
+    @Test
+    fun `recordings can be named, and the name taken away`() {
+        val named = mutableListOf<Any>()
+        music(
+            phone = PhoneMusic.Ready(songs, listOf(recordings[0].copy(title = "موعد الطبيب", artist = "24 ديسمبر، 8:15 م", isNamed = true))),
+            actions = MusicActions(tracks = TrackActions(onName = { track, name -> named += track.address to name })),
+        )
+        compose.onNodeWithText("التسجيلات").performClick()
+        compose.onAllNodesWithContentDescription("المزيد").onFirst().performClick()
+        capture("recording-menu")
+        compose.onNodeWithText("إزالة الاسم").performClick()
+        assertEquals(listOf<Any>(recordings[0].address to ""), named)
+    }
+
+    @Test
+    fun `the tags of a song are changed in one place`() {
+        var saved: Tags? = null
+        compose.setContent {
+            HookTheme { Surface { TagsForm(TagsEdit(songs[1].track, Tags("أغنية المطر", "فرقة النهر", "مواسم", "تراث", "2019")), {}, { saved = it }) } }
+        }
+        capture("tags")
+        compose.onNodeWithText("حفظ").assertIsNotEnabled()
+        compose.onNodeWithText("2019").performTextReplacement("2020")
+        compose.onNodeWithText("حفظ").performClick()
+        assertEquals(Tags("أغنية المطر", "فرقة النهر", "مواسم", "تراث", "2020"), saved)
+    }
+
+    @Test
+    fun `a queue from before goes on where it was`() {
+        val kept = KeptQueue(System.currentTimeMillis() - 7_200_000, Stopped(songs.map { it.track }, 3, 40_000))
+        compose.setContent {
+            HookTheme { Surface(color = MaterialTheme.colorScheme.surface) { QueueSheet(listOf(Queued(0, songs[0].track)), listOf(kept), now, PlayerActions(onQueue = { done += it.stopped.index }), true, { done += "close" }) } }
+        }
+        compose.onNodeWithContentDescription("القوائم السابقة").performClick()
+        capture("queues")
+        compose.onNodeWithText("4 من 6", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("مساء الخير").performClick()
+        assertEquals(listOf<Any>("close", 3), done)
     }
 }

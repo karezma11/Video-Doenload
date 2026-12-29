@@ -20,7 +20,7 @@ env:
 jobs:
   publish:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,6 +76,8 @@ jobs:
         if: env.VERSION != ''
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
+          # The NDK is already here, but only newer versions of CMake.
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.3.13750724" "cmake;3.22.1" > /dev/null
           # A library server that is busy (429) or down for a moment gets two minutes and not three seconds.
           ./gradlew --no-daemon -Dorg.gradle.internal.repository.max.tentatives=8 \
             -Dorg.gradle.internal.repository.initial.backoff=1000 :app:testDebugUnitTest :app:assembleRelease

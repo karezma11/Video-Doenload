@@ -3,8 +3,6 @@ package app.videohook.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,16 +43,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -66,17 +58,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.videohook.R
-import app.videohook.edit.Painter
 import app.videohook.edit.Project
 import app.videohook.edit.Style
 import app.videohook.edit.Template
-import app.videohook.edit.Words
-import app.videohook.edit.snapped
 
 enum class Tool(val icon: Int, val title: Int) {
     TEMPLATES(R.drawable.ic_template, R.string.tool_templates),
     CLIP(R.drawable.ic_cut, R.string.tool_clip),
     WORDS(R.drawable.ic_text, R.string.tool_words),
+    LAYERS(R.drawable.ic_layers, R.string.tool_layers),
     SOUND(R.drawable.ic_note, R.string.tool_sound),
     CUT(R.drawable.ic_change, R.string.tool_cut),
     LOOK(R.drawable.ic_looks, R.string.tool_look),
@@ -92,8 +82,14 @@ data class EditorState(
     val project: Project,
     /** The clip that is shown, and that the tools change. */
     val clip: Int = 0,
-    /** The words that are being changed. */
+    /** The words that are being changed, or [Project.SPEECH]. */
     val words: Int? = null,
+    /** What lies over the clips and is being changed. */
+    val layer: Int? = null,
+    /** The sound that is being changed. Without one it is the song. */
+    val sound: Int? = null,
+    /** How loud it is right now, while someone speaks over the video. */
+    val recording: Float? = null,
     val tool: Tool = Tool.TEMPLATES,
     val playing: Boolean = false,
     val canUndo: Boolean = false,
@@ -102,10 +98,15 @@ data class EditorState(
     val busy: Int? = null,
     /** How much of the video is ready, while it is being saved. */
     val saving: Float? = null,
-    /** The video that was just saved. */
+    /** How much of what is said has been written down, while that goes on. */
+    val writing: Float? = null,
+    /** The video was just saved, or the moving picture with [gif]. */
     val saved: Boolean = false,
+    val gif: Boolean = false,
     /** The preview can't go on. */
     val broken: Boolean = false,
+    /** Another video is being saved, for which the preview waits. */
+    val held: Boolean = false,
 )
 
 class EditorScreenActions(
@@ -114,6 +115,8 @@ class EditorScreenActions(
     val onRedo: () -> Unit = {},
     val onSave: () -> Unit = {},
     val onStop: () -> Unit = {},
+    /** Leaves the editor while the video is still being saved. */
+    val onLeave: () -> Unit = {},
     val onShare: () -> Unit = {},
     val onDone: () -> Unit = {},
     val onRetry: () -> Unit = {},
@@ -122,12 +125,35 @@ class EditorScreenActions(
     val onTool: (Tool) -> Unit = {},
     val onClip: (Int) -> Unit = {},
     val onWords: (Int?) -> Unit = {},
+    /** Writes down what is said. */
+    val onSpeech: () -> Unit = {},
+    val onStopSpeech: () -> Unit = {},
+    val onLayer: (Int?) -> Unit = {},
+    val onAddLayer: () -> Unit = {},
+    val onSticker: () -> Unit = {},
+    /** Looks for the color behind someone in the layer at this place, so that it can't be seen any longer. */
+    val onScreen: (Int) -> Unit = {},
+    /** Lays the clip over the others. */
+    val onLift: () -> Unit = {},
+    /** Puts something else behind the person in the clip. */
+    val onBehind: () -> Unit = {},
+    /** Crops the layer at this place, or the clip without one. */
+    val onCrop: (layer: Int?) -> Unit = {},
+    val onSound: (Int?) -> Unit = {},
+    val onNoise: () -> Unit = {},
+    /** Begins to record, or ends that. */
+    val onRecord: () -> Unit = {},
+    val onSoundOfVideo: () -> Unit = {},
+    val onOtherSound: () -> Unit = {},
+    val onUnmix: () -> Unit = {},
     /** Changes with the same topic that follow each other are taken back together. */
     val onChange: (topic: Any?, change: (Project) -> Project) -> Unit = { _, _ -> },
     /** Shows what a change does, from a little before the clip that it is about. */
     val onShow: () -> Unit = {},
     val onSettle: () -> Unit = {},
     val onSplit: () -> Unit = {},
+    /** Looks for the moments of the clip when nobody speaks. */
+    val onSilences: () -> Unit = {},
     val onAdd: () -> Unit = {},
     val onReplace: () -> Unit = {},
     val onTemplate: (Template?) -> Unit = {},
@@ -151,8 +177,10 @@ fun EditorScreen(state: EditorState, styles: List<Style>, position: () -> Long, 
                 Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.aspectRatio(project.shape.ratio).background(Color.Black)) {
                         preview(Modifier.fillMaxSize())
-                        Touch(state, actions)
-                        if (state.broken) {
+                        Touch(state, position, actions)
+                        if (state.held) {
+                            Text(stringResource(R.string.editor_still_saving), Modifier.align(Alignment.Center).padding(16.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                        } else if (state.broken) {
                             Column(Modifier.align(Alignment.Center).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(stringResource(R.string.editor_broken), color = Color.White, style = MaterialTheme.typography.bodyMedium)
                                 TextButton(onClick = actions.onRetry) { Text(stringResource(R.string.retry), color = Color.White) }
@@ -166,17 +194,18 @@ fun EditorScreen(state: EditorState, styles: List<Style>, position: () -> Long, 
                     Strip(state, actions)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Box(Modifier.height(panel).widthIn(max = 640.dp).fillMaxWidth()) { Panel(state, styles, favorites, actions) }
+                Box(Modifier.height(panel).widthIn(max = 640.dp).fillMaxWidth()) { Panel(state, styles, favorites, position, actions) }
                 if (!typing) Tools(state.tool, actions.onTool)
             }
         }
     }
-    if (state.saving != null) Saving(state.saving, actions.onStop)
+    if (state.saving != null) Saving(state.saving, state.gif, actions)
+    if (state.writing != null) WritingDialog(state.writing, actions.onStopSpeech)
     if (state.saved) {
         AlertDialog(
             onDismissRequest = actions.onDone,
-            title = { Text(stringResource(R.string.editor_saved), style = MaterialTheme.typography.titleMedium) },
-            text = { Text(stringResource(R.string.editor_saved_about), style = MaterialTheme.typography.bodyMedium) },
+            title = { Text(stringResource(if (state.gif) R.string.editor_saved_gif else R.string.editor_saved), style = MaterialTheme.typography.titleMedium) },
+            text = { Text(stringResource(if (state.gif) R.string.editor_saved_gif_about else R.string.editor_saved_about), style = MaterialTheme.typography.bodyMedium) },
             confirmButton = { TextButton(onClick = actions.onShare) { Text(stringResource(R.string.share)) } },
             dismissButton = { TextButton(onClick = actions.onDone) { Text(stringResource(R.string.editor_done)) } },
         )
@@ -194,56 +223,11 @@ private fun TopRow(state: EditorState, actions: EditorScreenActions) {
             Action(R.drawable.ic_redo, R.string.redo, enabled = state.canRedo, onClick = actions.onRedo)
         }
         Spacer(Modifier.width(6.dp))
-        Button(onClick = actions.onSave, enabled = state.project.clips.isNotEmpty() && state.busy == null, shape = RoundedCornerShape(14.dp)) {
+        Button(onClick = actions.onSave, enabled = state.project.clips.isNotEmpty() && state.busy == null && state.recording == null, shape = RoundedCornerShape(14.dp)) {
             Text(stringResource(R.string.save), style = MaterialTheme.typography.titleSmall)
         }
     }
 }
-
-/** Plays and stops with a tap. Words are moved with a finger, or chosen with a tap. */
-@Composable
-private fun Touch(state: EditorState, actions: EditorScreenActions) {
-    val current by rememberUpdatedState(state)
-    val chosen = state.words?.let(state.project.words::getOrNull)
-    BoxWithConstraints(
-        Modifier.fillMaxSize()
-            .pointerInput(Unit) { detectTapGestures { if (!current.broken) actions.onToggle() } }
-            .pointerInput(state.words, state.tool) {
-                if (state.words == null || state.tool != Tool.WORDS) return@pointerInput
-                // Counted without the pull to the middle, or a slow finger would never get away from there.
-                var x = 0f
-                var y = 0f
-                detectDragGestures(
-                    onDragStart = { current.words?.let(current.project.words::getOrNull)?.let { x = it.x; y = it.y } },
-                    onDragEnd = actions.onSettle,
-                ) { change, by ->
-                    change.consume()
-                    x += by.x / size.width
-                    y += by.y / size.height
-                    actions.onChange("move") { project -> project.withWords(current.words) { it.copy(x = snapped(x), y = snapped(y)) } }
-                }
-            },
-    ) {
-        if (chosen != null && state.tool == Tool.WORDS) {
-            // The words themselves follow a moment later. This shows at once where they will be.
-            val line = MaterialTheme.colorScheme.tertiary
-            val context = LocalContext.current
-            val painter = remember { Painter(context) }
-            val (wide, high) = with(LocalDensity.current) {
-                val width = maxWidth.roundToPx()
-                val height = maxHeight.roundToPx()
-                remember(chosen.copy(x = 0f, y = 0f), width, height) { painter.size(chosen, width, height) }.run { first.toDp() to second.toDp() }
-            }
-            Box(
-                Modifier.align(Alignment.TopStart)
-                    .physicalOffset { maxWidthPx, maxHeightPx, w, h -> (chosen.x * maxWidthPx - w / 2f).toInt() to (chosen.y * maxHeightPx - h / 2f).toInt() }
-                    .size(wide, high).border(1.5.dp, line.copy(alpha = 0.9f), RoundedCornerShape(8.dp)),
-            )
-        }
-    }
-}
-
-internal fun Project.withWords(index: Int?, change: (Words) -> Words): Project = copy(words = words.mapIndexed { at, words -> if (at == index) change(words) else words })
 
 @Composable
 private fun PlayRow(state: EditorState, position: () -> Long, actions: EditorScreenActions) {
@@ -338,16 +322,17 @@ private fun Waiting(text: Int) {
 }
 
 @Composable
-private fun Saving(done: Float, onStop: () -> Unit) {
+private fun Saving(done: Float, gif: Boolean, actions: EditorScreenActions) {
     AlertDialog(
         onDismissRequest = {},
-        title = { Text(stringResource(R.string.editor_saving), style = MaterialTheme.typography.titleMedium) },
+        title = { Text(stringResource(if (gif) R.string.editor_saving_gif else R.string.editor_saving), style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 LineProgress(done, Modifier.fillMaxWidth())
                 Text(stringResource(R.string.editor_saving_about), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(onClick = onStop) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = { TextButton(onClick = actions.onLeave) { Text(stringResource(R.string.editor_background)) } },
+        dismissButton = { TextButton(onClick = actions.onStop) { Text(stringResource(R.string.cancel)) } },
     )
 }

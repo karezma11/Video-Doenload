@@ -47,6 +47,8 @@ import app.videohook.data.ThemeChoice
 import app.videohook.engine.EngineStatus
 import app.videohook.engine.Format
 import app.videohook.engine.Kind
+import app.videohook.player.Crossfade
+import app.videohook.speech.Scribe
 import app.videohook.update.UpdateState
 
 class SettingsActions(
@@ -55,9 +57,11 @@ class SettingsActions(
     val onUpdateEngine: () -> Unit = {},
     val onBackup: () -> Unit = {},
     val onRestore: () -> Unit = {},
+    /** Deletes what is needed to write speech down. */
+    val onForgetSpeech: () -> Unit = {},
 )
 
-private enum class Question { QUALITY, AT_ONCE, PLACE, THEME, LANGUAGE }
+private enum class Question { QUALITY, AT_ONCE, PLACE, CROSSFADE, THEME, LANGUAGE, SPEECH }
 
 @Composable
 fun SettingsPage(
@@ -67,6 +71,8 @@ fun SettingsPage(
     busyDownloading: Boolean,
     padding: PaddingValues,
     actions: SettingsActions,
+    /** Whether speech can be written down, which takes a lot of room. */
+    speech: Boolean = false,
 ) {
     val resources = LocalResources.current
     var question by rememberSaveable { mutableStateOf<Question?>(null) }
@@ -90,6 +96,12 @@ fun SettingsPage(
             Setting(R.string.settings_place, stringResource(placeText(choices.place))) { question = Question.PLACE }
         }
         Group(R.string.settings_player) {
+            Setting(R.string.crossfade, crossfadeText(choices.crossfade)) { question = Question.CROSSFADE }
+            Line()
+            SwitchRow(R.string.even_loudness, R.string.even_loudness_hint, choices.evenLoudness, { actions.onChange(choices.copy(evenLoudness = it)) })
+            Line()
+            SwitchRow(R.string.skip_silence, R.string.skip_silence_hint, choices.skipSilence, { actions.onChange(choices.copy(skipSilence = it)) })
+            Line()
             SwitchRow(R.string.endless, R.string.endless_hint, choices.endless, { actions.onChange(choices.copy(endless = it)) })
             Line()
             SwitchRow(R.string.settings_skip_ads, R.string.settings_skip_ads_hint, choices.skipAds, { actions.onChange(choices.copy(skipAds = it)) })
@@ -105,6 +117,9 @@ fun SettingsPage(
             Setting(R.string.backup_save, "", onClick = actions.onBackup)
             Line()
             Setting(R.string.backup_restore, "", onClick = actions.onRestore)
+        }
+        if (speech) {
+            Group(R.string.speech_model_title) { Setting(R.string.speech_model_forget, sizeText(resources, Scribe.SMALL_SIZE)) { question = Question.SPEECH } }
         }
         Group(R.string.settings_updates) {
             Setting(R.string.settings_app, appText(update), enabled = update.step != UpdateState.Step.CHECKING, onClick = actions.onUpdateApp)
@@ -127,6 +142,10 @@ fun SettingsPage(
             actions.onChange(choices.copy(place = it))
         }
 
+        Question.CROSSFADE -> Ask(R.string.crossfade, Crossfade.CHOICES, choices.crossfade, { crossfadeText(it) }, close) {
+            actions.onChange(choices.copy(crossfade = it))
+        }
+
         Question.THEME -> Ask(R.string.settings_theme, ThemeChoice.entries, choices.theme, { resources.getString(themeText(it)) }, close) {
             actions.onChange(choices.copy(theme = it))
         }
@@ -134,6 +153,19 @@ fun SettingsPage(
         Question.LANGUAGE -> Ask(R.string.settings_language, LanguageChoice.entries, choices.language, { languageText(it) }, close) {
             actions.onChange(choices.copy(language = it))
         }
+
+        Question.SPEECH -> AlertDialog(
+            onDismissRequest = close,
+            title = { Text(stringResource(R.string.speech_model_forget), style = MaterialTheme.typography.titleMedium) },
+            text = { Text(stringResource(R.string.speech_model_forget_about, sizeText(resources, Scribe.SIZE)), style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = {
+                TextButton(onClick = {
+                    close()
+                    actions.onForgetSpeech()
+                }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
+        )
 
         null -> Unit
     }

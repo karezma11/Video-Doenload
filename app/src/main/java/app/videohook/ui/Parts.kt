@@ -8,11 +8,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,7 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -66,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import app.videohook.R
+import app.videohook.data.PhoneVideos
 import app.videohook.data.SongCovers
 import app.videohook.data.Thumbs
 import app.videohook.data.Web
@@ -78,7 +81,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** Pictures from sites and from the app's own files, kept while there is room. */
-private object Pictures {
+internal object Pictures {
     private val cache = object : LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.asAndroidBitmap().byteCount
     }
@@ -95,6 +98,13 @@ private object Pictures {
 
     private fun isCover(source: String) = source.startsWith("content:")
 
+    /** The song has another cover now. */
+    fun forget(source: String) {
+        without -= source
+        cache.remove(name(source, large = true))
+        cache.remove(name(source, large = false))
+    }
+
     fun cached(source: String?, large: Boolean): ImageBitmap? = source?.let { cache.get(name(it, large)) }
 
     suspend fun load(context: Context, source: String, large: Boolean): ImageBitmap? = withContext(if (isCover(source)) covers else Dispatchers.IO) {
@@ -102,7 +112,7 @@ private object Pictures {
         ensureActive()
         try {
             val image = when {
-                isCover(source) -> SongCovers.load(context, source, if (large) 640 else 168)
+                isCover(source) -> SongCovers.load(context, source, if (large) 640 else if (PhoneVideos.isVideo(source)) 320 else 168)
                 source.startsWith("http") -> Thumbs.decode(Web.read(source))
                 else -> Thumbs.decode(File(source.toUri().path!!).readBytes())
             }
@@ -191,8 +201,17 @@ fun TextStyle.anyScript(): TextStyle = copy(
     textAlign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left,
 )
 
-/** Several facts in one line. The marks around each keep Arabic and Latin ones from trading places. */
-fun facts(vararg parts: String?): String = parts.filterNot { it.isNullOrBlank() }.joinToString(" · ") { "\u2068$it\u2069" }
+/**
+ * Several facts in one line. The marks around each keep Arabic and Latin ones from trading places. The marks at the start hold nothing:
+ * without them, Android puts the number of "4 songs" in Arabic on the wrong side when something Latin comes first.
+ */
+fun facts(vararg parts: String?): String {
+    val shown = parts.filterNotNull().filter { it.isNotBlank() }
+    return shown.joinToString(" · ", if (shown.size > 1) "\u2067\u200F\u2069" else "") {
+        // One that already has a direction stays as it is. Within another pair of marks, Android turns around what comes next.
+        if (it.startsWith('\u2066')) it else "\u2068$it\u2069"
+    }
+}
 
 /** Keeps lines readable on tablets and in landscape. */
 fun Modifier.column() = widthIn(max = 640.dp).fillMaxWidth()
@@ -200,7 +219,8 @@ fun Modifier.column() = widthIn(max = 640.dp).fillMaxWidth()
 /** Lets a row that runs sideways reach the edges of the screen, past the [margin] of the page. */
 fun Modifier.bleed(margin: Dp = 20.dp) = layout { measurable, constraints ->
     val extra = margin.roundToPx() * 2
-    val content = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth + extra))
+    // All of the width, or a page would put a row with little in it into its middle.
+    val content = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + extra, maxWidth = constraints.maxWidth + extra))
     layout(content.width - extra, content.height) { content.place(-extra / 2, 0) }
 }
 
@@ -248,20 +268,27 @@ fun PageTitle(title: String, searchLabel: Int, words: String?, onWords: (String?
 
 @Composable
 fun Tabs(names: List<Int>, selected: Int, onTab: (Int) -> Unit) {
-    SecondaryTabRow(
-        selectedTabIndex = selected,
-        modifier = Modifier.column(),
-        containerColor = Color.Transparent,
-        divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
-    ) {
-        names.forEachIndexed { index, name ->
-            Tab(
-                selected = index == selected,
-                onClick = { onTab(index) },
-                selectedContentColor = MaterialTheme.colorScheme.onSurface,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                text = { Text(stringResource(name), style = MaterialTheme.typography.labelLarge, maxLines = 1) },
-            )
+    BoxWithConstraints(Modifier.column()) {
+        // They share the width evenly, and only scroll where the letters are too large for that.
+        SecondaryScrollableTabRow(
+            selectedTabIndex = selected,
+            containerColor = Color.Transparent,
+            edgePadding = 0.dp,
+            minTabWidth = maxWidth / names.size,
+            divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
+        ) {
+            names.forEachIndexed { index, name ->
+                Tab(
+                    selected = index == selected,
+                    onClick = { onTab(index) },
+                    selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    Box(Modifier.height(48.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                        Text(stringResource(name), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    }
+                }
+            }
         }
     }
 }

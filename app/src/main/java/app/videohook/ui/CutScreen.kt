@@ -61,16 +61,21 @@ data class CutState(
     val playing: Boolean = false,
     /** Width divided by height, or null when there is only sound. */
     val shape: Float? = null,
+    /** Only what is heard in a video. */
+    val soundOnly: Boolean = false,
     /** How much of the clip is ready, while it is being saved. */
     val saving: Float? = null,
     /** The file can't be opened. */
     val broken: Boolean = false,
-)
+) {
+    val isWhole get() = fromMs == 0L && toMs == lengthMs
+}
 
 class CutActions(
     val onBack: () -> Unit = {},
     val onToggle: () -> Unit = {},
     val onRange: (fromMs: Long, toMs: Long) -> Unit = { _, _ -> },
+    val onSoundOnly: (Boolean) -> Unit = {},
     val onSave: () -> Unit = {},
     val onRingtone: () -> Unit = {},
     val onStop: () -> Unit = {},
@@ -148,10 +153,14 @@ private fun Chooser(state: CutState, actions: CutActions) {
     }
     Edge(R.string.cut_start, state.fromMs, state.positionMs, ready) { actions.onRange(it, state.toMs) }
     Edge(R.string.cut_end, state.toMs, state.positionMs, ready) { actions.onRange(state.fromMs, it) }
-    Text(
-        stringResource(R.string.cut_length, "\u2068${preciseText(state.toMs - state.fromMs)}\u2069"),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 10.dp),
-    )
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(R.string.cut_length, "\u2068${preciseText(state.toMs - state.fromMs)}\u2069"), Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (ready && !state.isWhole) TextButton(onClick = { actions.onRange(0, state.lengthMs) }) { Text(stringResource(R.string.cut_whole)) }
+    }
+    if (state.shape != null) SwitchRow(R.string.cut_sound_only, null, state.soundOnly, actions.onSoundOnly, sides = 0.dp)
     Row(Modifier.padding(bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         WideButton(R.drawable.ic_cut, R.string.cut_save, strong = true) { if (ready) actions.onSave() }
         WideButton(R.drawable.ic_ringtone, R.string.cut_ringtone, strong = false) { if (ready) actions.onRingtone() }
