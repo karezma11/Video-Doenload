@@ -24,7 +24,7 @@ class SavingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val app get() = application as HookApp
     private var watch: Job? = null
-    private var wakeLock: PowerManager.WakeLock? = null
+    private val wakeLock by lazy { getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "videohook:movie").apply { setReferenceCounted(false) } }
 
     /** The number of the last order to start. */
     private var latest = 0
@@ -49,7 +49,7 @@ class SavingService : Service() {
     private fun notification() = app.movies.work.value.let { Notifications.movie(this, it?.name.orEmpty(), it?.done ?: 0f, it?.gif == true) }
 
     private suspend fun watch() {
-        wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "videohook:movie").apply { acquire(TimeUnit.HOURS.toMillis(3)) }
+        wakeLock.acquire(TimeUnit.HOURS.toMillis(3))
         while (true) {
             val work = app.movies.work.value
             if (work == null || work.isOver) {
@@ -64,6 +64,7 @@ class SavingService : Service() {
             // Android drops updates that come faster than a few in a second.
             delay(700)
         }
+        wakeLock.release()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         // Unless the next video has been ordered by now.
         stopSelf(latest)
@@ -76,7 +77,7 @@ class SavingService : Service() {
     }
 
     override fun onDestroy() {
-        wakeLock?.takeIf { it.isHeld }?.release()
+        if (wakeLock.isHeld) wakeLock.release()
         scope.cancel()
         super.onDestroy()
     }

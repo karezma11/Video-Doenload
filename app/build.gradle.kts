@@ -28,8 +28,8 @@ android {
         applicationId = "app.videohook"
         minSdk = 24
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.9.0"
+        versionCode = 15
+        versionName = "2.0.0"
         externalNativeBuild {
             cmake {
                 // Phones of the coming years read memory in larger pages, for which libraries have to be laid out.

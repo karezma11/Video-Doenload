@@ -48,6 +48,7 @@ import app.videohook.engine.EngineStatus
 import app.videohook.engine.Format
 import app.videohook.engine.Kind
 import app.videohook.player.Crossfade
+import app.videohook.speech.Scribe
 import app.videohook.update.UpdateState
 
 class SettingsActions(
@@ -56,9 +57,11 @@ class SettingsActions(
     val onUpdateEngine: () -> Unit = {},
     val onBackup: () -> Unit = {},
     val onRestore: () -> Unit = {},
+    /** Deletes what is needed to write speech down. */
+    val onForgetSpeech: () -> Unit = {},
 )
 
-private enum class Question { QUALITY, AT_ONCE, PLACE, CROSSFADE, THEME, LANGUAGE }
+private enum class Question { QUALITY, AT_ONCE, PLACE, CROSSFADE, THEME, LANGUAGE, SPEECH }
 
 @Composable
 fun SettingsPage(
@@ -68,6 +71,8 @@ fun SettingsPage(
     busyDownloading: Boolean,
     padding: PaddingValues,
     actions: SettingsActions,
+    /** Whether speech can be written down, which takes a lot of room. */
+    speech: Boolean = false,
 ) {
     val resources = LocalResources.current
     var question by rememberSaveable { mutableStateOf<Question?>(null) }
@@ -113,6 +118,9 @@ fun SettingsPage(
             Line()
             Setting(R.string.backup_restore, "", onClick = actions.onRestore)
         }
+        if (speech) {
+            Group(R.string.speech_model_title) { Setting(R.string.speech_model_forget, sizeText(resources, Scribe.SMALL_SIZE)) { question = Question.SPEECH } }
+        }
         Group(R.string.settings_updates) {
             Setting(R.string.settings_app, appText(update), enabled = update.step != UpdateState.Step.CHECKING, onClick = actions.onUpdateApp)
             Line()
@@ -145,6 +153,19 @@ fun SettingsPage(
         Question.LANGUAGE -> Ask(R.string.settings_language, LanguageChoice.entries, choices.language, { languageText(it) }, close) {
             actions.onChange(choices.copy(language = it))
         }
+
+        Question.SPEECH -> AlertDialog(
+            onDismissRequest = close,
+            title = { Text(stringResource(R.string.speech_model_forget), style = MaterialTheme.typography.titleMedium) },
+            text = { Text(stringResource(R.string.speech_model_forget_about, sizeText(resources, Scribe.SIZE)), style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = {
+                TextButton(onClick = {
+                    close()
+                    actions.onForgetSpeech()
+                }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
+        )
 
         null -> Unit
     }

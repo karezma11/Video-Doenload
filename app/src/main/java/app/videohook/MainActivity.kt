@@ -584,7 +584,8 @@ class MainActivity : ComponentActivity() {
             Page.SETTINGS -> {
                 val engine by app.engine.status.collectAsStateWithLifecycle()
                 val update by app.updater.state.collectAsStateWithLifecycle()
-                SettingsPage(choices, engine, update, busyDownloading = items.any { it.isActive }, padding, remember { settingsActions() })
+                val speechModel by app.scribe.model.collectAsStateWithLifecycle()
+                SettingsPage(choices, engine, update, busyDownloading = items.any { it.isActive }, padding, remember { settingsActions() }, speech = speechModel == Scribe.Model.Ready)
             }
         }
     }
@@ -1123,6 +1124,7 @@ class MainActivity : ComponentActivity() {
         onChange = ::change,
         onUpdateApp = ::updateApp,
         onUpdateEngine = app::updateEngine,
+        onForgetSpeech = app.scribe::forget,
         onBackup = {
             val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             pickFile { saveBackup.launch("video-hook-$day.json") }

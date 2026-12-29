@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import app.videohook.data.Choices
@@ -207,6 +208,22 @@ class ScreensTest : ScreenTest() {
 
     private fun settings(dark: Boolean = false, choices: Choices = Choices(format = Format.VIDEO_720), onChange: (Choices) -> Unit = {}) = show(Page.SETTINGS, dark) {
         SettingsPage(choices, EngineStatus(version = "2026.12.12"), UpdateState(step = UpdateState.Step.CURRENT), false, it, SettingsActions(onChange = onChange))
+    }
+
+    @Test
+    fun `what writes speech down can be deleted when it is there`() {
+        var forgotten = 0
+        show(Page.SETTINGS) { SettingsPage(Choices(), EngineStatus(version = "2026.12.12"), UpdateState(), false, it, SettingsActions(onForgetSpeech = { forgotten++ }), speech = true) }
+        // Further down, or it would end up behind the bar.
+        compose.onNodeWithText("محرك التنزيل").performScrollTo()
+        capture("settings-speech")
+        compose.onNodeWithText("حذف ملف كتابة الكلام").performClick()
+        capture("settings-speech-ask")
+        compose.onNodeWithText("إلغاء").performClick()
+        assertEquals(0, forgotten)
+        compose.onNodeWithText("حذف ملف كتابة الكلام").performClick()
+        compose.onNodeWithText("حذف الملف").performClick()
+        assertEquals(1, forgotten)
     }
 
     @Test

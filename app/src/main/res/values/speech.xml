@@ -25,4 +25,5 @@
     <string name="speech_model_coming">%1$s is here. The download goes on when this is closed.</string>
     <string name="speech_model_failed">The file could not be downloaded. Check the connection and try again. The download goes on from where it stopped.</string>
     <string name="speech_model_forget">Delete the file for writing down speech</string>
+    <string name="speech_model_forget_about">You can download it again when you need it, %1$s.</string>
 </resources>

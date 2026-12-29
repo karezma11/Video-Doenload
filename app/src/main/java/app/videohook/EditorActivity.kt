@@ -227,7 +227,7 @@ class EditorActivity : ComponentActivity() {
 
             Sheet.Model -> {
                 val model by app.scribe.model.collectAsStateWithLifecycle()
-                SpeechModelSheet(model, onFetch = app.scribe::fetch, onStop = app.scribe::stopFetching, onDismiss = { sheet = null })
+                SpeechModelSheet(model, onFetch = app::fetchModel, onStop = app.scribe::stopFetching, onDismiss = { sheet = null })
                 LaunchedEffect(model) { if (model == Scribe.Model.Ready) writeSpeech() }
             }
 

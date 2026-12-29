@@ -38,6 +38,8 @@ internal class Ear(private val context: Context, private val address: String, pr
             throw IOException("Can't listen to $address", e)
         } catch (e: IllegalArgumentException) {
             throw IOException("Can't listen to $address", e)
+        } catch (e: SecurityException) {
+            throw IOException("Not allowed to read $address", e)
         } finally {
             codec?.release()
             extractor.release()

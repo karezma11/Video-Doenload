@@ -25,4 +25,5 @@
     <string name="speech_model_coming">نُزّل \u2066%1$s\u2069، ويستمر التنزيل بعد إغلاق هذه النافذة.</string>
     <string name="speech_model_failed">تعذّر تنزيل الملف. تحقّق من الاتصال ثم أعد المحاولة، وسيستكمل التنزيل من حيث توقف.</string>
     <string name="speech_model_forget">حذف ملف كتابة الكلام</string>
+    <string name="speech_model_forget_about">يمكن تنزيله من جديد عند الحاجة، وحجمه \u2068%1$s\u2069.</string>
 </resources>
