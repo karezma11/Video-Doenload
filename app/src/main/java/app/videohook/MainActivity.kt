@@ -603,11 +603,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun editTags(track: Track) {
-        editing = TagsEdit(track)
         lifecycleScope.launch {
             val tags = Tags.read(this@MainActivity, track.address)
-            // What Android shows for a song without any is its file's name.
-            editing = editing?.takeIf { it.track == track }?.copy(tags = tags?.run { copy(title = title.ifEmpty { track.title }) }, unreadable = tags == null)
+            // Opens only now, since a sheet that grows while it comes up stays where it was meant to stop.
+            // What Android shows for a song without a title is its file's name.
+            editing = TagsEdit(track, tags?.run { copy(title = title.ifEmpty { track.title }) })
         }
     }
 
@@ -627,7 +627,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveTags(tags: Tags) {
-        val (track, _, _, cover) = editing ?: return
+        val (track, _, cover) = editing ?: return
         ask(PhoneFiles.askToChange(this, track.address)) {
             editing = null
             lifecycleScope.launch {

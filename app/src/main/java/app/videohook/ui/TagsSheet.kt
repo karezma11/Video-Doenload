@@ -1,7 +1,6 @@
 package app.videohook.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -44,9 +42,8 @@ import app.videohook.player.Track
 /** What [track] says about itself while the person changes it. */
 data class TagsEdit(
     val track: Track,
-    /** Null until they are read. */
-    val tags: Tags? = null,
-    val unreadable: Boolean = false,
+    /** Null for a file that can't be read. */
+    val tags: Tags?,
     /** A new cover, as a file and as what is shown. */
     val cover: ByteArray? = null,
     val picture: ImageBitmap? = null,
@@ -67,12 +64,8 @@ fun TagsForm(edit: TagsEdit, onCover: () -> Unit, onSave: (Tags) -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(stringResource(R.string.tags_edit), style = MaterialTheme.typography.titleMedium, modifier = Modifier.column().semantics { heading() })
-        if (edit.unreadable) {
-            EmptyText(stringResource(R.string.tags_unreadable))
-            return@Column
-        }
         if (edit.tags == null) {
-            Box(Modifier.padding(40.dp)) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp) }
+            EmptyText(stringResource(R.string.tags_unreadable))
             return@Column
         }
         var tags by remember { mutableStateOf(edit.tags) }

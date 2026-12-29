@@ -218,7 +218,9 @@ class MemoryTest {
         repeat(12) { queues.keep(Stopped(listOf(song("a$it"), song("b$it")))) }
         assertEquals(10, queues.all.value.size)
         queues.keep(first)
-        eventually(first) { Queues(file, scope).all.value.firstOrNull()?.stopped }
+        // Someone else who opens the file while it is being written would throw that away.
+        eventually(true) { file.exists() && file.readText().let { "42000" in it && "a11" in it } }
+        assertEquals(first, Queues(file, scope).all.value.first().stopped)
         queues.remove(queues.all.value.first())
         assertEquals("a11", queues.all.value.first().track.title)
     }
