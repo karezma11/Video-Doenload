@@ -5,12 +5,17 @@ import app.videohook.data.PlayCounts
 import app.videohook.data.Played
 import app.videohook.data.Playlist
 import app.videohook.data.Playlists
+import app.videohook.data.Recording
 import app.videohook.data.Song
+import app.videohook.data.Transcript
+import app.videohook.data.Transcripts
 import app.videohook.player.Track
+import app.videohook.speech.Heard
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -36,6 +41,7 @@ class BackupTest {
 
     private fun playlists() = Playlists(File(folder.newFolder(), "p.json"), scope)
     private fun counts() = PlayCounts(File(folder.newFolder(), "c.json"), scope)
+    private fun texts() = Transcripts(folder.newFolder(), scope).also { runBlocking { it.ready() } }
 
     @Test
     fun `everything comes back on another phone, and nothing is lost there`() {
@@ -52,14 +58,27 @@ class BackupTest {
         val counts = counts()
         playlists.toggleFavorite(here[1].track)
         playlists.create("Road", listOf(stream))
-        assertEquals(4, back.restore(playlists, counts))
+        val texts = texts()
+        assertEquals(4, back.restore(playlists, counts, texts))
         assertEquals(setOf(here[1].track.key, here[0].track.key, stream.key), playlists[Playlists.FAVORITES]!!.tracks.map { it.key }.toSet())
         val road = playlists.all.value.single { it.name == "Road" }
         assertEquals(setOf(stream.key, here[1].track.key, "https://vimeo.com/1"), road.tracks.map { it.key }.toSet())
         assertEquals(true, road.tracks.single { it.title == "Rain" }.stream)
         assertEquals(listOf("Blue Morning" to 4), counts.all.value.map { it.track.title to it.times })
         // A second time changes nothing.
-        assertEquals(0, back.restore(playlists, counts))
+        assertEquals(0, back.restore(playlists, counts, texts))
+    }
+
+    @Test
+    fun `the texts of recordings come back, but not over those that are there`() {
+        val messages = List(3) { Song(it + 1L, "${it + 1} December", "WhatsApp", seconds = 30 + it, recording = Recording.WHATSAPP) }
+        fun said(recording: Song, word: String) = Transcript(recording.track, listOf(Heard(word, 200, 900)), edited = true)
+        val old = Backup(emptyList(), emptyList(), texts = listOf(said(messages[0].copy(id = 71), "one"), said(messages[1].copy(id = 72), "two"), said(messages[2].copy(id = 73, seconds = 90), "gone")))
+        val back = Backup.read(old.save(5) { null }) { Backup.find(it, messages) }!!
+        val texts = texts()
+        texts.keep(said(messages[0], "mine"))
+        back.restore(playlists(), counts(), texts)
+        assertEquals(mapOf(messages[0].address to said(messages[0], "mine"), messages[1].address to said(messages[1], "two")), texts.all.value)
     }
 
     @Test

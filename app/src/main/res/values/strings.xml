@@ -260,7 +260,7 @@
     <string name="settings_floating_hint">Leaving the app keeps the video in a small window.</string>
     <string name="settings_at_once">Downloads at once</string>
     <string name="settings_backup">Backup</string>
-    <string name="backup_save">Save playlists and favorites to a file</string>
+    <string name="backup_save">Save playlists, favorites and texts to a file</string>
     <string name="backup_restore">Restore a saved copy</string>
     <string name="backup_saved">The backup was saved.</string>
     <string name="backup_failed">Could not save the backup.</string>

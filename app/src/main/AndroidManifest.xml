@@ -104,6 +104,12 @@
             android:exported="false"
             android:foregroundServiceType="mediaProcessing|dataSync" />
 
+        <!-- Writes down what is said in recordings, in the same way. -->
+        <service
+            android:name=".WritingService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProcessing|dataSync" />
+
         <!-- Plays with the screen off. The filter is how the app's own screens and a car find it. The service itself
              turns every other app away. -->
         <service

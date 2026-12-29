@@ -15,12 +15,14 @@ import app.videohook.data.DownloadItem
 import app.videohook.data.Status
 import app.videohook.engine.Failure
 import app.videohook.engine.Links
+import app.videohook.player.Track
 import app.videohook.ui.failureText
 import app.videohook.ui.percentText
 
 object Notifications {
     const val PROGRESS_ID = 1
     const val MOVIE_ID = 3
+    const val WRITING_ID = 5
     private const val PROGRESS_CHANNEL = "progress"
     private const val RESULT_CHANNEL = "result"
 
@@ -97,6 +99,44 @@ object Notifications {
             .setAutoCancel(true)
             .build(),
     )
+
+    /** While recordings are written down. */
+    fun writing(context: Context, state: Writing): Notification = NotificationCompat.Builder(context, PROGRESS_CHANNEL)
+        .setSmallIcon(R.drawable.ic_stat_hook)
+        .setContentTitle(context.getString(if (state.now == null) R.string.notes_getting_model else R.string.notes_working))
+        .setContentText(if (state.left > 1) context.getString(R.string.notes_left, recordings(context, state.left)) else state.now?.title)
+        .setContentIntent(openTexts(context, state.now))
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+        .setProgress(100, (state.done * 100).toInt(), state.done <= 0)
+        .addAction(
+            R.drawable.ic_close, context.getString(R.string.notes_stop),
+            PendingIntent.getService(context, WRITING_ID, Intent(context, WritingService::class.java).setAction(WritingService.ACTION_STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+        )
+        .build()
+
+    fun showWritten(context: Context, count: Int) = showWriting(context, R.string.notes_finished, recordings(context, count))
+
+    /** Says that the time that Android allows for a day is over. */
+    fun showWritingPaused(context: Context, left: Int) = showWriting(context, R.string.notes_paused, context.getString(R.string.notes_paused_about, recordings(context, left)))
+
+    private fun showWriting(context: Context, title: Int, text: String) = notify(
+        context, WRITING_ID + 1,
+        NotificationCompat.Builder(context, RESULT_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_hook)
+            .setContentTitle(context.getString(title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openTexts(context, null))
+            .setAutoCancel(true)
+            .build(),
+    )
+
+    private fun recordings(context: Context, count: Int) = context.resources.getQuantityString(R.plurals.recordings_count, count, count.toString())
+
+    private fun openTexts(context: Context, track: Track?) =
+        PendingIntent.getActivity(context, 0, MainActivity.textIntent(context, track), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     /** Says that a download finished or failed. */
     fun showResult(context: Context, item: DownloadItem) {

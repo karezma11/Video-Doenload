@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Recordings as text. -->
+<resources>
+    <string name="notes_read">قراءة كنص</string>
+    <string name="notes_has">له نص مكتوب</string>
+    <string name="notes_menu">خيارات التسجيلات</string>
+    <string name="notes_all">كتابة الكل</string>
+    <string name="notes_left">المتبقي: %1$s</string>
+    <string name="notes_working">تحويل الكلام إلى نص</string>
+    <string name="notes_getting_model">تنزيل ما يلزم للتعرّف على الكلام</string>
+    <string name="notes_goes_on">يستمر التحويل بعد الخروج من التطبيق.</string>
+    <string name="notes_waiting">في انتظار الدور</string>
+    <string name="notes_before">قبله: %1$s</string>
+    <string name="notes_stop">إيقاف</string>
+    <string name="notes_about">كُتب هذا النص آليًا، وقد يتضمن أخطاء، ولا سيما في اللهجة المصرية.</string>
+    <string name="notes_none">لم يُكتب نص هذا التسجيل بعد.</string>
+    <string name="notes_write">تحويل إلى نص</string>
+    <string name="notes_silent">لم يُسمع كلام في هذا التسجيل.</string>
+    <string name="notes_failed">تعذّر تحويل هذا التسجيل إلى نص.</string>
+    <string name="notes_copy">نسخ النص</string>
+    <string name="notes_copied">نُسخ النص.</string>
+    <string name="notes_share">مشاركة النص</string>
+    <string name="notes_edit">تعديل النص</string>
+    <string name="notes_again">كتابة النص من جديد</string>
+    <string name="notes_again_ask">سيحل نص جديد محل هذا النص، وستُفقد التعديلات التي أُجريت عليه.</string>
+    <string name="notes_play_from">تشغيل من \u2066%1$s\u2069</string>
+    <string name="notes_paragraph">الفقرة عند \u2066%1$s\u2069</string>
+    <string name="notes_finished">اكتمل تحويل الكلام إلى نص</string>
+    <string name="notes_paused">توقف تحويل الكلام إلى نص</string>
+    <string name="notes_paused_about">انتهى الوقت الذي يسمح به أندرويد في اليوم. المتبقي: %1$s. تمكن المتابعة من صفحة التسجيلات.</string>
+</resources>
