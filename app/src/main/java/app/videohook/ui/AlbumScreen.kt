@@ -190,7 +190,7 @@ private fun ReadingRow(album: Album, onSave: () -> Unit, actions: AlbumActions) 
 @Composable
 private fun Turning(page: Int, count: Int, onTurn: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Action(R.drawable.ic_back, R.string.album_previous, enabled = page > 0) { onTurn(page - 1) }
+        Action(R.drawable.ic_chevron_back, R.string.album_previous, enabled = page > 0) { onTurn(page - 1) }
         Text(
             if (page == 0) stringResource(R.string.album_cover) else stringResource(R.string.album_page_of, "\u2066$page\u2069", "\u2066${count - 1}\u2069"),
             Modifier.widthIn(min = 72.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,

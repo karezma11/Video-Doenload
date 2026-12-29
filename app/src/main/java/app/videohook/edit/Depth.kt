@@ -8,6 +8,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
+import app.videohook.photo.Fill
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -26,6 +27,25 @@ internal object Depth {
 
     private fun whole(photo: Bitmap) = RectF(0f, 0f, photo.width.toFloat(), photo.height.toFloat())
 
+    /** Where [mask] is solid and a little more, since the edges of people have some of their colors. */
+    fun hole(mask: Bitmap, wide: Int, high: Int): Bitmap = createBitmap(wide, high).also {
+        Canvas(it).run {
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+            val reach = maxOf(wide, high) * 0.022f
+            for (far in listOf(reach, reach / 2)) for (i in 0 until 12) {
+                val (x, y) = far * cos(i * 0.5236f) to far * sin(i * 0.5236f)
+                drawBitmap(mask, null, RectF(x, y, wide + x, high + y), paint)
+            }
+            drawBitmap(mask, null, RectF(0f, 0f, wide.toFloat(), high.toFloat()), paint)
+        }
+    }
+
+    /** [photo] with what [fills] show in the place of the people. */
+    fun behind(photo: Bitmap, fills: List<Fill>): Bitmap = photo.copy(Bitmap.Config.ARGB_8888, true).also { copy ->
+        val (wide, high) = photo.width to photo.height
+        fills.forEach { Canvas(copy).drawBitmap(it.picture, null, RectF(it.left * wide, it.top * high, it.right * wide, it.bottom * high), Paint(Paint.FILTER_BITMAP_FLAG)) }
+    }
+
     /**
      * [photo] without the people. The colors around them flow into their place, which is enough here, since they
      * still stand before nearly all of it.
@@ -33,17 +53,7 @@ internal object Depth {
     fun behind(photo: Bitmap, mask: Bitmap): Bitmap {
         val by = SIDE.toFloat() / maxOf(photo.width, photo.height)
         val (wide, high) = (photo.width * by).roundToInt().coerceAtLeast(2) to (photo.height * by).roundToInt().coerceAtLeast(2)
-        // A little more than the people, since their edges have some of their colors.
-        val gone = createBitmap(wide, high)
-        Canvas(gone).run {
-            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-            val reach = SIDE * 0.022f
-            for (far in listOf(reach, reach / 2)) for (i in 0 until 12) {
-                val (x, y) = far * cos(i * 0.5236f) to far * sin(i * 0.5236f)
-                drawBitmap(mask, null, RectF(x, y, wide + x, high + y), paint)
-            }
-            drawBitmap(mask, null, RectF(0f, 0f, wide.toFloat(), high.toFloat()), paint)
-        }
+        val gone = hole(mask, wide, high)
         val points = IntArray(wide * high).also { photo.scale(wide, high).getPixels(it, 0, wide, 0, 0, wide, high) }
         val holes = IntArray(wide * high).also { gone.getPixels(it, 0, wide, 0, 0, wide, high) }
         val level = Level(wide, high)

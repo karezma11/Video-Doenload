@@ -298,6 +298,12 @@ class WordsTest {
     }
 
     @Test
+    fun `most songs have no words in them`() {
+        assertNull(Tags.lyrics(mapOf("TITLE" to arrayOf("Song"), "LYRICS" to arrayOf(" "))))
+        assertEquals("one\ntwo", Tags.lyrics(mapOf("TITLE" to arrayOf("Song"), "UNSYNCEDLYRICS" to arrayOf("one\ntwo"))))
+    }
+
+    @Test
     fun `changing the name of a song keeps what else it says`() {
         val old = mapOf("TITLE" to arrayOf("Old"), "ARTIST" to arrayOf("A", "B"), "GENRE" to arrayOf("Pop"), "COMPOSER" to arrayOf("C"))
         val tags = Tags.of(old)

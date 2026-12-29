@@ -218,7 +218,7 @@ private fun PageTools(state: AlbumState, album: Album, actions: AlbumActions) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Add(R.string.page_add) { actions.onAdd(true) }
             val isInside = state.page > 0
-            Action(R.drawable.ic_back, R.string.page_back, enabled = state.page > 1) {
+            Action(R.drawable.ic_chevron_back, R.string.page_back, enabled = state.page > 1) {
                 actions.onChange(null) { it.moved(state.page, -1) }
                 actions.onTurn(state.page - 1)
             }
@@ -297,7 +297,8 @@ internal fun AlbumWays(state: AlbumState, album: Album, onSave: (Way) -> Unit, o
         val small = remember(album) { blurred(album) }
         if (small.isNotEmpty()) Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
             Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                val count = small.values.sumOf(List<Int>::size)
+                // The photo on the cover is mostly on a page as well.
+                val count = small.flatMap { (page, places) -> places.mapNotNull { album.pages[page].prints.getOrNull(it)?.file } }.distinct().size
                 Text(pluralStringResource(R.plurals.album_blurred, count, count.toString()), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 if (!album.isCollage) TextButton(onClick = { onShow(small.keys.first()) }) { Text(stringResource(R.string.album_blurred_look)) }
             }

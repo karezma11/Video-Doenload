@@ -125,7 +125,7 @@ class MovieSaver(private val app: HookApp) {
 
     @OptIn(UnstableApi::class)
     private suspend fun write(project: Project, part: Float, file: File, onProgress: (Float) -> Unit) {
-        val projector = Projector(app)
+        val projector = Projector(app, app.kit)
         val cards = withContext(Dispatchers.Default) { projector.cards(project, part) }
         val bands = project.songPhoto?.let { project.song?.let { song -> Bands.of(app, song, project.lengthMs) } }
         Cutter(app).write(projector.film(project, part, smooth = false, cards, bands).composition, file, onProgress)

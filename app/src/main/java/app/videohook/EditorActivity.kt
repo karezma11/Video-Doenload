@@ -115,7 +115,7 @@ import kotlinx.coroutines.withContext
 class EditorActivity : ComponentActivity() {
     private val app get() = application as HookApp
     private val importer by lazy { Importer(this) }
-    private val projector by lazy { Projector(applicationContext) }
+    private val projector by lazy { Projector(applicationContext, app.kit) }
     private lateinit var id: String
     private var editor: Editor? = null
 
@@ -532,6 +532,8 @@ class EditorActivity : ComponentActivity() {
                 project = project, canUndo = now.canUndo, canRedo = now.canRedo, broken = false,
                 clip = it.clip.coerceIn(0, (project.clips.size - 1).coerceAtLeast(0)), words = it.words?.takeIf { at -> at in project.words.indices || at == Project.SPEECH && project.speech != null },
                 layer = it.layer?.takeIf { at -> at in project.layers.indices }, sound = it.sound?.takeIf { at -> at in project.sounds.indices },
+                // What it says about a search is over once the person wrote the words.
+                verseNews = it.verseNews.takeIf { _ -> project.songPhoto?.lines == it.project.songPhoto?.lines },
             )
         }
         position = position.coerceIn(0, project.lengthMs)

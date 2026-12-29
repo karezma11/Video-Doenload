@@ -34,6 +34,33 @@ class LayersTest {
     }
 
     @Test
+    fun `what is behind people has none of their colors`() {
+        val person = Bitmap.createBitmap(270, 480, Bitmap.Config.ARGB_8888).also { Canvas(it).drawRect(100f, 200f, 170f, 480f, Paint().apply { color = Color.WHITE }) }
+        val photo = Bitmap.createBitmap(270, 480, Bitmap.Config.ARGB_8888).also {
+            Canvas(it).run {
+                drawColor(Color.BLUE)
+                drawRect(100f, 200f, 170f, 480f, Paint().apply { color = Color.RED })
+            }
+        }
+        // Without the model the colors around them flow into their place.
+        val soft = Depth.behind(photo, person)
+        for (x in 0 until 270 step 9) for (y in 0 until 480 step 9) assertTrue("$x $y ${Integer.toHexString(soft.getPixel(x, y))}", Color.red(soft.getPixel(x, y)) < 30 && Color.blue(soft.getPixel(x, y)) > 225)
+        val hole = Depth.hole(person, 270, 480)
+        assertTrue("their edges are gone too", Color.alpha(hole.getPixel(95, 300)) > 200)
+        assertEquals(0, Color.alpha(hole.getPixel(80, 300)))
+        // What the model made only covers the place that it was made for.
+        val made = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.GREEN) }
+        val filled = Depth.behind(photo, listOf(app.videohook.photo.Fill(made, 0.3f, 0.4f, 0.7f, 1f)))
+        assertEquals(Color.GREEN, filled.getPixel(135, 400))
+        assertEquals(Color.BLUE, filled.getPixel(20, 20))
+        assertEquals("the photo itself stays", Color.RED, photo.getPixel(135, 400))
+        // The people are all that is left of the other one.
+        val people = Depth.people(photo, person)
+        assertEquals(Color.RED, people.getPixel(135, 400))
+        assertEquals(0, Color.alpha(people.getPixel(20, 20)))
+    }
+
+    @Test
     fun `a picture is turned, mirrored and cropped`() {
         val turned = Dress().turned().on(picture)
         assertEquals(20 to 40, turned.width to turned.height)

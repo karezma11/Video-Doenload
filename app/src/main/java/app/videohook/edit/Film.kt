@@ -23,8 +23,11 @@ import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
+import app.videohook.photo.Eraser
+import app.videohook.photo.Kit
 import app.videohook.photo.Minds
 import app.videohook.photo.PeopleFinder
+import app.videohook.photo.Piece
 import kotlin.math.roundToInt
 
 /** A [project] as the phone's player and encoder understand it: [composition] is drawn by [stage]. */
@@ -33,8 +36,11 @@ class Film(val composition: Composition, val stage: Stage)
 
 /** Turns a project into a [Film]. */
 @OptIn(UnstableApi::class, ExperimentalApi::class)
-class Projector(private val context: Context) {
+class Projector(private val context: Context, private val kit: Kit? = null) {
     private val photos = LruCache<String, Bitmap>(12)
+
+    /** The last photo that was taken apart, and what from. That takes a while, and most changes leave the photo as it is. */
+    @Volatile private var apart: Pair<List<Any?>, Map<Int, Bitmap>>? = null
     private val weights by lazy { context.assets.open("noise/little.bin").use { it.readBytes() } }
 
     /**
@@ -134,6 +140,8 @@ class Projector(private val context: Context) {
             return Painter(context).card(project, clip.dress.on(whole))?.let { mapOf(SongShow.PHOTO to it) }.orEmpty()
         }
         if (!song.isDeep) return emptyMap()
+        val key = listOf(clip.address, clip.fromMs, clip.dress, clip.focus, project.shape, project.look.grade, project.strength, short, kit?.has(listOf(Piece.ERASER)))
+        apart?.let { (from, layers) -> if (from == key) return layers }
         val whole = photo(clip, short.roundToInt()) ?: return emptyMap()
         val shown = crop(clip.dress.on(whole), project.shape.ratio, project.look.grade, project.strength, clip.focus)
         val mask = try {
@@ -142,7 +150,17 @@ class Projector(private val context: Context) {
             Log.w("Projector", "Nobody can be found on this phone", e)
             null
         } ?: return emptyMap()
-        return mapOf(SongShow.BACK to Depth.behind(shown, mask), SongShow.PERSON to Depth.people(shown, mask))
+        return mapOf(SongShow.BACK to behind(shown, mask), SongShow.PERSON to Depth.people(shown, mask)).also { apart = key to it }
+    }
+
+    /** What could be behind the people, or only colors until the model that erases things was downloaded for something else. */
+    private suspend fun behind(shown: Bitmap, mask: Bitmap): Bitmap {
+        if (kit?.has(listOf(Piece.ERASER)) == true) try {
+            return Minds(context, kit).with(Piece.ERASER) { Depth.behind(shown, Eraser.erase(shown, Depth.hole(mask, shown.width, shown.height), it)) }
+        } catch (e: Minds.Lost) {
+            Log.w("Projector", "Nothing can be erased on this phone", e)
+        }
+        return Depth.behind(shown, mask)
     }
 
     private fun photo(clip: Clip, size: Int): Bitmap? = photos["${clip.address} ${clip.fromMs} $size"] ?: try {
