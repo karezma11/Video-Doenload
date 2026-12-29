@@ -29,9 +29,15 @@ import app.videohook.player.NowPlaying
 enum class Page(val icon: Int, val title: Int) {
     HOME(R.drawable.ic_home, R.string.page_home),
     MUSIC(R.drawable.ic_note, R.string.page_music),
+    VIDEOS(R.drawable.ic_video, R.string.page_videos),
     EDITOR(R.drawable.ic_editor, R.string.page_editor),
     DOWNLOADS(R.drawable.ic_download, R.string.page_downloads),
-    SETTINGS(R.drawable.ic_settings, R.string.page_settings),
+
+    /** Opened from the first page, since nobody needs it every day. */
+    SETTINGS(R.drawable.ic_settings, R.string.page_settings);
+
+    /** The one whose button shows where the person is. */
+    val home: Page get() = if (this == SETTINGS) HOME else this
 }
 
 /** The pages, with what is playing and the page buttons under them. */
@@ -51,9 +57,9 @@ fun Pages(
             Column {
                 Playing(now, player)
                 NavigationBar(containerColor = colors.background, tonalElevation = 0.dp) {
-                    Page.entries.forEach { entry ->
+                    Page.entries.filter { it.home == it }.forEach { entry ->
                         NavigationBarItem(
-                            selected = entry == page,
+                            selected = entry == page.home,
                             onClick = { onPage(entry) },
                             icon = { Icon(painterResource(entry.icon), contentDescription = null) },
                             label = { Text(stringResource(entry.title), style = MaterialTheme.typography.labelMedium) },

@@ -132,22 +132,24 @@ fun LyricsView(
         if (words is Words.Found || words == Words.None) {
             Row(Modifier.column(), verticalAlignment = Alignment.CenterVertically) {
                 if (words is Words.Found && words.lyrics.isTimed) {
-                    fun change(ms: Long) {
-                        shown.delay += ms
-                        actions.onDelay(track, shown.delay)
+                    Timing(R.string.lyrics_earlier, R.string.lyrics_later, shown.delay) {
+                        shown.delay = it
+                        actions.onDelay(track, it)
                     }
-                    Action(R.drawable.ic_minus, R.string.lyrics_earlier, tint = MaterialTheme.colorScheme.onSurfaceVariant) { change(-DELAY_STEP_MS) }
-                    Text(
-                        facts(stringResource(R.string.lyrics_timing), delayText(shown.delay)), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Action(R.drawable.ic_add, R.string.lyrics_later, tint = MaterialTheme.colorScheme.onSurfaceVariant) { change(DELAY_STEP_MS) }
                 }
                 Spacer(Modifier.weight(1f))
                 LyricsMenu(track, shown.own.value, actions, choices, onChoices)
             }
         }
     }
+}
+
+/** For words that come too early or too late. */
+@Composable
+fun Timing(earlier: Int, later: Int, delayMs: Long, modifier: Modifier = Modifier, onDelay: (Long) -> Unit) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    Action(R.drawable.ic_minus, earlier, tint = MaterialTheme.colorScheme.onSurfaceVariant) { onDelay(delayMs - DELAY_STEP_MS) }
+    Text(facts(stringResource(R.string.lyrics_timing), delayText(delayMs)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Action(R.drawable.ic_add, later, tint = MaterialTheme.colorScheme.onSurfaceVariant) { onDelay(delayMs + DELAY_STEP_MS) }
 }
 
 /** Such as "+0.5". */

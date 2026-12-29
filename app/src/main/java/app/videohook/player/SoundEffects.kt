@@ -6,6 +6,7 @@ import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.util.Log
 import app.videohook.data.Sound
+import kotlin.math.log10
 
 /** Applies a [Sound] to everything that plays in the audio [session]. */
 class SoundEffects(private val session: Int) {
@@ -55,6 +56,11 @@ class SoundEffects(private val session: Int) {
         equalizer = null
         bass = null
         louder = null
+    }
+
+    companion object {
+        /** How many decibels make everything [factor] times as loud. */
+        fun decibels(factor: Float): Float = 20 * log10(factor.coerceAtLeast(0.001f))
     }
 
     /** Phones without these effects, or with their own idea of them, throw all kinds of things. */

@@ -17,6 +17,14 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** The text in a file. Old Arabic ones are often not in the form that everything has today. */
+fun readable(bytes: ByteArray): String = try {
+    Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+} catch (_: CharacterCodingException) {
+    val wide = bytes.size > 1 && (bytes[0].toInt() and 0xFF) + (bytes[1].toInt() and 0xFF) == 0xFF + 0xFE
+    String(bytes, if (wide) Charsets.UTF_16 else Charset.forName("windows-1256"))
+}.removePrefix("\uFEFF")
+
 /** One line of a song. Without [atMs], nobody knows when it is sung. */
 data class LyricsLine(val atMs: Long?, val text: String)
 
@@ -48,16 +56,8 @@ data class Lyrics(val lines: List<LyricsLine>) {
         /** Whichever of the two forms [text] has. Null when there are no words in it. */
         fun of(text: String): Lyrics? = timed(text).takeIf { it.isTimed } ?: plain(text).takeIf { lyrics -> lyrics.lines.any { it.text.isNotEmpty() } }
 
-        /** What a file holds. Old Arabic ones are often not in the form that everything has today. */
-        fun of(bytes: ByteArray): Lyrics? {
-            val text = try {
-                Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
-            } catch (_: CharacterCodingException) {
-                val wide = bytes.size > 1 && (bytes[0].toInt() and 0xFF) + (bytes[1].toInt() and 0xFF) == 0xFF + 0xFE
-                String(bytes, if (wide) Charsets.UTF_16 else Charset.forName("windows-1256"))
-            }
-            return of(text.removePrefix("\uFEFF"))
-        }
+        /** What a file holds. */
+        fun of(bytes: ByteArray): Lyrics? = of(readable(bytes))
 
         fun plain(text: String) = Lyrics(text.lines().map { LyricsLine(null, it.trim()) }.withoutDoubleGaps())
 

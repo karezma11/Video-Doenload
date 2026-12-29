@@ -1,14 +1,17 @@
 package app.videohook.ui
 
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -40,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.videohook.R
 import app.videohook.data.PhoneSongs
+import app.videohook.data.PhoneVideos
 import app.videohook.player.Track
 
 /** What can be done with a song or video, wherever it is listed. */
@@ -56,6 +62,11 @@ class TrackActions(
     /** Only what is on the phone can be shared, moved, changed and deleted. */
     val onShare: (List<Track>) -> Unit = {},
     val onCut: (Track) -> Unit = {},
+    val onEdit: (Track) -> Unit = {},
+    /** Moves videos to the private folder. */
+    val onMakePrivate: (List<Track>) -> Unit = {},
+    /** Puts private videos back where every app can see them. */
+    val onGiveBack: (List<Track>) -> Unit = {},
     /** Takes songs for recordings, or the other way around. */
     val onMove: (List<Track>) -> Unit = {},
     val onEditTags: (Track) -> Unit = {},
@@ -81,11 +92,23 @@ fun TrackMenu(open: Boolean, onClose: () -> Unit, track: Track, marks: Marks, ac
         val choices = buildList {
             if (picks != null) add(R.string.pick to { picks.begin(track) })
             addAll(more)
+            if (track.isPrivate) {
+                add(R.string.private_give_back to { actions.onGiveBack(listOf(track)) })
+                add(R.string.phone_delete to { actions.onDelete(listOf(track)) })
+                return@buildList
+            }
             add(R.string.play_next to { actions.onNext(listOf(track)) })
             add(R.string.play_last to { actions.onLast(listOf(track)) })
             add((if (favorite) R.string.favorite_remove else R.string.favorite_add) to { actions.onFavorite(track) })
             add(R.string.list_add_to to { actions.onAdd(listOf(track)) })
             if (track.stream) add(R.string.download to { actions.onDownload(track.address) })
+            if (PhoneVideos.isVideo(track.address)) {
+                add(R.string.edit to { actions.onEdit(track) })
+                add(R.string.cut to { actions.onCut(track) })
+                add(R.string.share to { actions.onShare(listOf(track)) })
+                add(R.string.private_move to { actions.onMakePrivate(listOf(track)) })
+                add(R.string.phone_delete to { actions.onDelete(listOf(track)) })
+            }
             if (PhoneSongs.isSong(track.address)) {
                 add(R.string.cut to { actions.onCut(track) })
                 add(R.string.share to { actions.onShare(listOf(track)) })
@@ -115,12 +138,15 @@ fun TrackRow(
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
     more: List<Pair<Int, () -> Unit>> = emptyList(),
+    /** For videos, which are known by their picture. */
+    wide: Boolean = false,
+    about: String = trackAbout(track),
     end: @Composable RowScope.() -> Unit = {},
 ) {
     val picks = LocalPicks.current
     if (picks?.active == true) {
         val on = track in picks
-        TrackLine(track, marks.playing == track.key, modifier.row().toggleable(on, role = Role.Checkbox) { picks.toggle(track) }) {
+        TrackLine(track, marks.playing == track.key, modifier.row().toggleable(on, role = Role.Checkbox) { picks.toggle(track) }, about, wide) {
             Box(Modifier.padding(horizontal = 14.dp)) { RadioMark(on) }
         }
         return
@@ -132,6 +158,7 @@ fun TrackRow(
             onClickLabel = stringResource(R.string.play), onLongClickLabel = stringResource(if (picks == null) R.string.more else R.string.pick),
             onLongClick = { picks?.begin(track) ?: run { menu = true } }, onClick = onPlay,
         ),
+        about, wide,
     ) {
         end()
         Box {
@@ -144,18 +171,25 @@ fun TrackRow(
 /** The shape of a row that can be touched. */
 fun Modifier.row() = column().clip(RoundedCornerShape(12.dp))
 
+@Composable
+fun trackAbout(track: Track): String = facts(authorText(track), track.seconds?.let(::timeText))
+
 /** How a song looks in every list. */
 @Composable
-fun TrackLine(track: Track, playing: Boolean, modifier: Modifier, about: String = facts(authorText(track), track.seconds?.let(::timeText)), end: @Composable RowScope.() -> Unit = {}) {
+fun TrackLine(track: Track, playing: Boolean, modifier: Modifier, about: String = trackAbout(track), wide: Boolean = false, end: @Composable RowScope.() -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
-    Row(modifier.heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
-        Picture(track.picture, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), icon = if (track.stream) R.drawable.ic_library else soundIcon(track))
+    Row(modifier.heightIn(min = if (wide) 88.dp else 64.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (wide) {
+            Picture(track.picture, Modifier.size(128.dp, 72.dp).clip(RoundedCornerShape(10.dp))) { track.seconds?.let { Badge(timeText(it)) } }
+        } else {
+            Picture(track.picture, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), icon = if (track.stream) R.drawable.ic_library else soundIcon(track))
+        }
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 track.title,
                 style = MaterialTheme.typography.titleSmall.anyScript(),
                 color = if (playing) colors.primary else colors.onSurface,
-                maxLines = 1,
+                maxLines = if (wide) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -179,7 +213,12 @@ fun authorText(track: Track): String = track.author.ifEmpty { stringResource(R.s
 
 /** A song or video in a row that runs sideways, with a picture as wide as the card and [shape] times as high. */
 @Composable
-fun TrackCard(track: Track, marks: Marks, actions: TrackActions, width: Dp, shape: Float, onPlay: () -> Unit) {
+fun TrackCard(
+    track: Track, marks: Marks, actions: TrackActions, width: Dp, shape: Float, more: List<Pair<Int, () -> Unit>> = emptyList(),
+    /** How much of it was seen, from 0 to 1. */
+    seen: Float? = null,
+    onPlay: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     Column(
@@ -192,6 +231,7 @@ fun TrackCard(track: Track, marks: Marks, actions: TrackActions, width: Dp, shap
             icon = if (track.stream) R.drawable.ic_library else soundIcon(track), large = true,
         ) {
             if (shape > 1) track.seconds?.let { Badge(timeText(it)) }
+            seen?.let { Seen(it) }
         }
         Row(Modifier.padding(top = 6.dp)) {
             Column(Modifier.weight(1f).padding(start = 2.dp)) {
@@ -216,9 +256,19 @@ fun TrackCard(track: Track, marks: Marks, actions: TrackActions, width: Dp, shap
             Box {
                 // On a narrow card it would leave no room for the title. Holding the card opens the menu too.
                 if (shape > 1) Action(R.drawable.ic_more, R.string.more, Modifier.size(36.dp, 40.dp), tint = colors.onSurfaceVariant) { menu = true }
-                TrackMenu(menu, { menu = false }, track, marks, actions)
+                TrackMenu(menu, { menu = false }, track, marks, actions, more)
             }
         }
+    }
+}
+
+/** How far somebody got, along the lower edge of a picture. It fills from the left, like the line of time. */
+@Composable
+private fun BoxScope.Seen(share: Float) {
+    val color = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp)) {
+        drawRect(Color(0xB3FFFFFF))
+        drawRect(color, size = Size(size.width * share.coerceIn(0f, 1f), size.height))
     }
 }
 

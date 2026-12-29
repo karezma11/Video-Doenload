@@ -38,6 +38,8 @@ data class Choices(
     val skipSilence: Boolean = false,
     /** Shows the words that are sung right now under the buttons of the player. */
     val lyricsLine: Boolean = false,
+    /** How large subtitles are, next to their usual size. */
+    val captionSize: Float = 1f,
 )
 
 /** What the person chose on the settings page. */
@@ -58,6 +60,7 @@ class Settings(context: Context) {
             evenLoudness = prefs.getBoolean(EVEN_LOUDNESS, false),
             skipSilence = prefs.getBoolean(SKIP_SILENCE, false),
             lyricsLine = prefs.getBoolean(LYRICS_LINE, false),
+            captionSize = prefs.getFloat(CAPTION_SIZE, 1f),
         ),
     )
     val choices: StateFlow<Choices> = _choices.asStateFlow()
@@ -91,6 +94,7 @@ class Settings(context: Context) {
             putBoolean(EVEN_LOUDNESS, choices.evenLoudness)
             putBoolean(SKIP_SILENCE, choices.skipSilence)
             putBoolean(LYRICS_LINE, choices.lyricsLine)
+            putFloat(CAPTION_SIZE, choices.captionSize)
         }
     }
 
@@ -108,6 +112,7 @@ class Settings(context: Context) {
         private const val EVEN_LOUDNESS = "even_loudness"
         private const val SKIP_SILENCE = "skip_silence"
         private const val LYRICS_LINE = "lyrics_line"
+        private const val CAPTION_SIZE = "caption_size"
         private const val RECORDING_SPEED = "recording_speed"
         private const val SOUND = "sound"
 

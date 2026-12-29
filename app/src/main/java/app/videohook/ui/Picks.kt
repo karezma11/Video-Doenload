@@ -24,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.videohook.R
 import app.videohook.data.PhoneSongs
+import app.videohook.data.PhoneVideos
 import app.videohook.player.Track
 
 /** The songs that are marked in a list, to do something with all of them at once. */
@@ -81,7 +82,10 @@ fun PickFrom(tracks: List<Track>, takeOut: ((List<Track>) -> Unit)? = null) {
 @Composable
 fun PickBar(picks: Picks, actions: TrackActions, modifier: Modifier = Modifier) {
     val tracks = picks.tracks
-    val files = tracks.filter { PhoneSongs.isSong(it.address) }
+    val songs = tracks.filter { PhoneSongs.isSong(it.address) }
+    val videos = tracks.filter { PhoneVideos.isVideo(it.address) }
+    val files = songs + videos
+    val private = tracks.any { it.isPrivate }
     var more by remember { mutableStateOf(false) }
 
     fun act(action: () -> Unit): () -> Unit = {
@@ -93,21 +97,29 @@ fun PickBar(picks: Picks, actions: TrackActions, modifier: Modifier = Modifier) 
             Action(R.drawable.ic_close, R.string.pick_end, onClick = picks::end)
             Text(stringResource(R.string.picked_count, tracks.size.toString()), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1)
             Action(R.drawable.ic_select_all, R.string.pick_all, onClick = picks::toggleAll)
-            Action(R.drawable.ic_add_to_list, R.string.list_add_to, enabled = tracks.isNotEmpty(), onClick = act { actions.onAdd(tracks) })
-            Action(R.drawable.ic_share, R.string.share, enabled = files.isNotEmpty(), onClick = act { actions.onShare(files) })
+            if (!private) {
+                Action(R.drawable.ic_add_to_list, R.string.list_add_to, enabled = tracks.isNotEmpty(), onClick = act { actions.onAdd(tracks) })
+                Action(R.drawable.ic_share, R.string.share, enabled = files.isNotEmpty(), onClick = act { actions.onShare(files) })
+            }
             Box {
                 Action(R.drawable.ic_more, R.string.more, enabled = tracks.isNotEmpty()) { more = true }
                 DropdownMenu(more, onDismissRequest = { more = false }, shape = RoundedCornerShape(14.dp)) {
                     buildList {
+                        if (private) {
+                            add(R.string.private_give_back to { actions.onGiveBack(tracks) })
+                            add(R.string.phone_delete to { actions.onDelete(tracks) })
+                            return@buildList
+                        }
                         add(R.string.play_next to { actions.onNext(tracks) })
                         add(R.string.play_last to { actions.onLast(tracks) })
                         picks.takeOut?.let { add(R.string.list_remove_song to { it(tracks) }) }
-                        if (files.isNotEmpty()) {
-                            val spoken = files.all { it.isRecording }
+                        if (songs.isNotEmpty()) {
+                            val spoken = songs.all { it.isRecording }
                             // Some of each would only change places.
-                            if (spoken || files.none { it.isRecording }) add((if (spoken) R.string.recording_to_songs else R.string.song_to_recordings) to { actions.onMove(files) })
-                            add(R.string.phone_delete to { actions.onDelete(files) })
+                            if (spoken || songs.none { it.isRecording }) add((if (spoken) R.string.recording_to_songs else R.string.song_to_recordings) to { actions.onMove(songs) })
                         }
+                        if (videos.isNotEmpty()) add(R.string.private_move to { actions.onMakePrivate(videos) })
+                        if (files.isNotEmpty()) add(R.string.phone_delete to { actions.onDelete(files) })
                     }.forEach { (name, action) ->
                         DropdownMenuItem(
                             text = { Text(stringResource(name), style = MaterialTheme.typography.bodyMedium) },

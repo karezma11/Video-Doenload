@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import app.videohook.R
+import app.videohook.data.PhoneVideos
 import app.videohook.data.SongCovers
 import app.videohook.data.Thumbs
 import app.videohook.data.Web
@@ -111,7 +112,7 @@ internal object Pictures {
         ensureActive()
         try {
             val image = when {
-                isCover(source) -> SongCovers.load(context, source, if (large) 640 else 168)
+                isCover(source) -> SongCovers.load(context, source, if (large) 640 else if (PhoneVideos.isVideo(source)) 320 else 168)
                 source.startsWith("http") -> Thumbs.decode(Web.read(source))
                 else -> Thumbs.decode(File(source.toUri().path!!).readBytes())
             }
@@ -205,8 +206,11 @@ fun TextStyle.anyScript(): TextStyle = copy(
  * without them, Android puts the number of "4 songs" in Arabic on the wrong side when something Latin comes first.
  */
 fun facts(vararg parts: String?): String {
-    val shown = parts.filterNot { it.isNullOrBlank() }
-    return shown.joinToString(" · ", if (shown.size > 1) "\u2067\u200F\u2069" else "") { "\u2068$it\u2069" }
+    val shown = parts.filterNotNull().filter { it.isNotBlank() }
+    return shown.joinToString(" · ", if (shown.size > 1) "\u2067\u200F\u2069" else "") {
+        // One that already has a direction stays as it is. Within another pair of marks, Android turns around what comes next.
+        if (it.startsWith('\u2066')) it else "\u2068$it\u2069"
+    }
 }
 
 /** Keeps lines readable on tablets and in landscape. */
@@ -215,7 +219,8 @@ fun Modifier.column() = widthIn(max = 640.dp).fillMaxWidth()
 /** Lets a row that runs sideways reach the edges of the screen, past the [margin] of the page. */
 fun Modifier.bleed(margin: Dp = 20.dp) = layout { measurable, constraints ->
     val extra = margin.roundToPx() * 2
-    val content = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth + extra))
+    // All of the width, or a page would put a row with little in it into its middle.
+    val content = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + extra, maxWidth = constraints.maxWidth + extra))
     layout(content.width - extra, content.height) { content.place(-extra / 2, 0) }
 }
 

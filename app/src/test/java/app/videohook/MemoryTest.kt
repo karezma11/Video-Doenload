@@ -9,6 +9,7 @@ import app.videohook.data.Queues
 import app.videohook.data.Song
 import app.videohook.data.Sound
 import app.videohook.data.Spots
+import app.videohook.data.Watched
 import app.videohook.data.Stopped
 import app.videohook.data.forgotten
 import app.videohook.data.unheard
@@ -104,18 +105,36 @@ class MemoryTest {
     fun `only the middle of something long is kept`() {
         val file = File(folder.root, "spots.json")
         val spots = Spots(file, scope)
-        spots.stopped("song", 60_000, 200_000, video = false)
-        assertNull(spots["song"])
-        spots.stopped("film", 60_000, 3_600_000, video = true)
-        assertEquals(60_000L, spots["film"])
-        spots.stopped("talk", 600_000, 3_600_000, video = false)
+        val (short, film, talk) = listOf("1", "2", "3").map(::song)
+        spots.stopped(short, 60_000, 200_000, video = false)
+        assertNull(spots[short.key])
+        spots.stopped(film, 60_000, 3_600_000, video = true)
+        assertEquals(60_000L, spots[film.key])
+        spots.stopped(talk, 600_000, 3_600_000, video = false)
         eventually(true) { file.exists() && "600000" in file.readText() }
-        assertEquals(600_000L, Spots(file, scope)["talk"])
+        assertEquals(600_000L, Spots(file, scope)[talk.key])
+        // Only what can be seen is worth a place in the row of what isn't finished.
+        assertEquals(listOf(Watched(film, 60_000, 3_600_000)), Spots(file, scope).watched.value)
         // Watched to the end, so the next time starts over.
-        spots.stopped("film", 3_590_000, 3_600_000, video = true)
-        assertNull(spots["film"])
-        spots.stopped("talk", 3_000, 3_600_000, video = false)
-        assertNull(spots["talk"])
+        spots.stopped(film, 3_590_000, 3_600_000, video = true)
+        assertNull(spots[film.key])
+        assertEquals(emptyList<Watched>(), spots.watched.value)
+        spots.stopped(talk, 3_000, 3_600_000, video = false)
+        assertNull(spots[talk.key])
+    }
+
+    @Test
+    fun `the video that was left last comes first, and private ones never show`() {
+        val spots = Spots(File(folder.root, "spots.json"), scope)
+        val private = Track("${Track.PRIVATE}x", "file:///x", false, "x", "")
+        listOf(song("1"), song("2"), private, song("1")).forEach { spots.stopped(it, 60_000, 3_600_000, video = true) }
+        assertEquals(listOf(song("1"), song("2")), spots.watched.value.map { it.track })
+        assertEquals(60_000L, spots[private.key])
+        spots.forget(song("1").key)
+        assertEquals(listOf(song("2")), spots.watched.value.map { it.track })
+        assertNull(spots[song("1").key])
+        spots.correct { it.takeUnless { track -> track == song("2") } }
+        assertEquals(emptyList<Watched>(), spots.watched.value)
     }
 
     @Test
@@ -270,11 +289,13 @@ class MemoryTest {
     @Test
     fun `a recording goes on where it was, however short`() {
         val spots = Spots(File(folder.root, "spots.json"), scope)
-        spots.stopped("message", 20_000, 60_000, video = false, recording = true)
-        assertEquals(20_000L, spots["message"])
-        spots.stopped("message", 57_000, 60_000, video = false, recording = true)
-        assertNull(spots["message"])
-        spots.stopped("short", 8_000, 20_000, video = false, recording = true)
-        assertNull(spots["short"])
+        val message = song("1").copy(id = Track.RECORDING + "1")
+        assertTrue(message.isRecording)
+        spots.stopped(message, 20_000, 60_000, video = false)
+        assertEquals(20_000L, spots[message.key])
+        spots.stopped(message, 57_000, 60_000, video = false)
+        assertNull(spots[message.key])
+        spots.stopped(message, 8_000, 20_000, video = false)
+        assertNull(spots[message.key])
     }
 }

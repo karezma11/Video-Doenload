@@ -275,7 +275,7 @@ private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, auto: AutoLists,
         part(R.string.tab_songs, songs.size) { songRows() }
         part(R.string.tab_recordings, recordings.size) { recordingRows() }
         when {
-            phone !is PhoneMusic.Ready -> item(key = "phone") { NotReady(phone, actions.onAllow) }
+            phone !is PhoneMusic.Ready -> item(key = "phone") { NotAllowed(R.drawable.ic_note, R.string.music_allow_title, R.string.music_allow_hint, loading = phone == PhoneMusic.Loading, actions.onAllow) }
             lists.isEmpty() && people.isEmpty() && records.isEmpty() && songs.isEmpty() && recordings.isEmpty() -> item(key = "none") { EmptyText(stringResource(R.string.library_nothing)) }
         }
     }
@@ -306,7 +306,7 @@ private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, auto: AutoLists,
                 listRows(lists.drop(1))
             }
 
-            phone !is PhoneMusic.Ready -> item(key = "phone") { NotReady(phone, actions.onAllow) }
+            phone !is PhoneMusic.Ready -> item(key = "phone") { NotAllowed(R.drawable.ic_note, R.string.music_allow_title, R.string.music_allow_hint, loading = phone == PhoneMusic.Loading, actions.onAllow) }
             tab == MusicTab.RECORDINGS -> {
                 if (present.size > 1) item(key = "kinds") { Kinds(present, kind.takeIf { it in present }) { kind = it } }
                 if (recordings.isEmpty()) {
@@ -346,7 +346,7 @@ private fun MusicTabs(phone: PhoneMusic, lists: List<Playlist>, auto: AutoLists,
                         onShuffled = { actions.tracks.onPlay(songs.map { it.track }, songs.indices.random(), true) },
                     )
                 }
-                item(key = "sort") { CountAndOrder(songs.size, order) { order = it } }
+                item(key = "sort") { CountAndOrder(songsText(songs.size), orders, order) { order = it } }
                 songRows()
             }
 
@@ -368,58 +368,6 @@ private fun Kinds(present: List<Recording>, chosen: Recording?, onPick: (Recordi
 
 @Composable
 private fun recordingsText(count: Int): String = LocalResources.current.getQuantityString(R.plurals.recordings_count, count, count.toString())
-
-@Composable
-private fun Count(text: String, modifier: Modifier) =
-    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
-
-@Composable
-private fun NotReady(phone: PhoneMusic, onAllow: () -> Unit) {
-    Column(
-        Modifier.column().padding(horizontal = 20.dp, vertical = 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (phone == PhoneMusic.Loading) {
-            CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp)
-            return@Column
-        }
-        Icon(painterResource(R.drawable.ic_note), contentDescription = null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(stringResource(R.string.music_allow_title), style = MaterialTheme.typography.titleMedium)
-        Text(
-            stringResource(R.string.music_allow_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Button(onClick = onAllow, Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) { Text(stringResource(R.string.music_allow)) }
-    }
-}
-
-@Composable
-private fun CountAndOrder(count: Int, order: SongOrder, onOrder: (SongOrder) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Row(Modifier.column().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-        Count(songsText(count), Modifier.weight(1f))
-        Box {
-            TextButton(onClick = { open = true }) {
-                Icon(painterResource(R.drawable.ic_sort), stringResource(R.string.sort), Modifier.size(18.dp))
-                Text(stringResource(orders.getValue(order)), Modifier.padding(start = 6.dp))
-            }
-            DropdownMenu(open, onDismissRequest = { open = false }, shape = RoundedCornerShape(14.dp)) {
-                orders.forEach { (value, name) ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(name), color = if (value == order) MaterialTheme.colorScheme.primary else Color.Unspecified) },
-                        onClick = {
-                            open = false
-                            onOrder(value)
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun OpenGroup(
@@ -543,25 +491,6 @@ private fun OpenPlaylist(playlist: Playlist, marks: Marks, padding: PaddingValue
     }
 }
 
-@Composable
-private fun MoreMenu(choices: List<Pair<Int, () -> Unit>>) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Action(R.drawable.ic_more, R.string.more, tint = MaterialTheme.colorScheme.onSurfaceVariant) { open = true }
-        DropdownMenu(open, onDismissRequest = { open = false }, shape = RoundedCornerShape(14.dp)) {
-            choices.forEach { (name, action) ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(name), style = MaterialTheme.typography.bodyMedium) },
-                    onClick = {
-                        open = false
-                        action()
-                    },
-                )
-            }
-        }
-    }
-}
-
 /** Marks any number of songs, and adds them to [playlist] at once. */
 @Composable
 private fun PickSongs(playlist: Playlist, phone: PhoneMusic, recent: List<Track>, padding: PaddingValues, actions: MusicActions) {
@@ -607,7 +536,7 @@ private fun PickSongs(playlist: Playlist, phone: PhoneMusic, recent: List<Track>
             }
             item(key = "phone") { SectionTitle(stringResource(R.string.music_allow_title), Modifier.column().padding(top = 16.dp, bottom = 8.dp)) }
             when {
-                phone !is PhoneMusic.Ready -> item(key = "wait") { NotReady(phone, actions.onAllow) }
+                phone !is PhoneMusic.Ready -> item(key = "wait") { NotAllowed(R.drawable.ic_note, R.string.music_allow_title, R.string.music_allow_hint, loading = phone == PhoneMusic.Loading, actions.onAllow) }
                 songs.isEmpty() -> item(key = "none") { EmptyText(stringResource(if (query.isBlank()) R.string.music_empty else R.string.library_nothing)) }
                 else -> items(songs, key = { it.key }) { row(it) }
             }

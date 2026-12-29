@@ -35,8 +35,11 @@ import app.videohook.HookApp
 import app.videohook.MainActivity
 import app.videohook.R
 import app.videohook.data.PhoneSongs
+import app.videohook.data.PhoneVideos
 import app.videohook.data.Settings
 import app.videohook.data.SongCovers
+import app.videohook.tv.Tv
+import app.videohook.tv.TvPlayer
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -52,6 +55,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -67,6 +71,10 @@ class PlaybackService : MediaLibraryService() {
     private val shelves by lazy { Shelves(app) }
     private var effects: SoundEffects? = null
     private lateinit var memory: Memory
+    private var onTv: TvPlayer? = null
+
+    /** By how many decibels a quiet song has to be louder than it is. */
+    private val raise = MutableStateFlow(0f)
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.applied(base))
 
@@ -75,7 +83,7 @@ class PlaybackService : MediaLibraryService() {
         val sound = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
         // Chosen here, so that the effects know it before anything plays.
         val sounds = Util.generateAudioSessionId(this)
-        val player = ExoPlayer.Builder(this, SourceFactory(this, app.streams))
+        val player = ExoPlayer.Builder(this, SourceFactory(this, app.streams, app.lan))
             // Stops for calls and for other apps that play, and when the headphones come out.
             .setAudioAttributes(sound, true)
             .setHandleAudioBecomingNoisy(true)
@@ -92,19 +100,23 @@ class PlaybackService : MediaLibraryService() {
         val volume = Volume { player.volume = it }
         val crossfade = Crossfade(
             player, volume, scope,
-            another = { ExoPlayer.Builder(this, SourceFactory(this, app.streams)).setAudioAttributes(sound, false).build().apply { setAudioSessionId(sounds) } },
+            another = { ExoPlayer.Builder(this, SourceFactory(this, app.streams, app.lan)).setAudioAttributes(sound, false).build().apply { setAudioSessionId(sounds) } },
             seconds = { app.settings.choices.value.crossfade },
             onNext = app.sleep::songEnded,
         )
         player.addListener(Recovery(player))
         player.addListener(Follower(player))
+        player.addListener(Diary())
         player.addListener(memory)
         player.addListener(skipper)
         player.addListener(Endless(app, player, scope))
         player.addListener(crossfade)
         player.addListener(Speeds(player))
+        val desk = FilmDesk(player, app.film)
+        player.addListener(desk)
         player.addListener(Clock { everyMs ->
             memory.tick(everyMs)
+            desk.tick()
             skipper.tick()
             crossfade.tick()
         })
@@ -113,10 +125,20 @@ class PlaybackService : MediaLibraryService() {
             DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_hook) },
         )
         app.player = player
+        app.desk = desk
         scope.launch { memory.restore() }
+        scope.launch {
+            var before = app.subtitles.state.value
+            app.subtitles.state.collect { now ->
+                if (now.track?.key == before.track?.key && (now.cues != before.cues || now.delayMs != before.delayMs)) onTv?.again()
+                before = now
+            }
+        }
+        scope.launch { app.television.view.map { it.on }.distinctUntilChanged().collect { show(it, player) } }
         scope.launch { app.sound.collect(effects::apply) }
         scope.launch { sleep(player, volume) }
-        scope.launch { evenOut(player, volume, effects) }
+        scope.launch { evenOut(player, volume) }
+        scope.launch { combine(raise, app.louder) { even, own -> even + SoundEffects.decibels(own) }.collect(effects::boost) }
         scope.launch { app.settings.choices.collect { skipSilence(player) } }
         scope.launch { app.playlists.all.collect { showButtons() } }
     }
@@ -125,18 +147,29 @@ class PlaybackService : MediaLibraryService() {
         val last = plan == SleepPlan.Songs(1)
         player.pauseAtEndOfMediaItems = last
         when {
-            plan is SleepPlan.At -> app.sleep.run(plan, volume = { volume.sleep = it }, stop = player::pause)
+            plan is SleepPlan.At -> app.sleep.run(plan, volume = { volume.sleep = it }, stop = { session?.player?.pause() })
             last -> app.sleep.fadeWith(left = { player.duration.takeIf { it > 0 }?.minus(player.currentPosition) }, volume = { volume.sleep = it })
         }
     }
 
+    /** Lets a TV play instead of the phone, or the phone again. That then waits, since nobody wants it to be loud all of a sudden. */
+    private fun show(tv: Tv?, player: ExoPlayer) {
+        val session = session ?: return
+        val before = onTv
+        if (tv == null && before == null) return
+        before?.leave()
+        onTv = tv?.let { TvPlayer(player, app.television, scope, onEnded = app.sleep::songEnded) }?.also { it.addListener(Diary()) }
+        session.player = onTv ?: player
+        app.onAir.value = app.onAir.value?.copy(playing = session.player.isPlaying)
+    }
+
     /** Turns loud songs down and quiet ones up, and already listens to the next one. */
-    private suspend fun evenOut(player: ExoPlayer, volume: Volume, effects: SoundEffects) =
+    private suspend fun evenOut(player: ExoPlayer, volume: Volume) =
         combine(app.settings.choices.map { it.evenLoudness }.distinctUntilChanged(), app.onAir.map { it?.track }.distinctUntilChangedBy { it?.key }) { on, track -> track.takeIf { on } }
             .collectLatest { track ->
                 val change = Loudness.change(track?.let { app.loudness.of(it) })
                 volume.even = Loudness.factor(change.coerceAtMost(0f))
-                effects.boost(change.coerceAtLeast(0f))
+                raise.value = change.coerceAtLeast(0f)
                 if (track != null && player.hasNextMediaItem()) Track.of(player.getMediaItemAt(player.nextMediaItemIndex))?.let { app.loudness.of(it) }
             }
 
@@ -151,12 +184,15 @@ class PlaybackService : MediaLibraryService() {
         memory.keepNow()
         scope.cancel()
         effects?.release()
-        session?.run {
-            player.release()
-            release()
-        }
+        app.television.leave()
+        onTv?.leave()
+        onTv = null
+        session?.release()
         session = null
+        app.player?.release()
         app.player = null
+        app.desk = null
+        app.film.value = Film()
         app.onAir.value = app.onAir.value?.copy(playing = false)
         super.onDestroy()
     }
@@ -175,18 +211,15 @@ class PlaybackService : MediaLibraryService() {
         val texts = Settings.applied(app)
         fun button(icon: Int, name: Int, command: SessionCommand, slot: Int) = CommandButton.Builder(icon)
             .setDisplayName(texts.getString(name)).setSessionCommand(command).setSlots(slot, CommandButton.SLOT_OVERFLOW).build()
-        session.setMediaButtonPreferences(
-            listOf(
-                button(
-                    if (favorite) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED,
-                    if (favorite) R.string.favorite_remove else R.string.favorite_add, FAVORITE, CommandButton.SLOT_BACK_SECONDARY,
-                ),
-                button(
-                    if (player.shuffleModeEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF,
-                    R.string.shuffle, SHUFFLE, CommandButton.SLOT_FORWARD_SECONDARY,
-                ),
-            ),
+        val heart = button(
+            if (favorite) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED,
+            if (favorite) R.string.favorite_remove else R.string.favorite_add, FAVORITE, CommandButton.SLOT_BACK_SECONDARY,
         )
+        val shuffle = button(
+            if (player.shuffleModeEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF,
+            R.string.shuffle, SHUFFLE, CommandButton.SLOT_FORWARD_SECONDARY,
+        )
+        session.setMediaButtonPreferences(listOfNotNull(heart.takeUnless { track?.isPrivate == true }, shuffle))
     }
 
     private inner class Requests : MediaLibrarySession.Callback {
@@ -320,15 +353,6 @@ class PlaybackService : MediaLibraryService() {
             if (on) player.shuffleOrder = player.shuffleOrder.cloneAndSet(player.mediaItemCount, player.currentMediaItemIndex)
         }
 
-        override fun onEvents(player: Player, events: Player.Events) {
-            if (player.isPlaying && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
-                player.currentMediaItem?.let(Track::of)?.takeUnless { it.isRecording }?.let(app.history::played)
-            }
-            if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_TIMELINE_CHANGED)) showButtons()
-            val track = player.currentMediaItem?.let(Track::of)
-            app.onAir.value = track?.let { OnAir(it, playing = player.playWhenReady && player.playbackState in listOf(Player.STATE_BUFFERING, Player.STATE_READY)) }
-        }
-
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) app.sleep.cancel()
         }
@@ -343,10 +367,24 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    /** Writes down what is played, here or on a TV, and tells the rest of the app. */
+    private inner class Diary : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            // Then the phone's own player only keeps the queue.
+            if (onTv != null && player !== onTv) return
+            if (player.isPlaying && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                player.currentMediaItem?.let(Track::of)?.takeUnless { it.isRecording || it.isPrivate }?.let(app.history::played)
+            }
+            if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_TIMELINE_CHANGED)) showButtons()
+            val track = player.currentMediaItem?.let(Track::of)?.takeUnless { it.isPrivate }
+            app.onAir.value = track?.let { OnAir(it, playing = player.playWhenReady && player.playbackState in listOf(Player.STATE_BUFFERING, Player.STATE_READY)) }
+        }
+    }
+
     /** For the picture in the notification. The address of a song on the phone also stands for its cover. */
     private inner class Covers(private val others: BitmapLoader = DataSourceBitmapLoader.Builder(this).build()) : BitmapLoader by others {
         override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
-            if (!PhoneSongs.isSong(uri.toString())) return others.loadBitmap(uri)
+            if (!PhoneSongs.isSong(uri.toString()) && !PhoneVideos.isVideo(uri.toString())) return others.loadBitmap(uri)
             return DataSourceBitmapLoader.DEFAULT_EXECUTOR_SERVICE.get().submit(Callable { SongCovers.load(this@PlaybackService, uri.toString(), COVER_PIXELS) })
         }
     }

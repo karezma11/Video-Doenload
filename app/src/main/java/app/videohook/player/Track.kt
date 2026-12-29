@@ -27,6 +27,9 @@ data class Track(
     /** Whether it is something that was said. Those don't belong with what someone listens to. */
     val isRecording: Boolean get() = id.startsWith(RECORDING)
 
+    /** Whether it lies in the folder that only the person can open. It leaves no traces anywhere else. */
+    val isPrivate: Boolean get() = id.startsWith(PRIVATE)
+
     fun toMediaItem(): MediaItem = MediaItem.Builder()
         .setMediaId(id)
         // The service gets items without their address, except for what stands in the request.
@@ -52,6 +55,9 @@ data class Track(
         /** How the [id] of a recording on the phone begins. */
         const val RECORDING = "recording/"
 
+        /** The same for a video in the private folder. */
+        const val PRIVATE = "private/"
+
         private const val STREAM = "videohook"
         private const val PAGE = "url"
 
@@ -62,6 +68,12 @@ data class Track(
             id = info.url, address = info.url, stream = true, title = info.title,
             author = info.author ?: Links.site(info.url), picture = info.picture, seconds = info.seconds,
         )
+
+        /** For the [address] of a file or a live stream. See [Links.media]. */
+        fun ofLink(address: String): Track {
+            val file = Uri.decode(address.substringBefore('?').trimEnd('/').substringAfterLast('/')).substringBeforeLast('.')
+            return Track(id = address, address = address, stream = false, title = file.ifBlank { Links.site(address) }, author = Links.site(address))
+        }
 
         fun fromJson(json: JSONObject): Track? {
             return Track(
@@ -92,6 +104,10 @@ data class Track(
                 seconds = item.seconds.takeIf { item.files.size == 1 },
             )
         }
+
+        /** Whether watching it needs the internet, which can cost money. */
+        fun isStreamed(item: MediaItem?): Boolean =
+            page(item) != null || (item?.localConfiguration?.uri ?: item?.requestMetadata?.mediaUri)?.scheme?.lowercase() in listOf("http", "https", "rtsp")
 
         /** The page a streamed [item] comes from, or null for a saved file. */
         fun page(item: MediaItem?): String? {

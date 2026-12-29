@@ -98,7 +98,7 @@ class PlayerScreensTest : ScreenTest() {
     @Test
     fun `the timer is chosen in two taps, and shows what is left`() {
         more(
-            stream, PlayerExtras(sleep = SleepPlan.At(5), sleepLeft = { 754_000 }, subtitles = Subtitles.State("p"), canFloat = true),
+            stream, PlayerExtras(sleep = SleepPlan.At(5), sleepLeft = { 754_000 }, subtitles = Subtitles.State(stream.track, "p"), canFloat = true),
             actions = PlayerActions(onSleepAfter = { done += it }, onSleepAfterSongs = { done += "songs $it" }, onSleepOff = { done += "off" }, onFloat = { done += "float" }),
         )
         capture("more")
@@ -125,7 +125,7 @@ class PlayerScreensTest : ScreenTest() {
     @Test
     fun `subtitles are looked for when somebody wants them`() {
         more(
-            stream, PlayerExtras(subtitles = Subtitles.State("p", tracks = listOf(ar, en), chosen = en)), dark = true,
+            stream, PlayerExtras(subtitles = Subtitles.State(stream.track, "p", tracks = listOf(ar, en), chosen = en)), dark = true,
             actions = PlayerActions(onLookForCaptions = { done += "look" }, onCaptions = { done += it ?: "none" }),
         )
         compose.onNodeWithText("الترجمة المكتوبة").performClick()
@@ -164,7 +164,7 @@ class PlayerScreensTest : ScreenTest() {
     fun `two taps on the video jump, and subtitles stand over it`() {
         val notices = MutableSharedFlow<Notice>(replay = 1).apply { tryEmit(Notice.Continued(754_000)) }
         player(
-            stream, PlayerExtras(subtitles = Subtitles.State("p", chosen = ar, cues = listOf(Cue(16_000, 20_000, "تشرق الشمس على البحر\nويبدأ يوم جديد")))),
+            stream, PlayerExtras(subtitles = Subtitles.State(stream.track, "p", chosen = ar, cues = listOf(Cue(16_000, 20_000, "تشرق الشمس على البحر\nويبدأ يوم جديد")))),
             PlayerActions(position = { 17_000 }, onForward = { done += "forward" }, onBack = { done += "back" }, notices = notices),
         )
         capture("player-captions")
@@ -181,7 +181,7 @@ class PlayerScreensTest : ScreenTest() {
         var volume = 0.2f
         var brightness = 0.9f
         player(
-            stream, PlayerExtras(subtitles = Subtitles.State("p", chosen = ar, cues = listOf(Cue(16_000, 20_000, "ويبدأ يوم جديد")))), fullscreen = true,
+            stream, PlayerExtras(subtitles = Subtitles.State(stream.track, "p", chosen = ar, cues = listOf(Cue(16_000, 20_000, "ويبدأ يوم جديد")))), fullscreen = true,
             actions = PlayerActions(position = { 17_000 }, volume = Dial({ volume }, { volume = it }), brightness = Dial({ brightness }, { brightness = it })),
         )
         compose.onRoot().performTouchInput { swipe(Offset(width * 0.62f, height * 0.7f), Offset(width * 0.62f, height * 0.3f), 200) }
@@ -199,7 +199,7 @@ class PlayerScreensTest : ScreenTest() {
     fun `the small window holds the video and nothing to press`() {
         compose.setContent {
             HookTheme {
-                FloatingPlayer(stream, PlayerExtras(subtitles = Subtitles.State("p", chosen = ar, cues = listOf(Cue(16_000, 20_000, "ويبدأ يوم جديد")))), PlayerActions(position = { 17_000 })) { Box(it.background(scenery)) }
+                FloatingPlayer(stream, PlayerExtras(subtitles = Subtitles.State(stream.track, "p", chosen = ar, cues = listOf(Cue(16_000, 20_000, "ويبدأ يوم جديد")))), PlayerActions(position = { 17_000 })) { Box(it.background(scenery)) }
             }
         }
         compose.onNodeWithText("ويبدأ يوم جديد").assertIsDisplayed()

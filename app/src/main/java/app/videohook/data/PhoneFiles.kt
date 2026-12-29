@@ -26,9 +26,9 @@ object PhoneFiles {
     fun askToDelete(context: Context, addresses: List<String>): IntentSender? =
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) null else MediaStore.createDeleteRequest(context.contentResolver, addresses.map { it.toUri() }).intentSender
 
-    /** Android's question whether the app may write into a file. */
-    fun askToChange(context: Context, address: String): IntentSender? =
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) null else MediaStore.createWriteRequest(context.contentResolver, listOf(address.toUri())).intentSender
+    /** Android's question whether the app may write into files, or take them somewhere else. */
+    fun askToChange(context: Context, addresses: List<String>): IntentSender? =
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) null else MediaStore.createWriteRequest(context.contentResolver, addresses.take(MOST).map { it.toUri() }).intentSender
 
     /** For the older versions, which don't do it themselves. Tells which are gone. */
     fun delete(context: Context, addresses: List<String>): List<String> = addresses.filter { address ->

@@ -46,6 +46,8 @@ data class NowPlaying(
     /** Width divided by height, or null when there is only sound. */
     val shape: Float? = null,
     val failure: PlayFailure? = null,
+    /** Whether it is happening right now, so that it has no end. */
+    val live: Boolean = false,
 ) {
     val id get() = track.id
 
@@ -231,7 +233,7 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
 
     /** Someone who only listens doesn't need the picture of a stream, which is most of the data. */
     private fun showPicture(player: Player, show: Boolean) {
-        val hide = !show && Track.page(player.currentMediaItem) != null
+        val hide = !show && Track.isStreamed(player.currentMediaItem)
         val wanted = player.trackSelectionParameters
         if ((C.TRACK_TYPE_VIDEO in wanted.disabledTrackTypes) != hide) {
             player.trackSelectionParameters = wanted.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, hide).build()
@@ -281,6 +283,7 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
             repeat = Repeat.of(player.repeatMode),
             shape = if (size.width > 0 && size.height > 0) size.width * size.pixelWidthHeightRatio / size.height else null,
             failure = error?.let(::failure),
+            live = player.isCurrentMediaItemLive,
         )
     }
 
