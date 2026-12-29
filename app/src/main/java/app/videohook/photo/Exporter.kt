@@ -131,7 +131,12 @@ internal object Exporter {
     /** The photo at [address] as a new file in [folder], not larger than [longest]. */
     @Throws(IOException::class)
     fun bring(context: Context, address: android.net.Uri, folder: File, longest: Int = 2_400): String {
-        val picture = Photos.upright(context, address, longest.toFloat()) ?: throw IOException("$address is no photo")
+        val picture = try {
+            Photos.upright(context, address, longest.toFloat())
+        } catch (e: RuntimeException) {
+            // Other apps can answer with anything.
+            throw IOException(e)
+        } ?: throw IOException("$address is no photo")
         return keep(picture, folder, picture.hasAlpha())
     }
 

@@ -124,7 +124,12 @@ class Shots(private val folder: File, private val scope: CoroutineScope) {
     /** Reads the colors in the file at [address] and keeps them. */
     @Throws(IOException::class)
     suspend fun bring(context: Context, address: Uri, name: String): Table = withContext(Dispatchers.IO) {
-        val cube = (context.contentResolver.openInputStream(address) ?: throw IOException("Can't open $address")).bufferedReader().use { Cube.read(it.lineSequence()) }
+        val cube = try {
+            (context.contentResolver.openInputStream(address) ?: throw IOException("Can't open $address")).bufferedReader().use { Cube.read(it.lineSequence()) }
+        } catch (e: RuntimeException) {
+            // Other apps can answer with anything.
+            throw IOException(e)
+        }
         val table = Table(newId(), name)
         tableFolder.mkdirs()
         File(tableFolder, table.id).outputStream().buffered().writer().use { output ->

@@ -85,7 +85,8 @@ fun BatchScreen(state: BatchState, recipes: List<Recipe>, tables: List<Table>, a
     val look = state.look
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            val panel = (maxHeight * 0.32f).coerceIn(150.dp, 300.dp)
+            // More than elsewhere, since there is a row above the filters.
+            val panel = (maxHeight * 0.4f).coerceIn(180.dp, 360.dp)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Action(R.drawable.ic_close, R.string.back, onClick = actions.onBack)

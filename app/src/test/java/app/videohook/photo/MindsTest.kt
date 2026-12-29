@@ -6,6 +6,10 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import androidx.core.graphics.createBitmap
+import java.io.File
+import java.io.IOException
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlinx.coroutines.runBlocking
@@ -13,10 +17,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -28,6 +34,18 @@ class MindsTest {
     private fun picture(wide: Int, high: Int, color: Int, draw: Canvas.() -> Unit = {}) = createBitmap(wide, high).apply { eraseColor(color); Canvas(this).draw() }
 
     private fun paint(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+
+    @Test
+    fun `a phone that can't run the models is told so`() {
+        // The library is made for phones, so it can't be loaded here either.
+        val context = RuntimeEnvironment.getApplication()
+        val minds = Minds(context)
+        repeat(2) { assertThrows(Minds.Lost::class.java) { runBlocking { minds.withPeople { it(FloatArray(1)) } } } }
+        val pack = File.createTempFile("pack", ".zip")
+        ZipOutputStream(pack.outputStream()).use { it.putNextEntry(ZipEntry("one")); it.write(ByteArray(8)); it.closeEntry() }
+        for (part in listOf("one", "two")) assertThrows(IOException::class.java) { Model.partOf(pack, part, context.cacheDir) }
+        assertEquals("nothing is left behind", emptyList<String>(), context.cacheDir.list().orEmpty().filter { it.startsWith("model") })
+    }
 
     @Test
     fun `places that are far from each other are filled one by one`() = runBlocking {

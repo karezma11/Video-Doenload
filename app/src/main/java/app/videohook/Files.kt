@@ -3,6 +3,7 @@ package app.videohook
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
@@ -21,6 +22,14 @@ object Files {
     fun viewIntent(file: SavedFile): Intent = Intent(Intent.ACTION_VIEW)
         .setDataAndType(Uri.parse(file.uri), file.mimeType)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** What [file] of another app is called, without its ending. */
+    fun nameOf(context: Context, file: Uri): String? = try {
+        context.contentResolver.query(file, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }?.substringBeforeLast('.')
+    } catch (_: RuntimeException) {
+        // Other apps answer in their own ways.
+        null
+    }
 
     /** Only works for files this installation saved, which are the only ones in the list. */
     fun delete(context: Context, file: SavedFile) {

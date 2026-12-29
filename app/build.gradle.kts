@@ -80,6 +80,8 @@ android {
     packaging {
         // yt-dlp's Python, FFmpeg and QuickJS run as programs, so they must be real files on disk.
         jniLibs.useLegacyPackaging = true
+        // The models run on the processor, not on the graphics chip.
+        jniLibs.excludes += "**/libLiteRtClGlAccelerator.so"
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 
@@ -148,7 +150,10 @@ dependencies {
     implementation(libs.taglib)
     implementation(libs.jcifs)
     implementation(libs.bouncycastle)
-    implementation(libs.litert)
+    implementation(libs.litert) {
+        // The app brings its models itself, so it doesn't need Google Play for them.
+        exclude(group = "com.google.android.play")
+    }
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)

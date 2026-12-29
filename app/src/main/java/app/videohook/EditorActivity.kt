@@ -932,8 +932,7 @@ class EditorActivity : ComponentActivity() {
         }
     }
 
-    private fun nameOf(file: Uri): String =
-        contentResolver.query(file, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }?.substringBeforeLast('.').orEmpty()
+    private fun nameOf(file: Uri): String = Files.nameOf(this, file).orEmpty()
 
     /** Lets [track] play under all of the video when it is [alone], or else from the moment that is shown. */
     private fun use(track: Track, alone: Boolean) {

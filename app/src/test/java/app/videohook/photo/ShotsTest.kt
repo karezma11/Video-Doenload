@@ -25,6 +25,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -79,6 +80,17 @@ class ShotsTest {
         shots.tidy(shot.copy(patches = listOf(Patch(used, 0f, 0f, 1f, 1f)))).join()
         assertEquals(setOf(Shots.ORIGINAL, used), shots.folderOf(shot.id).list()!!.toSet() - unused)
         assertFalse(File(shots.folderOf(shot.id), unused).exists())
+    }
+
+    @Test
+    fun `apps that refuse their files don't stop this one`() {
+        val address = Uri.parse("content://strict/1")
+        shadowOf(context.contentResolver).registerInputStreamSupplier(address) { throw SecurityException("No") }
+        val shots = shots()
+        assertThrows(IOException::class.java) { runBlocking { shots.begin(context, address) } }
+        assertThrows(IOException::class.java) { runBlocking { shots.bring(context, address, "No") } }
+        assertThrows(IOException::class.java) { Exporter.bring(context, address, folder.root) }
+        assertTrue(shots.tables.value.isEmpty())
     }
 
     @Test

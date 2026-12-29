@@ -407,7 +407,12 @@ private fun Erase(state: PhotoState, brush: Brush, onBrush: (Brush) -> Unit, act
     About(state.erasing.about)
     val letters = state.letters.orEmpty()
     when (state.erasing) {
-        Erasing.BRUSH -> Brushes(brush, onBrush, both = state.chosen != null)
+        Erasing.BRUSH -> {
+            // Before the brush, or it would be below the end of the panel.
+            Gone(state, actions)
+            return Brushes(brush, onBrush, both = state.chosen != null)
+        }
+
         Erasing.SPOTS -> Brushes(brush, onBrush, both = false)
         Erasing.LETTERS -> if (state.letters == null) {
             Add(R.string.erase_letters, R.drawable.ic_search, actions.onLetters)
@@ -417,12 +422,15 @@ private fun Erase(state: PhotoState, brush: Brush, onBrush: (Brush) -> Unit, act
 
         Erasing.TOUCH -> Unit
     }
-    if (state.erasing == Erasing.SPOTS) return
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val any = state.chosen != null || state.picked.isNotEmpty()
-        Strong(R.string.erase_do, any, actions.onErase)
-        if (any) SmallButton(R.string.erase_clear, actions.onClearChosen)
-    }
+    if (state.erasing != Erasing.SPOTS) Gone(state, actions)
+}
+
+/** Lets what was chosen go away, or stay after all. */
+@Composable
+private fun Gone(state: PhotoState, actions: PhotoActions) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val any = state.chosen != null || state.picked.isNotEmpty()
+    Strong(R.string.erase_do, any, actions.onErase)
+    if (any) SmallButton(R.string.erase_clear, actions.onClearChosen)
 }
 
 /** What the tool is there for. */

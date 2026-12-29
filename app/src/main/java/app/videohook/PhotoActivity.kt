@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -96,15 +95,7 @@ class PhotoActivity : ComponentActivity() {
         onBring = { chooseTable.launch(arrayOf("*/*")) }, onForgetRecipe = app.shots::forget, onForgetTable = app.shots::forget, sample = model::sample,
     )
 
-    private fun nameOf(file: Uri): String {
-        val name = try {
-            contentResolver.query(file, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
-        } catch (_: RuntimeException) {
-            // Other apps answer in their own ways.
-            null
-        }
-        return name?.substringBeforeLast('.')?.ifBlank { null } ?: getString(R.string.page_photos)
-    }
+    private fun nameOf(file: Uri): String = Files.nameOf(this, file)?.ifBlank { null } ?: getString(R.string.page_photos)
 
     override fun onStop() {
         super.onStop()
