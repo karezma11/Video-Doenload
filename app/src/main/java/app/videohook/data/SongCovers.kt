@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Size
 import androidx.core.net.toUri
+import app.videohook.edit.Photos
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
@@ -18,6 +19,7 @@ object SongCovers {
     fun load(context: Context, song: String, pixels: Int): Bitmap {
         if (PhoneVideos.isVideo(song)) return PhoneVideos.picture(context, song, pixels)
         val uri = song.toUri()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && PhonePhotos.isPhoto(song)) return Photos.upright(context, uri, pixels.toFloat()) ?: throw IOException("No picture in $song")
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             context.contentResolver.loadThumbnail(uri, Size(pixels, pixels), null)
         } else {

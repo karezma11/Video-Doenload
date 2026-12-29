@@ -105,6 +105,45 @@ internal object Picker {
     }
 }
 
+/** Finds the people in a photo. */
+internal object PeopleFinder {
+    const val SIDE = 256
+
+    /** Everyone in [photo], as a picture that is white there. Null when there is nobody. */
+    fun find(photo: Bitmap, mind: Mind): Bitmap? {
+        val whole = look(photo, mind)
+        val box = whole.box() ?: return null
+        val (wide, high) = photo.width to photo.height
+        // Seen from closer by, there is more of the edges.
+        val edge = 0.12f * maxOf(box.width * wide, box.height * high)
+        val (left, top) = (box.left * wide - edge).toInt().coerceAtLeast(0) to (box.top * high - edge).toInt().coerceAtLeast(0)
+        val (right, bottom) = (box.right * wide + edge).toInt().coerceAtMost(wide) to (box.bottom * high + edge).toInt().coerceAtMost(high)
+        if ((right - left).toFloat() * (bottom - top) > 0.75f * wide * high) return Picker.painted(whole, photo)
+        val part = Bitmap.createBitmap(photo, left, top, right - left, bottom - top)
+        val closer = look(part, mind).takeIf { it.box() != null } ?: return Picker.painted(whole, photo)
+        val result = createBitmap(wide, high)
+        Canvas(result).drawBitmap(Picker.painted(closer, part), left.toFloat(), top.toFloat(), null)
+        return result
+    }
+
+    private fun look(photo: Bitmap, mind: Mind): Plane {
+        val small = photo.scale(SIDE, SIDE)
+        val points = IntArray(SIDE * SIDE).also { small.getPixels(it, 0, SIDE, 0, 0, SIDE, SIDE) }
+        return Plane(SIDE, SIDE, mind(FloatArray(SIDE * SIDE * 3) { ((points[it / 3] shr (16 - 8 * (it % 3))) and 0xFF) / 255f })[0])
+    }
+
+    private fun Plane.box(): Box? {
+        var (left, top, right, bottom) = listOf(SIDE, SIDE, -1, -1)
+        var count = 0
+        for (y in 0 until SIDE) for (x in 0 until SIDE) if (values[y * SIDE + x] > 0.6f) {
+            count++
+            left = minOf(left, x); right = maxOf(right, x); top = minOf(top, y); bottom = maxOf(bottom, y)
+        }
+        // A few points are no person.
+        return if (count < SIDE * SIDE / 150) null else Box(left.toFloat() / SIDE, top.toFloat() / SIDE, (right + 1f) / SIDE, (bottom + 1f) / SIDE)
+    }
+}
+
 /** Something written in a photo, as the four corners around it: across and down, as parts of the photo. */
 data class Letters(val corners: List<Float>) {
     /** Whether a finger at [x] and [y] means it. */

@@ -60,7 +60,7 @@ class Shots(private val folder: File, private val scope: CoroutineScope) {
     suspend fun begin(context: Context, address: Uri): Shot = withContext(Dispatchers.IO) {
         val id = newId()
         val folder = folderOf(id).apply { mkdirs() }
-        val base = File(folder, "photo")
+        val base = File(folder, ORIGINAL)
         try {
             (context.contentResolver.openInputStream(address) ?: throw IOException("Can't open $address")).use { input -> base.outputStream().use { input.copyTo(it) } }
             val (width, height) = Photos.size(base) ?: throw IOException("$address is not a photo")
@@ -74,8 +74,8 @@ class Shots(private val folder: File, private val scope: CoroutineScope) {
 
     /** The photo of [shot] as large as it was, or with no side longer than [longest], and never with more points than a phone can keep. */
     @Throws(IOException::class)
-    fun base(shot: Shot, longest: Int = Int.MAX_VALUE): Bitmap {
-        val most = sqrt(MOST_POINTS / (shot.width.toFloat() * shot.height)).coerceAtMost(1f) * maxOf(shot.width, shot.height)
+    fun base(shot: Shot, longest: Int = Int.MAX_VALUE, points: Float = MOST_POINTS): Bitmap {
+        val most = sqrt(points / (shot.width.toFloat() * shot.height)).coerceAtMost(1f) * maxOf(shot.width, shot.height)
         return Photos.upright(File(folderOf(shot.id), shot.base), minOf(longest.toFloat(), most)) ?: throw IOException("The photo of ${shot.id} is gone")
     }
 
@@ -103,10 +103,10 @@ class Shots(private val folder: File, private val scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) { folderOf(id).deleteRecursively() }
     }
 
-    /** Deletes the files of [shot] that neither it nor anything that can still be taken back needs. */
-    fun tidy(shot: Shot, base: Set<String> = setOf(shot.base)) = scope.launch(Dispatchers.IO) {
+    /** Deletes the files of [shot] that it doesn't need any longer. The photo itself stays. */
+    fun tidy(shot: Shot) = scope.launch(Dispatchers.IO) {
         val json = shot.toJson().toString()
-        folderOf(shot.id).listFiles()?.forEach { if (it.name !in base && it.name != "thumb.jpg" && !json.contains(it.name)) it.delete() }
+        folderOf(shot.id).listFiles()?.forEach { if (it.name != ORIGINAL && it.name != "thumb.jpg" && !json.contains(it.name)) it.delete() }
     }
 
     fun keep(name: String, shot: Shot) {
@@ -162,6 +162,7 @@ class Shots(private val folder: File, private val scope: CoroutineScope) {
         /** Photos with more than this are made a little smaller. Three copies of one have to fit into the memory. */
         const val MOST_POINTS = 24_000_000f
         private const val THUMB = 480
+        internal const val ORIGINAL = "photo"
 
         fun newId(): String = UUID.randomUUID().toString()
 

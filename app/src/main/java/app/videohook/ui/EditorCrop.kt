@@ -131,7 +131,7 @@ internal fun CropScreen(picture: Bitmap, dress: Dress, onDone: (Dress) -> Unit, 
 
 /** The frame that a finger pulls. [shape] is how much of the width it takes for each part of the height. */
 @Composable
-private fun Grip(crop: Crop, shape: Float?, onChange: (Crop) -> Unit) {
+internal fun Grip(crop: Crop, shape: Float?, onChange: (Crop) -> Unit) {
     val current by rememberUpdatedState(crop)
     val kept by rememberUpdatedState(shape)
     Canvas(

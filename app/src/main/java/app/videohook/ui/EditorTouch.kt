@@ -77,7 +77,7 @@ private fun held(state: EditorState, painter: Painter, ms: Long): Held? {
 }
 
 /** How large [words] are as parts of a video of this [shape]. */
-private fun Painter.part(words: Words, shape: Float): Pair<Float, Float> {
+internal fun Painter.part(words: Words, shape: Float): Pair<Float, Float> {
     val (width, height) = if (shape < 1) 720 to (720 / shape).toInt() else (720 * shape).toInt() to 720
     return size(words, width, height).let { (wide, high) -> wide.toFloat() / width to high.toFloat() / height }
 }

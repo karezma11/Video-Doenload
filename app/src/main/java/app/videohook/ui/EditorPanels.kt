@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -107,11 +108,11 @@ internal fun Panel(state: EditorState, styles: List<Style>, favorites: List<Stri
     val clip = state.project.clips.getOrNull(state.clip) ?: return
     when (state.tool) {
         Tool.TEMPLATES -> Templates(state, clip, styles, favorites, actions)
-        Tool.CLIP -> Page { ClipTools(state, clip, actions) }
-        Tool.WORDS -> Page { WordTools(state, stillAt(state, position), actions) }
-        Tool.LAYERS -> Page { LayerTools(state, stillAt(state, position), actions) }
-        Tool.SOUND -> Page { SoundTools(state, clip, position(), actions) }
-        Tool.CUT -> Page {
+        Tool.CLIP -> ToolPage { ClipTools(state, clip, actions) }
+        Tool.WORDS -> ToolPage { WordTools(state, stillAt(state, position), actions) }
+        Tool.LAYERS -> ToolPage { LayerTools(state, stillAt(state, position), actions) }
+        Tool.SOUND -> ToolPage { SoundTools(state, clip, position(), actions) }
+        Tool.CUT -> ToolPage {
             if (state.clip == 0) {
                 About(R.string.first_clip)
             } else {
@@ -120,7 +121,7 @@ internal fun Panel(state: EditorState, styles: List<Style>, favorites: List<Stri
             }
         }
 
-        Tool.EFFECT -> Page {
+        Tool.EFFECT -> ToolPage {
             Chips(Effect.entries, clip.effect, { it.title }, wrapped = true) { effect -> actions.changeClip(state) { it.copy(effect = effect) }; actions.onShow() }
             if (clip.effect in COLORED) {
                 Heading(R.string.tint_title)
@@ -141,7 +142,7 @@ internal fun Panel(state: EditorState, styles: List<Style>, favorites: List<Stri
             if (state.project.frame.tint != 0) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { Tints(state.project, actions) }
         }
 
-        Tool.SPEED -> Page {
+        Tool.SPEED -> ToolPage {
             if (clip.photo) {
                 About(R.string.only_videos)
             } else {
@@ -158,12 +159,12 @@ internal fun Panel(state: EditorState, styles: List<Style>, favorites: List<Stri
             }
         }
 
-        Tool.MOTION -> Page {
+        Tool.MOTION -> ToolPage {
             Chips(Motion.entries, clip.motion, { it.title }, wrapped = true) { motion -> actions.changeClip(state) { it.copy(motion = motion) }; actions.onShow() }
             ForAll { actions.onChange(null) { project -> project.copy(clips = project.clips.map { it.copy(motion = clip.motion) }) } }
         }
 
-        Tool.SHAPE -> Page { ShapeTools(state, clip, actions) }
+        Tool.SHAPE -> ToolPage { ShapeTools(state, clip, actions) }
     }
 }
 
@@ -179,7 +180,7 @@ internal fun EditorScreenActions.changeClip(state: EditorState, topic: String? =
     onChange(topic?.let { "$it ${state.clip}" }) { it.change(state.clip, change) }
 
 @Composable
-private fun Page(content: @Composable () -> Unit) {
+internal fun ToolPage(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
 }
 
@@ -197,10 +198,13 @@ internal fun SmallButton(text: Int, onClick: () -> Unit) = TextButton(onClick, c
 
 /** Puts something new into the video. */
 @Composable
-internal fun Add(text: Int, onClick: () -> Unit) {
+internal fun Add(text: Int, onClick: () -> Unit) = Add(text, R.drawable.ic_add, onClick)
+
+@Composable
+internal fun Add(text: Int, icon: Int, onClick: () -> Unit) {
     Surface(onClick = onClick, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
         Row(Modifier.heightIn(min = 40.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp))
+            Icon(painterResource(icon), null, Modifier.size(18.dp))
             Text(stringResource(text), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
@@ -240,8 +244,9 @@ internal fun Level(name: Int, value: String, at: Float, range: ClosedFloatingPoi
             Text(stringResource(name), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Text("\u2066$value\u2069", style = MaterialTheme.typography.titleSmall)
         }
+        val described = stringResource(name)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Slider(at.coerceIn(range), onChange, Modifier.height(36.dp), valueRange = range, onValueChangeFinished = onSettle)
+            Slider(at.coerceIn(range), onChange, Modifier.height(36.dp).semantics { contentDescription = described }, valueRange = range, onValueChangeFinished = onSettle)
         }
     }
 }
@@ -276,10 +281,10 @@ private fun Tints(project: Project, actions: EditorScreenActions) {
 internal fun percent(part: Float) = "${(part * 100).roundToInt()}%"
 
 @Composable
-private fun Card(title: String, chosen: Boolean, shape: Float, onClick: () -> Unit, picture: @Composable () -> Unit) {
+internal fun SketchCard(title: String, chosen: Boolean, shape: Float, onClick: () -> Unit, onHold: (() -> Unit)? = null, picture: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxHeight().widthIn(max = 150.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).semantics { selected = chosen },
+        Modifier.fillMaxHeight().widthIn(max = 150.dp).clip(RoundedCornerShape(12.dp)).combinedClickable(role = Role.Button, onLongClick = onHold, onClick = onClick).semantics { selected = chosen },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -306,17 +311,17 @@ private fun Templates(state: EditorState, clip: Clip, styles: List<Style>, favor
         LazyRow(Modifier.weight(1f).padding(top = 10.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (own) {
                 item(key = "keep") {
-                    Card(stringResource(R.string.template_keep), false, 9 / 16f, { naming = true }) { IconCard(R.drawable.ic_add) }
+                    SketchCard(stringResource(R.string.template_keep), false, 9 / 16f, { naming = true }) { IconCard(R.drawable.ic_add) }
                 }
                 items(styles, key = { it.id }) { style ->
-                    Card(style.name, state.project.template == style.id, 9 / 16f, { actions.onStyle(style) }) { ProjectPicture(style.project, clip, Modifier.fillMaxSize()) }
+                    SketchCard(style.name, state.project.template == style.id, 9 / 16f, { actions.onStyle(style) }) { ProjectPicture(style.project, clip, Modifier.fillMaxSize()) }
                 }
             } else {
                 item(key = "none") {
-                    Card(stringResource(R.string.template_none), state.project.template == null, 9 / 16f, { actions.onTemplate(null) }) { ClipPicture(clip, Modifier.fillMaxSize()) }
+                    SketchCard(stringResource(R.string.template_none), state.project.template == null, 9 / 16f, { actions.onTemplate(null) }) { ClipPicture(clip, Modifier.fillMaxSize()) }
                 }
                 items(Group.templates(group, favorites), key = { it.name }) { template ->
-                    Card(stringResource(template.title), state.project.template == template.name, 9 / 16f, { actions.onTemplate(template) }) {
+                    SketchCard(stringResource(template.title), state.project.template == template.name, 9 / 16f, { actions.onTemplate(template) }) {
                         // The video itself plays above, and that is enough to do for a phone.
                         TemplatePicture(template, Modifier.fillMaxSize(), moving = false)
                     }
@@ -328,7 +333,7 @@ private fun Templates(state: EditorState, clip: Clip, styles: List<Style>, favor
 }
 
 @Composable
-private fun IconCard(icon: Int) {
+internal fun IconCard(icon: Int) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
         Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
     }
@@ -395,7 +400,7 @@ internal val INKS = listOf(
 ).map { it.toInt() }
 
 /** More of them for larger areas. */
-private val TINTS = listOf(0xFFF3EBDD, 0xFFF6DCE0, 0xFFD9E3E1, 0xFFBFDDEE, 0xFF12403C, 0xFF0D1C33, 0xFF2B2436, 0xFF5B2333).map { it.toInt() }
+internal val TINTS = listOf(0xFFF3EBDD, 0xFFF6DCE0, 0xFFD9E3E1, 0xFFBFDDEE, 0xFF12403C, 0xFF0D1C33, 0xFF2B2436, 0xFF5B2333).map { it.toInt() }
 
 /** What [Project.tint] gives its color to. */
 private val COLORED = setOf(Effect.QUAD, Effect.EDGES, Effect.BLOOM, Effect.DREAM, Effect.DUOTONE)
@@ -469,7 +474,7 @@ private fun Looks(state: EditorState, clip: Clip, actions: EditorScreenActions) 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         LazyRow(Modifier.height(116.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(Look.entries, key = { it.name }) { look ->
-                Card(stringResource(look.title), look == state.project.look, 0.9f, { actions.onChange(null) { it.copy(look = look) } }) {
+                SketchCard(stringResource(look.title), look == state.project.look, 0.9f, { actions.onChange(null) { it.copy(look = look) } }) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.secondaryContainer)) {
                         picture?.let { shown -> Image(shown, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = remember(look) { ColorFilter.colorMatrix(ColorMatrix(look.grade.matrix(1f).array)) }) }
                     }
@@ -497,17 +502,17 @@ private fun Looks(state: EditorState, clip: Clip, actions: EditorScreenActions) 
 }
 
 /** How far from the middle a value between -1 and 1 is. */
-private fun signed(value: Float) = (value * 100).roundToInt().let { if (it > 0) "+$it" else "$it" }
+internal fun signed(value: Float) = (value * 100).roundToInt().let { if (it > 0) "+$it" else "$it" }
 
 /** Fingers can't find the exact middle, so it is a little wider. */
-private fun middle(value: Float) = if (abs(value) < 0.04f) 0f else value
+internal fun middle(value: Float) = if (abs(value) < 0.04f) 0f else value
 
 @Composable
 private fun <T> Sketches(options: List<T>, chosen: T, title: (T) -> Int, project: (T) -> Project, clip: Clip, modifier: Modifier = Modifier, onPick: (T) -> Unit) {
     LazyRow(modifier.fillMaxSize().padding(vertical = 12.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(options) { option ->
             val sketch = project(option)
-            Card(stringResource(title(option)), option == chosen, sketch.shape.ratio.coerceAtMost(1f), { onPick(option) }) { ProjectPicture(sketch, clip, Modifier.fillMaxSize(), words = false) }
+            SketchCard(stringResource(title(option)), option == chosen, sketch.shape.ratio.coerceAtMost(1f), { onPick(option) }) { ProjectPicture(sketch, clip, Modifier.fillMaxSize(), words = false) }
         }
     }
 }

@@ -1,5 +1,6 @@
 package app.videohook.photo
 
+import android.content.Context
 import android.util.Log
 import java.io.File
 import java.io.IOException
@@ -17,8 +18,9 @@ import org.tensorflow.lite.Interpreter
 internal typealias Mind = (FloatArray) -> List<FloatArray>
 
 /** Everything that looks at photos and understands something of them. One at a time, since each needs a lot of memory. */
-class Minds internal constructor(private val open: (Piece, String?) -> OpenMind) {
-    constructor(kit: Kit) : this({ piece, part -> Model(kit.file(piece), part) })
+class Minds internal constructor(private val open: (Piece?, String?) -> OpenMind) {
+    /** What finds people comes with the app, so there is no [Piece] for it. */
+    constructor(context: Context, kit: Kit) : this({ piece, part -> if (piece == null) Model(context) else Model(kit.file(piece), part) })
 
     /** A [Mind] that has to be closed. */
     internal interface OpenMind : Mind, AutoCloseable
@@ -50,14 +52,18 @@ class Minds internal constructor(private val open: (Piece, String?) -> OpenMind)
 
     internal suspend fun <T> with(piece: Piece, part: String? = null, work: suspend (Mind) -> T): T = think { open(piece, part).use { work(it) } }
 
+    internal suspend fun <T> withPeople(work: suspend (Mind) -> T): T = think { open(null, null).use { work(it) } }
+
     internal suspend fun <T> withFace(work: suspend (detector: Mind, landmarks: Mind) -> T): T = think {
         open(Piece.FACE, "face_detector.tflite").use { detector -> open(Piece.FACE, "face_landmarks_detector.tflite").use { landmarks -> work(detector, landmarks) } }
     }
 
-    /** [part] is its name when it is in a file together with others. */
-    private class Model(file: File, part: String?) : OpenMind {
-        private val options = Interpreter.Options().setNumThreads((Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)).setUseXNNPACK(true)
-        private val interpreter = if (part == null) Interpreter(file, options) else Interpreter(unpacked(file, part), options)
+    private class Model(private val interpreter: Interpreter) : OpenMind {
+        /** [part] is its name when it is in a file together with others. */
+        constructor(file: File, part: String?) : this(if (part == null) Interpreter(file, options()) else Interpreter(unpacked(file, part), options()))
+
+        constructor(context: Context) : this(Interpreter(context.assets.open("person/selfie_segmenter.tflite").use { it.readBytes() }.direct(), options()))
+
         private val input = direct(interpreter.getInputTensor(0).numElements())
         private val outputs = List(interpreter.outputTensorCount) { direct(interpreter.getOutputTensor(it).numElements()) }
 
@@ -71,11 +77,16 @@ class Minds internal constructor(private val open: (Piece, String?) -> OpenMind)
 
         override fun close() = interpreter.close()
 
-        private fun direct(count: Int) = ByteBuffer.allocateDirect(count * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
+        private companion object {
+            fun options(): Interpreter.Options = Interpreter.Options().setNumThreads((Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)).setUseXNNPACK(true)
 
-        private fun unpacked(file: File, part: String): ByteBuffer = ZipFile(file).use { zip ->
-            val bytes = zip.getInputStream(zip.getEntry(part) ?: throw IOException("There is no $part")).use { it.readBytes() }
-            ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).apply { rewind() }
+            fun direct(count: Int): ByteBuffer = ByteBuffer.allocateDirect(count * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
+
+            fun ByteArray.direct(): ByteBuffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder()).put(this).apply { rewind() }
+
+            fun unpacked(file: File, part: String): ByteBuffer = ZipFile(file).use { zip ->
+                zip.getInputStream(zip.getEntry(part) ?: throw IOException("There is no $part")).use { it.readBytes() }.direct()
+            }
         }
     }
 }

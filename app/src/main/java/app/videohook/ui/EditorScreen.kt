@@ -195,7 +195,7 @@ fun EditorScreen(state: EditorState, styles: List<Style>, position: () -> Long, 
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Box(Modifier.height(panel).widthIn(max = 640.dp).fillMaxWidth()) { Panel(state, styles, favorites, position, actions) }
-                if (!typing) Tools(state.tool, actions.onTool)
+                if (!typing) ToolRow(Tool.entries, state.tool, { it.icon }, { it.title }, actions.onTool)
             }
         }
     }
@@ -291,27 +291,28 @@ private fun Strip(state: EditorState, actions: EditorScreenActions) {
     }
 }
 
+/** The buttons at the bottom that choose what the panel offers. */
 @Composable
-private fun Tools(tool: Tool, onTool: (Tool) -> Unit) {
+internal fun <T> ToolRow(tools: List<T>, chosen: T, icon: (T) -> Int, title: (T) -> Int, onTool: (T) -> Unit) {
     val colors = MaterialTheme.colorScheme
     HorizontalDivider(color = colors.outlineVariant)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.Center) {
-        Tool.entries.forEach { entry ->
-            val tint = if (entry == tool) colors.primary else colors.onSurfaceVariant
+        tools.forEach { entry ->
+            val tint = if (entry == chosen) colors.primary else colors.onSurfaceVariant
             Column(
                 Modifier.widthIn(min = 66.dp).heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Tab) { onTool(entry) }
-                    .semantics { selected = entry == tool }.padding(horizontal = 6.dp),
+                    .semantics { selected = entry == chosen }.padding(horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
-                Icon(painterResource(entry.icon), null, Modifier.size(22.dp), tint = tint)
-                Text(stringResource(entry.title), Modifier.padding(top = 3.dp), color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                Icon(painterResource(icon(entry)), null, Modifier.size(22.dp), tint = tint)
+                Text(stringResource(title(entry)), Modifier.padding(top = 3.dp), color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
         }
     }
 }
 
 @Composable
-private fun Waiting(text: Int) {
+internal fun Waiting(text: Int) {
     Row(
         Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xE610181B)).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),

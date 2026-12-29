@@ -36,13 +36,20 @@ object Photos {
     @Throws(IOException::class)
     fun upright(file: File, longest: Float): Bitmap? = shrunk(file::inputStream) { maxOf(it.outWidth, it.outHeight) / longest }
 
+    /** The photo at [address], with no side longer than [longest]. */
+    @Throws(IOException::class)
+    fun upright(context: Context, address: Uri, longest: Float): Bitmap? = shrunk(context, address) { maxOf(it.outWidth, it.outHeight) / longest }
+
     /** How wide and high the photo in [file] is when it stands upright. Null when it is no photo. */
     @Throws(IOException::class)
-    fun size(file: File): Pair<Int, Int>? {
+    fun size(file: File): Pair<Int, Int>? = size(file::inputStream)
+
+    @Throws(IOException::class)
+    fun size(open: () -> InputStream): Pair<Int, Int>? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
+        open().use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0) return null
-        val lies = turn(file::inputStream) in listOf(ExifInterface.ORIENTATION_ROTATE_90, ExifInterface.ORIENTATION_ROTATE_270, ExifInterface.ORIENTATION_TRANSPOSE, ExifInterface.ORIENTATION_TRANSVERSE)
+        val lies = turn(open) in listOf(ExifInterface.ORIENTATION_ROTATE_90, ExifInterface.ORIENTATION_ROTATE_270, ExifInterface.ORIENTATION_TRANSPOSE, ExifInterface.ORIENTATION_TRANSVERSE)
         return if (lies) bounds.outHeight to bounds.outWidth else bounds.outWidth to bounds.outHeight
     }
 

@@ -59,9 +59,10 @@ class SettingsActions(
     val onRestore: () -> Unit = {},
     /** Deletes what is needed to write speech down. */
     val onForgetSpeech: () -> Unit = {},
+    val onForgetPhotos: () -> Unit = {},
 )
 
-private enum class Question { QUALITY, AT_ONCE, PLACE, CROSSFADE, THEME, LANGUAGE, SPEECH }
+private enum class Question { QUALITY, AT_ONCE, PLACE, CROSSFADE, THEME, LANGUAGE, SPEECH, PHOTOS }
 
 @Composable
 fun SettingsPage(
@@ -73,6 +74,8 @@ fun SettingsPage(
     actions: SettingsActions,
     /** Whether speech can be written down, which takes a lot of room. */
     speech: Boolean = false,
+    /** How much of the phone the tools for photos take, which are downloaded when they are used. */
+    photoBytes: Long = 0,
 ) {
     val resources = LocalResources.current
     var question by rememberSaveable { mutableStateOf<Question?>(null) }
@@ -121,6 +124,9 @@ fun SettingsPage(
         if (speech) {
             Group(R.string.speech_model_title) { Setting(R.string.speech_model_forget, sizeText(resources, Scribe.SMALL_SIZE)) { question = Question.SPEECH } }
         }
+        if (photoBytes > 0) {
+            Group(R.string.kit_name) { Setting(R.string.kit_forget, sizeText(resources, photoBytes)) { question = Question.PHOTOS } }
+        }
         Group(R.string.settings_updates) {
             Setting(R.string.settings_app, appText(update), enabled = update.step != UpdateState.Step.CHECKING, onClick = actions.onUpdateApp)
             Line()
@@ -166,6 +172,8 @@ fun SettingsPage(
             },
             dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
         )
+
+        Question.PHOTOS -> Deciding(R.string.kit_forget, R.string.delete, R.string.kit_forget_about, close, actions.onForgetPhotos)
 
         null -> Unit
     }
