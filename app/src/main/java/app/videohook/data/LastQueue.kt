@@ -16,7 +16,24 @@ data class Stopped(
     val repeat: Repeat = Repeat.OFF,
     /** The order while shuffling, as places in [tracks]. */
     val order: List<Int> = emptyList(),
-)
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("tracks", tracks.toJsonArray(Track::toJson)).put("order", JSONArray(order)).put("index", index).put("position", positionMs)
+        .put("shuffle", shuffle).put("repeat", repeat.name)
+
+    companion object {
+        fun fromJson(json: JSONObject): Stopped? {
+            val tracks = json.optJSONArray("tracks").mapObjects(Track::fromJson).ifEmpty { return null }
+            val order = json.optJSONArray("order").let { array -> List(array?.length() ?: 0) { array!!.getInt(it) } }
+            return Stopped(
+                tracks, json.optInt("index").coerceIn(tracks.indices), json.optLong("position"), json.optBoolean("shuffle"), repeat(json),
+                order.takeIf { it.sorted() == tracks.indices.toList() }.orEmpty(),
+            )
+        }
+
+        fun repeat(json: JSONObject) = Repeat.entries.firstOrNull { it.name == json.optString("repeat") } ?: Repeat.OFF
+    }
+}
 
 /** Keeps the queue and the place in it, so that the app opens where it was left. */
 class LastQueue(folder: File, scope: CoroutineScope) {
@@ -40,7 +57,7 @@ class LastQueue(folder: File, scope: CoroutineScope) {
                 ?: tracks.indexOfFirst { it.key == json.text("key") }
             stopped.copy(
                 index = index.coerceAtLeast(0), positionMs = if (index < 0) 0 else json.optLong("position"),
-                shuffle = json.optBoolean("shuffle"), repeat = Repeat.entries.firstOrNull { it.name == json.optString("repeat") } ?: Repeat.OFF,
+                shuffle = json.optBoolean("shuffle"), repeat = Stopped.repeat(json),
             )
         } ?: stopped
     }

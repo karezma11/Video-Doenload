@@ -41,6 +41,11 @@ data class Song(
     val addedAt: Long = 0,
     /** Null for a song. */
     val recording: Recording? = null,
+    /** Where the file lies, such as "/storage/emulated/0/Music". */
+    val folder: String = "",
+    val bytes: Long = 0,
+    /** Whether the person gave this recording its name. */
+    val isNamed: Boolean = false,
 ) {
     val address: String get() = ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, id).toString()
 
@@ -65,8 +70,8 @@ sealed interface PhoneMusic {
     data object NotAllowed : PhoneMusic
     data object Loading : PhoneMusic
 
-    /** The [songs] come in the order of their names, and the latest of the [recordings] first. */
-    data class Ready(val songs: List<Song>, val recordings: List<Song> = emptyList()) : PhoneMusic {
+    /** The [songs] come in the order of their names, and the latest of the [recordings] first. Songs in a hidden folder are only in [hidden]. */
+    data class Ready(val songs: List<Song>, val recordings: List<Song> = emptyList(), val hidden: List<Song> = emptyList()) : PhoneMusic {
         private val spoken by lazy { recordings.map { it.address }.toSet() }
 
         /** Also knows the ones that were played or kept when they still counted as songs. */
@@ -76,6 +81,7 @@ sealed interface PhoneMusic {
 
 val PhoneMusic.songs: List<Song> get() = (this as? PhoneMusic.Ready)?.songs.orEmpty()
 val PhoneMusic.recordings: List<Song> get() = (this as? PhoneMusic.Ready)?.recordings.orEmpty()
+val PhoneMusic.hidden: List<Song> get() = (this as? PhoneMusic.Ready)?.hidden.orEmpty()
 
 /** Leaves the songs and videos of what was played. */
 fun List<Track>.withoutRecordings(phone: PhoneMusic): List<Track> = filterNot { it.isRecording || phone is PhoneMusic.Ready && phone.isRecording(it) }
@@ -101,6 +107,23 @@ fun List<Song>.artists(): List<SongGroup> = groupBy { it.artist?.lowercase() }
 fun List<Song>.albums(): List<SongGroup> = groupBy { it.albumId }
     .map { (id, songs) -> SongGroup(id.toString(), songs.first().album, songs.mapNotNull { it.artist }.distinct().singleOrNull(), songs) }
     .sortedByName { it.name }
+
+/** By the place of the files. */
+fun List<Song>.folders(): List<SongGroup> = groupBy { it.folder }
+    .map { (path, songs) -> FolderName.of(path).run { SongGroup(path, name, inside, songs) } }.sortedByName { it.name }
+
+/** What to call a folder. Many have the same [name], so it also tells which one it is [inside]. No name means the phone itself. */
+data class FolderName(val name: String?, val inside: String?) {
+    companion object {
+        /** The phone's own storage, or a card in it. */
+        private val STORAGE = Regex("^/storage/(emulated/\\d+|[^/]+)")
+
+        fun of(path: String): FolderName {
+            val place = STORAGE.replace(path, "").trim('/')
+            return FolderName(place.substringAfterLast('/').ifEmpty { null }, place.substringBeforeLast('/', "").ifEmpty { null })
+        }
+    }
+}
 
 /** Songs that have all the [words] somewhere in their names, wherever the marks on the letters differ. */
 fun List<Song>.matching(words: String): List<Song> {
@@ -134,6 +157,10 @@ class PhoneSongs(private val context: Context, private val scope: CoroutineScope
     /** What the person moved from the songs to the recordings, or the other way around. */
     private val moved = context.getSharedPreferences("recordings", Context.MODE_PRIVATE)
 
+    /** The names that the person gave to recordings. Their files keep their own. */
+    private val names = context.getSharedPreferences("recording-names", Context.MODE_PRIVATE)
+    private val folders = context.getSharedPreferences("folders", Context.MODE_PRIVATE)
+
     fun isAllowed() = ContextCompat.checkSelfPermission(context, PERMISSION) == PackageManager.PERMISSION_GRANTED
 
     /** Call it when the app opens and after the person answered. */
@@ -156,13 +183,27 @@ class PhoneSongs(private val context: Context, private val scope: CoroutineScope
         read()
     }
 
-    /** Takes a song for a recording from now on, or a recording for a song. The file stays where it is. */
-    fun move(track: Track) {
+    /** Takes songs for recordings from now on, or recordings for songs. The files stay where they are. */
+    fun move(tracks: List<Track>) {
+        val phone = music.value as? PhoneMusic.Ready
         // A playlist can still hold one as a song that has long been a recording.
-        if (!track.isRecording && (music.value as? PhoneMusic.Ready)?.isRecording(track) == true) return
-        val id = track.address.substringAfterLast('/')
-        val ids = moved.getStringSet(MOVED, null).orEmpty()
-        moved.edit { putStringSet(MOVED, if (id in ids) ids - id else ids + id) }
+        val ids = tracks.filter { it.isRecording || phone?.isRecording(it) != true }.map { it.address.substringAfterLast('/') }.toSet()
+        val before = moved.getStringSet(MOVED, null).orEmpty()
+        moved.edit { putStringSet(MOVED, before - ids + (ids - before)) }
+        read()
+    }
+
+    /** Calls a recording [name] inside the app. Nothing gives it its date back. */
+    fun rename(recording: Track, name: String) {
+        val id = recording.address.substringAfterLast('/')
+        names.edit { if (name.isBlank()) remove(id) else putString(id, name.trim()) }
+        read()
+    }
+
+    /** Takes the songs in [folder] out of every list, or brings them back. */
+    fun hide(folder: String, hidden: Boolean) {
+        val all = folders.getStringSet(HIDDEN, null).orEmpty()
+        folders.edit { putStringSet(HIDDEN, if (hidden) all + folder else all - folder) }
         read()
     }
 
@@ -172,14 +213,16 @@ class PhoneSongs(private val context: Context, private val scope: CoroutineScope
             delay(after)
             _music.value = withContext(Dispatchers.IO) {
                 val (songs, recordings) = query().partition { it.recording == null }
-                PhoneMusic.Ready(songs.sortedByName { it.title }, recordings.sortedByDescending { it.addedAt })
+                val away = folders.getStringSet(HIDDEN, null).orEmpty()
+                val (hidden, shown) = songs.sortedByName { it.title }.partition { it.folder in away }
+                PhoneMusic.Ready(shown, recordings.sortedByDescending { it.addedAt }, hidden)
             }
         }
     }
 
     private fun query(): List<Song> {
         val columns = arrayOf(
-            Media._ID, Media.TITLE, Media.ARTIST, Media.ALBUM, Media.ALBUM_ID, Media.DURATION, Media.DATE_ADDED, Media.DATE_MODIFIED, Media.DATA,
+            Media._ID, Media.TITLE, Media.ARTIST, Media.ALBUM, Media.ALBUM_ID, Media.DURATION, Media.DATE_ADDED, Media.DATE_MODIFIED, Media.DATA, Media.SIZE,
         )
         // Newer versions of Android tell some recordings apart by themselves.
         val wanted = "${Media.IS_MUSIC} != 0" + if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) " OR ${Media.IS_RECORDING} != 0" else ""
@@ -192,11 +235,11 @@ class PhoneSongs(private val context: Context, private val scope: CoroutineScope
                 while (row.moveToNext()) {
                     val path = row.getString(8).orEmpty()
                     val name = path.substringAfterLast('/')
+                    val folder = path.substringBeforeLast('/', "")
                     val song = Song(
                         id = row.getLong(0), title = row.getString(1).orEmpty(), artist = known(row.getString(2)), album = known(row.getString(3)),
-                        albumId = row.getLong(4), seconds = (row.getLong(5) / 1000).toInt(), addedAt = row.getLong(6),
+                        albumId = row.getLong(4), seconds = (row.getLong(5) / 1000).toInt(), addedAt = row.getLong(6), folder = folder, bytes = row.getLong(9),
                     )
-                    val folder = path.substringBeforeLast('/', "")
                     val place = recordingOf(folder, name, song.artist)
                     val recording = when {
                         song.id.toString() !in movedIds -> place
@@ -208,9 +251,12 @@ class PhoneSongs(private val context: Context, private val scope: CoroutineScope
                         continue
                     }
                     val sent = times.of(name, row.getLong(7), song.addedAt)
+                    val title = sent?.let(times::text) ?: song.title
+                    val given = names.getString(song.id.toString(), null)
                     found += song.copy(
-                        title = sent?.let(times::text) ?: song.title, artist = texts.getString(recording.text),
-                        addedAt = sent?.seconds ?: song.addedAt, recording = recording,
+                        // The date moves to the second line, so that it is still there.
+                        title = given ?: title, artist = if (given == null) texts.getString(recording.text) else title,
+                        addedAt = sent?.seconds ?: song.addedAt, recording = recording, isNamed = given != null,
                     )
                 }
             }
@@ -229,6 +275,7 @@ class PhoneSongs(private val context: Context, private val scope: CoroutineScope
         private fun known(name: String?) = name?.trim()?.takeUnless { it.isEmpty() || it == "<unknown>" }
 
         private const val MOVED = "moved"
+        private const val HIDDEN = "hidden"
 
         private val Recording.text: Int
             get() = when (this) {

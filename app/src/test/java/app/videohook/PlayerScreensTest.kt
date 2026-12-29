@@ -1,5 +1,9 @@
 package app.videohook
 
+import app.videohook.data.Choices
+import app.videohook.ui.LyricsActions
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import android.view.LayoutInflater
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -95,7 +99,7 @@ class PlayerScreensTest : ScreenTest() {
     fun `the timer is chosen in two taps, and shows what is left`() {
         more(
             stream, PlayerExtras(sleep = SleepPlan.At(5), sleepLeft = { 754_000 }, subtitles = Subtitles.State("p"), canFloat = true),
-            actions = PlayerActions(onSleepAfter = { done += it }, onSleepAtEnd = { done += "end" }, onSleepOff = { done += "off" }, onFloat = { done += "float" }),
+            actions = PlayerActions(onSleepAfter = { done += it }, onSleepAfterSongs = { done += "songs $it" }, onSleepOff = { done += "off" }, onFloat = { done += "float" }),
         )
         capture("more")
         compose.onNodeWithText("نافذة عائمة").performClick()
@@ -103,8 +107,9 @@ class PlayerScreensTest : ScreenTest() {
         compose.onNodeWithText("مؤقت النوم").performClick()
         capture("more-sleep")
         compose.onNodeWithText("30 دقيقة").performClick()
-        compose.onNodeWithText("إلغاء المؤقت").performClick()
-        assertEquals(listOf<Any>("close", "float", "close", 30, "close", "off"), done)
+        compose.onNodeWithText("بعد 3 مقاطع").performClick()
+        compose.onNodeWithText("إلغاء المؤقت").performScrollTo().performClick()
+        assertEquals(listOf<Any>("close", "float", "close", 30, "close", "songs 3", "close", "off"), done)
     }
 
     @Test
@@ -133,7 +138,7 @@ class PlayerScreensTest : ScreenTest() {
 
     @Test
     fun `lyrics take the place of the picture, and a touch goes to the line`() {
-        player(song, actions = PlayerActions(findLyrics = { Lyrics.timed(lines) }, position = { 17_000 }, onSeek = { done += it }))
+        player(song, actions = PlayerActions(lyrics = LyricsActions({ Lyrics.timed(lines) }), position = { 17_000 }, onSeek = { done += it }))
         compose.onNodeWithContentDescription("كلمات الأغنية").performClick()
         compose.mainClock.advanceTimeBy(1_500)
         compose.onNodeWithText("نحكي حكايات الزمان").assertIsDisplayed()
@@ -145,7 +150,7 @@ class PlayerScreensTest : ScreenTest() {
     @Test
     fun `lyrics can be missing, or fail and be asked for again`() {
         var answer: () -> Lyrics? = { throw IOException("offline") }
-        player(song, actions = PlayerActions(findLyrics = { done += "ask"; answer() }))
+        player(song, actions = PlayerActions(lyrics = LyricsActions({ done += "ask"; answer() })))
         compose.onNodeWithContentDescription("كلمات الأغنية").performClick()
         compose.waitForIdle()
         answer = { null }
@@ -313,4 +318,41 @@ class PlayerScreensTest : ScreenTest() {
     }
 
     private val views = mutableListOf<android.view.View>()
+
+    @Test
+    fun `the options of the sound are one touch away`() {
+        more(song, PlayerExtras(choices = Choices(evenLoudness = true)), actions = PlayerActions(onChoices = { done += it }))
+        compose.onNodeWithText("خيارات الصوت").assertTextContains("توحيد مستوى الصوت")
+        compose.onNodeWithText("خيارات الصوت").performClick()
+        capture("more-audio")
+        compose.onNodeWithText("6 ث").performClick()
+        compose.onNodeWithText("تخطي الصمت").performClick()
+        assertEquals(listOf<Any>(Choices(evenLoudness = true, crossfade = 6), Choices(evenLoudness = true, skipSilence = true)), done)
+    }
+
+    @Test
+    fun `lyrics can come earlier or later, and from a file`() {
+        val actions = LyricsActions({ Lyrics.timed(lines) }, delay = { 250 }, onDelay = { _, ms -> done += ms }, isOwn = { true }, onFile = { done += "file" }, onForget = { done += "forget" })
+        player(song, PlayerExtras(), PlayerActions(lyrics = actions, position = { 17_000 }, onSeek = { done += it }, onChoices = { done += it.lyricsLine }))
+        compose.onNodeWithContentDescription("كلمات الأغنية").performClick()
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.onNodeWithText("+0.25", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("تأخير الكلمات").performClick()
+        compose.onNodeWithText("ونغني للحياة").performClick()
+        compose.onAllNodesWithContentDescription("المزيد").onFirst().performClick()
+        capture("lyrics-menu")
+        compose.onNodeWithText("إزالة الكلمات المختارة").performClick()
+        compose.onAllNodesWithContentDescription("المزيد").onFirst().performClick()
+        compose.onNodeWithText("إظهار السطر الحالي تحت الأزرار").performClick()
+        assertEquals(listOf<Any>(500L, 20_500L, "forget", true), done)
+    }
+
+    @Test
+    fun `the line of now stands under the buttons`() {
+        player(song, PlayerExtras(choices = Choices(lyricsLine = true)), PlayerActions(lyrics = LyricsActions({ Lyrics.timed(lines) }), position = { 17_000 }))
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("نحكي حكايات الزمان").assertIsDisplayed()
+        compose.onNodeWithText("ونغني للحياة").assertIsDisplayed()
+        capture("player-lyrics-line")
+    }
 }

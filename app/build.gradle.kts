@@ -27,8 +27,8 @@ android {
         applicationId = "app.videohook"
         minSdk = 24
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.6.1"
+        versionCode = 12
+        versionName = "1.7.0"
     }
 
     signingConfigs {
@@ -124,6 +124,7 @@ dependencies {
     implementation(libs.media3.ui.compose)
     implementation(libs.youtubedl.library)
     implementation(libs.youtubedl.ffmpeg)
+    implementation(libs.taglib)
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)

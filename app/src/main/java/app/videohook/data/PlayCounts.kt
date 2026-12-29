@@ -18,6 +18,20 @@ data class Played(val track: Track, val times: Int, val lastAt: Long) {
     }
 }
 
+/** The [songs] that were never listened to, the latest first. */
+fun List<Played>.unheard(songs: List<Song>): List<Track> {
+    val known = map { it.track.key }.toSet()
+    return songs.ordered(SongOrder.NEWEST).filter { it.address !in known }.map(Song::track)
+}
+
+/** The songs that nobody listened to in the last month, the longest forgotten first. */
+fun List<Played>.forgotten(songs: List<Song>, now: Long): List<Track> {
+    val here = songs.associateBy { it.address }
+    return filter { now - it.lastAt > FORGOTTEN_MS }.sortedBy { it.lastAt }.mapNotNull { here[it.track.key]?.track }
+}
+
+private const val FORGOTTEN_MS = 30 * 86_400_000L
+
 /** How often each song was listened to. */
 class PlayCounts(file: File, scope: CoroutineScope, private val clock: () -> Long = System::currentTimeMillis) {
     private val storage = JsonFile(file, scope)
@@ -38,6 +52,8 @@ class PlayCounts(file: File, scope: CoroutineScope, private val clock: () -> Lon
 
     fun forget(downloadId: String) = change { all -> all.filterNot { it.track.isFrom(downloadId) } }
 
+    fun correct(change: (Track) -> Track?) = change { all -> all.mapNotNull { played -> change(played.track)?.let { played.copy(track = it) } } }
+
     private fun change(transform: (List<Played>) -> List<Played>) {
         _all.update { before ->
             transform(before).sortedByDescending { it.times * WEIGHT_MS + it.lastAt }.take(MAX_KEPT)
@@ -47,7 +63,7 @@ class PlayCounts(file: File, scope: CoroutineScope, private val clock: () -> Lon
     }
 
     private companion object {
-        const val MAX_KEPT = 500
+        const val MAX_KEPT = 2_000
 
         /** Playing it once more keeps a song this much longer. */
         const val WEIGHT_MS = 7 * 86_400_000L

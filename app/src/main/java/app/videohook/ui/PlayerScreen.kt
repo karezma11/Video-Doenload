@@ -75,7 +75,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.videohook.Notice
 import app.videohook.R
-import app.videohook.data.Lyrics
+import app.videohook.data.Choices
+import app.videohook.data.KeptQueue
 import app.videohook.data.PhoneSongs
 import app.videohook.data.Sound
 import app.videohook.engine.CaptionTrack
@@ -112,10 +113,16 @@ class PlayerActions(
     val onHide: () -> Unit = {},
     val onStop: () -> Unit = {},
     val onSleepAfter: (minutes: Int) -> Unit = {},
-    val onSleepAtEnd: () -> Unit = {},
+    /** The one that is playing counts as the first. */
+    val onSleepAfterSongs: (count: Int) -> Unit = {},
+    val onSleepAt: (hour: Int, minute: Int) -> Unit = { _, _ -> },
     val onSleepOff: () -> Unit = {},
     val onSound: (Sound) -> Unit = {},
     val onEndless: (Boolean) -> Unit = {},
+    val onChoices: (Choices) -> Unit = {},
+    /** Goes back to a queue from before. */
+    val onQueue: (KeptQueue) -> Unit = {},
+    val onForgetQueue: (KeptQueue) -> Unit = {},
     /** Asks the site which subtitles it has. */
     val onLookForCaptions: () -> Unit = {},
     val onCaptions: (CaptionTrack?) -> Unit = {},
@@ -123,7 +130,7 @@ class PlayerActions(
     val onFloat: () -> Unit = {},
     val onCut: (Track) -> Unit = {},
     val onEdit: (Track) -> Unit = {},
-    val findLyrics: suspend (Track) -> Lyrics? = { null },
+    val lyrics: LyricsActions = LyricsActions(),
     /** Where it is right now, for what has to be on time. */
     val position: () -> Long = { 0 },
     val notices: Flow<Notice> = emptyFlow(),
@@ -176,7 +183,10 @@ private fun PagePlayer(
     fun scene(modifier: Modifier) = Scene(now, lyrics && !now.track.isRecording, actions, extras, video, modifier)
 
     @Composable
-    fun about() = About(now, place, favorite, lyrics, actions, onLyrics = { lyrics = it }, onQueue = { showQueue = true }, onMore = onMore)
+    fun about() {
+        About(now, place, favorite, lyrics, actions, onLyrics = { lyrics = it }, onQueue = { showQueue = true }, onMore = onMore)
+        if (extras.choices.lyricsLine && !lyrics && !now.track.isRecording) LyricsLines(now.track, actions.lyrics, actions.position) { lyrics = true }
+    }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 20.dp),
@@ -211,7 +221,7 @@ private fun PagePlayer(
     if (showQueue) {
         ModalBottomSheet(onDismissRequest = { showQueue = false }, containerColor = MaterialTheme.colorScheme.surface) {
             val list by queue.collectAsStateWithLifecycle(emptyList())
-            QueueList(list, now, actions, extras.endless)
+            QueueSheet(list, extras.queues, now, actions, extras.choices.endless, onClose = { showQueue = false })
         }
     }
 }
@@ -225,7 +235,7 @@ private fun Scene(now: NowPlaying, lyrics: Boolean, actions: PlayerActions, extr
             now.failure != null -> Problem(now.failure, actions)
             lyrics -> {
                 video(Modifier.size(1.dp))
-                LyricsView(now.track, actions.findLyrics, actions.position, actions.onSeek, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+                LyricsView(now.track, actions.lyrics, actions.position, actions.onSeek, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), extras.choices, actions.onChoices)
             }
 
             now.shape != null -> VideoTouch(actions, frame.background(Color.Black).aspectRatio(now.shape)) {
@@ -316,51 +326,6 @@ private fun Toggle(icon: Int, label: Int, on: Boolean, state: Int, onClick: () -
         tint = if (on) colors.primary else colors.onSurfaceVariant,
         onClick = onClick,
     )
-}
-
-/** What is still to come, with the current one marked. */
-@Composable
-fun QueueList(queue: List<Queued>, now: NowPlaying, actions: PlayerActions, endless: Boolean = true) {
-    val state = rememberLazyListState(queue.indexOfFirst { it.index == now.index }.coerceAtLeast(0))
-    LaunchedEffect(queue.isEmpty()) { queue.indexOfFirst { it.index == now.index }.takeIf { it > 0 }?.let { state.scrollToItem(it) } }
-    // The same song can be in the queue more than once.
-    val rows = remember(queue) {
-        val seen = mutableMapOf<String, Int>()
-        queue.associateBy { "${it.track.key} ${seen.merge(it.track.key, 1, Int::plus)}" }
-    }
-    val reorder = rememberReorder(state, remember(rows) { rows.keys.toList() })
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.column().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
-                Text(stringResource(R.string.queue), style = MaterialTheme.typography.titleMedium)
-                Text(songsText(queue.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            TextButton(onClick = { actions.onAdd(queue.map { it.track }) }, enabled = queue.isNotEmpty()) { Text(stringResource(R.string.list_add_to)) }
-        }
-        SwitchRow(R.string.endless, R.string.endless_hint, endless, actions.onEndless, Modifier.column(), sides = 20.dp)
-        LazyColumn(
-            state = state,
-            contentPadding = PaddingValues(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            items(reorder.keys, key = { it }) { key ->
-                val row = rows[key] ?: return@items
-                TrackLine(
-                    row.track, playing = row.index == now.index,
-                    (if (reorder.dragged == key) Modifier.reordered(reorder) else Modifier.animateItem()).row()
-                        .clickable(onClickLabel = stringResource(R.string.play)) { actions.onJump(row.index) },
-                ) {
-                    if (row.index != now.index) {
-                        Action(R.drawable.ic_close, R.string.queue_remove, tint = MaterialTheme.colorScheme.onSurfaceVariant) { actions.onRemove(row.index) }
-                    }
-                    // While shuffling, the places in the list aren't those in the queue.
-                    if (!now.shuffle && queue.size > 1) {
-                        DragHandle(reorder, key) { keys -> keys.indexOf(key).takeIf { it != row.index }?.let { actions.onMove(row.index, it) } }
-                    }
-                }
-            }
-        }
-    }
 }
 
 /** Only the video. A tap shows the controls, which leave by themselves while it plays. */

@@ -4,9 +4,15 @@ import app.videohook.player.Track
 import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
 import java.util.Collections
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,15 +31,33 @@ data class Lyrics(val lines: List<LyricsLine>) {
         private val time = Regex("""\[(\d+):(\d{1,2})(?:[.:](\d{1,3}))?]""")
         private val wordTime = Regex("""<\d+:\d{1,2}(?:[.:]\d{1,3})?>""")
         private val tag = Regex("""^\[[a-zA-Z#]+:.*]$""")
+        private val shift = Regex("""^\[offset:\s*([+-]?\d+)\s*]$""", RegexOption.IGNORE_CASE)
 
         /** The usual form of timed lyrics, such as "[01:23.45] words". A line can have several times. */
-        fun timed(text: String): Lyrics = Lyrics(
-            text.lines().map { it.trim() }.filterNot { tag.matches(it) }.flatMap { line ->
+        fun timed(text: String): Lyrics {
+            val lines = text.lines().map { it.trim() }
+            // A file can say that all of its times are too late.
+            val late = lines.firstNotNullOfOrNull { shift.matchEntire(it) }?.groupValues?.get(1)?.toLongOrNull() ?: 0
+            return Lyrics(lines.filterNot { tag.matches(it) }.flatMap { line ->
                 val times = generateSequence(time.matchAt(line, 0)) { time.matchAt(line, it.range.last + 1) }.toList()
                 val words = line.drop(times.lastOrNull()?.range?.last?.plus(1) ?: 0).replace(wordTime, "").trim()
-                times.map { LyricsLine(milliseconds(it), words) }
-            }.sortedBy { it.atMs }.withoutDoubleGaps(),
-        )
+                times.map { LyricsLine((milliseconds(it) - late).coerceAtLeast(0), words) }
+            }.sortedBy { it.atMs }.withoutDoubleGaps())
+        }
+
+        /** Whichever of the two forms [text] has. Null when there are no words in it. */
+        fun of(text: String): Lyrics? = timed(text).takeIf { it.isTimed } ?: plain(text).takeIf { lyrics -> lyrics.lines.any { it.text.isNotEmpty() } }
+
+        /** What a file holds. Old Arabic ones are often not in the form that everything has today. */
+        fun of(bytes: ByteArray): Lyrics? {
+            val text = try {
+                Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+            } catch (_: CharacterCodingException) {
+                val wide = bytes.size > 1 && (bytes[0].toInt() and 0xFF) + (bytes[1].toInt() and 0xFF) == 0xFF + 0xFE
+                String(bytes, if (wide) Charsets.UTF_16 else Charset.forName("windows-1256"))
+            }
+            return of(text.removePrefix("\uFEFF"))
+        }
 
         fun plain(text: String) = Lyrics(text.lines().map { LyricsLine(null, it.trim()) }.withoutDoubleGaps())
 
@@ -115,16 +139,54 @@ object SongNames {
 /** Asks lrclib.net for the words of a song, and keeps the answer on the phone. It only gets the names. */
 class LyricsFinder(
     private val folder: File,
+    /** The words that are written in a song on the phone. */
+    private val inside: suspend (Track) -> String? = { null },
     private val read: suspend (address: String) -> String = Web::text,
 ) {
     // Until the app is closed. Somebody may add them by the next time.
     private val without: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
+    private fun file(track: Track, kind: String) = File(folder, "${Web.hash(track.key).take(24)}$kind")
+
+    /** Goes up when the person changes the words of a song, so that the screen shows the new ones. */
+    private val _changes = MutableStateFlow(0)
+    val changes: StateFlow<Int> = _changes.asStateFlow()
+
+    /** Shows [lyrics] with [track] from now on, or with null again what can be found. */
+    suspend fun use(track: Track, lyrics: Lyrics?) {
+        withContext(Dispatchers.IO) { if (lyrics == null) file(track, OWN).delete() else JsonLyrics(file(track, OWN)).write(lyrics) }
+        _changes.value++
+    }
+
+    /** Whether the person chose the words of [track]. */
+    suspend fun isOwn(track: Track): Boolean = withContext(Dispatchers.IO) { file(track, OWN).exists() }
+
+    /** How much later the lines of [track] come than they say, in milliseconds. */
+    suspend fun delay(track: Track): Long = withContext(Dispatchers.IO) {
+        try {
+            file(track, DELAY).takeIf { it.exists() }?.readText()?.toLongOrNull()
+        } catch (_: IOException) {
+            null
+        } ?: 0
+    }
+
+    suspend fun delay(track: Track, ms: Long) = withContext(Dispatchers.IO) {
+        try {
+            folder.mkdirs()
+            if (ms == 0L) file(track, DELAY).delete() else file(track, DELAY).writeText("$ms")
+        } catch (_: IOException) {
+            // It is right again until the app is closed.
+        }
+        Unit
+    }
+
     /** Null when nobody wrote them down yet. */
     @Throws(IOException::class)
     suspend fun of(track: Track): Lyrics? {
+        withContext(Dispatchers.IO) { JsonLyrics(file(track, OWN)).read() }?.let { return it }
+        inside(track)?.let(Lyrics::of)?.let { return it }
         if (track.key in without) return null
-        val file = JsonLyrics(File(folder, "${Web.hash(track.key).take(24)}.json"))
+        val file = JsonLyrics(file(track, ".json"))
         withContext(Dispatchers.IO) { file.read() }?.let { return it }
         for (question in SongNames.questions(track.title, track.author).take(MOST_QUESTIONS)) {
             val answer = read("https://lrclib.net/api/search?q=${URLEncoder.encode(question, "UTF-8")}")
@@ -155,6 +217,8 @@ class LyricsFinder(
 
     companion object {
         private const val MOST_QUESTIONS = 3
+        private const val OWN = "-own.json"
+        private const val DELAY = "-delay"
 
         /** Lines for a longer or shorter recording would come at the wrong time. */
         private const val SAME_SECONDS = 4

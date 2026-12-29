@@ -80,7 +80,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** Pictures from sites and from the app's own files, kept while there is room. */
-private object Pictures {
+internal object Pictures {
     private val cache = object : LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.asAndroidBitmap().byteCount
     }
@@ -96,6 +96,13 @@ private object Pictures {
     private fun name(source: String, large: Boolean) = if (large && isCover(source)) "$source large" else source
 
     private fun isCover(source: String) = source.startsWith("content:")
+
+    /** The song has another cover now. */
+    fun forget(source: String) {
+        without -= source
+        cache.remove(name(source, large = true))
+        cache.remove(name(source, large = false))
+    }
 
     fun cached(source: String?, large: Boolean): ImageBitmap? = source?.let { cache.get(name(it, large)) }
 
@@ -193,8 +200,14 @@ fun TextStyle.anyScript(): TextStyle = copy(
     textAlign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left,
 )
 
-/** Several facts in one line. The marks around each keep Arabic and Latin ones from trading places. */
-fun facts(vararg parts: String?): String = parts.filterNot { it.isNullOrBlank() }.joinToString(" · ") { "\u2068$it\u2069" }
+/**
+ * Several facts in one line. The marks around each keep Arabic and Latin ones from trading places. The marks at the start hold nothing:
+ * without them, Android puts the number of "4 songs" in Arabic on the wrong side when something Latin comes first.
+ */
+fun facts(vararg parts: String?): String {
+    val shown = parts.filterNot { it.isNullOrBlank() }
+    return shown.joinToString(" · ", if (shown.size > 1) "\u2067\u200F\u2069" else "") { "\u2068$it\u2069" }
+}
 
 /** Keeps lines readable on tablets and in landscape. */
 fun Modifier.column() = widthIn(max = 640.dp).fillMaxWidth()

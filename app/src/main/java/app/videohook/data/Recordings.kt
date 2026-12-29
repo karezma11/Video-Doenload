@@ -53,9 +53,15 @@ class SentTimes(private val locale: Locale, now: Long = System.currentTimeMillis
     fun text(at: SentAt): String {
         val parts = "dMMMM" + (if (yearOf(at.seconds * 1000) == year) "" else "y") + if (at.exact) "hmma" else ""
         val format = formats.getOrPut(parts) { SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, parts), locale) }
-        // The same digits as everywhere else in the app.
-        return format.format(Date(at.seconds * 1000)).map { if (it.isDigit()) '0' + it.digitToInt() else it }.joinToString("")
+        return format.format(Date(at.seconds * 1000)).withPlainDigits()
     }
 
     private fun yearOf(ms: Long) = Calendar.getInstance().apply { timeInMillis = ms }.get(Calendar.YEAR)
 }
+
+/** Such as "December 2026", for a time in [seconds]. */
+fun monthText(seconds: Long, locale: Locale): String =
+    SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "LLLLy"), locale).format(Date(seconds * 1000)).withPlainDigits()
+
+/** The same digits as everywhere else in the app. */
+fun String.withPlainDigits() = map { if (it.isDigit()) '0' + it.digitToInt() else it }.joinToString("")

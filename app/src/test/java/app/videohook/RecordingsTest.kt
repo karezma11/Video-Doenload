@@ -17,7 +17,9 @@ import app.videohook.data.SentAt
 import app.videohook.data.SentTimes
 import app.videohook.data.Song
 import app.videohook.data.recordingOf
+import app.videohook.data.folders
 import app.videohook.data.recordings
+import app.videohook.data.songs
 import app.videohook.data.songs
 import app.videohook.data.withoutRecordings
 import app.videohook.player.Similar
@@ -140,7 +142,7 @@ class RecordingsTest {
     }
 
     @Test
-    fun `the phone's sounds come in two lists, and can be moved between them`() = runBlocking {
+    fun `the phone's sounds come in two lists, and can be moved between them`() = runBlocking<Unit> {
         val app = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
         val sounds = Robolectric.buildContentProvider(Sounds::class.java).create(MediaStore.AUTHORITY).get()
@@ -169,30 +171,46 @@ class RecordingsTest {
             assertTrue(sounds.wanted, "is_recording" in sounds.wanted)
 
             val message = music.recordings[1].track
-            phone.move(message)
+            phone.move(listOf(message))
             music = until { it.recordings.size == 1 }
             assertEquals(4, music.songs.size)
             assertTrue(music.songs.any { it.title == "AUD-20261224-WA0007" && it.track.address == message.address })
 
-            phone.move(music.songs.first { it.id == 4L }.track)
+            phone.move(listOf(music.songs.first { it.id == 4L }.track))
             music = until { it.recordings.size == 2 }
             assertEquals("تسجيل صوتي", music.recordings.first { it.id == 4L }.artist)
             // From a playlist that still holds it as a song.
-            phone.move(Song(4, "أمل").track)
+            phone.move(listOf(Song(4, "أمل").track))
             assertEquals(2, phone.music.value.recordings.size)
 
-            phone.move(music.songs.first { it.id == 5L }.track)
+            phone.move(listOf(music.songs.first { it.id == 5L }.track))
             music = until { it.recordings.size == 3 }
             assertEquals(Recording.WHATSAPP, music.recordings.first { it.id == 5L }.recording)
-            phone.move(music.recordings.first { it.id == 5L }.track)
+            phone.move(listOf(music.recordings.first { it.id == 5L }.track))
             music = until { it.recordings.size == 2 }
 
             // Everything back, also after a new start.
-            phone.move(music.recordings.first { it.id == 4L }.track)
+            phone.move(listOf(music.recordings.first { it.id == 4L }.track))
             music = until { it.recordings.size == 1 }
-            phone.move(music.songs.first { it.id == 2L }.track)
+            phone.move(listOf(music.songs.first { it.id == 2L }.track))
             until { it.recordings.size == 2 && it.songs.size == 3 }
             assertEquals(emptySet<String>(), app.getSharedPreferences("recordings", 0).getStringSet("moved", null))
+
+            // A name of the person's own, with the date below it.
+            phone.rename(message, " موعد الطبيب ")
+            music = until { ready -> ready.recordings.any { it.isNamed } }
+            assertEquals("موعد الطبيب", music.recordings[1].title)
+            assertTrue(music.recordings[1].track.author.startsWith("24 ديسمبر"))
+            phone.rename(message, "")
+            until { ready -> ready.recordings.none { it.isNamed } }
+
+            val folders = phone.music.value.songs.folders()
+            assertEquals(listOf("Music" to null, "WhatsApp Audio" to "Android/media/com.whatsapp/WhatsApp/Media"), folders.map { it.name to it.about })
+            phone.hide(folders[0].key, true)
+            music = until { it.hidden.size == 2 }
+            assertEquals(listOf("Enta Omri"), music.songs.map { it.title })
+            phone.hide(folders[0].key, false)
+            until { it.hidden.isEmpty() && it.songs.size == 3 }
         } finally {
             scope.cancel()
         }

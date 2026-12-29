@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -21,6 +23,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -49,10 +53,16 @@ class TrackActions(
     val onFavorite: (Track) -> Unit = {},
     /** Offers the qualities of a streamed one. */
     val onDownload: (page: String) -> Unit = {},
-    val onShare: (Track) -> Unit = {},
+    /** Only what is on the phone can be shared, moved, changed and deleted. */
+    val onShare: (List<Track>) -> Unit = {},
     val onCut: (Track) -> Unit = {},
-    /** Takes a song on the phone for a recording, or the other way around. */
-    val onMove: (Track) -> Unit = {},
+    /** Takes songs for recordings, or the other way around. */
+    val onMove: (List<Track>) -> Unit = {},
+    val onEditTags: (Track) -> Unit = {},
+    /** Gives a recording a name, or takes it away again when it is empty. */
+    val onName: (Track, name: String) -> Unit = { _, _ -> },
+    /** Deletes the files, after asking. */
+    val onDelete: (List<Track>) -> Unit = {},
 )
 
 /** What is special about some of the tracks in a list, by [Track.key]. */
@@ -61,9 +71,15 @@ data class Marks(val playing: String? = null, val favorites: Set<String> = empty
 /** Everything to do with [track] that isn't playing it. [more] goes on top of the usual. */
 @Composable
 fun TrackMenu(open: Boolean, onClose: () -> Unit, track: Track, marks: Marks, actions: TrackActions, more: List<Pair<Int, () -> Unit>> = emptyList()) {
+    val picks = LocalPicks.current
+    var naming by remember { mutableStateOf(false) }
+    if (naming) {
+        NameDialog(R.string.recording_rename, track.title, onDone = { actions.onName(track, it) }, onClose = { naming = false }, label = R.string.recording_name)
+    }
     DropdownMenu(open, onDismissRequest = onClose, shape = RoundedCornerShape(14.dp)) {
         val favorite = track.key in marks.favorites
         val choices = buildList {
+            if (picks != null) add(R.string.pick to { picks.begin(track) })
             addAll(more)
             add(R.string.play_next to { actions.onNext(listOf(track)) })
             add(R.string.play_last to { actions.onLast(listOf(track)) })
@@ -72,8 +88,10 @@ fun TrackMenu(open: Boolean, onClose: () -> Unit, track: Track, marks: Marks, ac
             if (track.stream) add(R.string.download to { actions.onDownload(track.address) })
             if (PhoneSongs.isSong(track.address)) {
                 add(R.string.cut to { actions.onCut(track) })
-                add(R.string.share to { actions.onShare(track) })
-                add((if (track.isRecording) R.string.recording_to_songs else R.string.song_to_recordings) to { actions.onMove(track) })
+                add(R.string.share to { actions.onShare(listOf(track)) })
+                if (track.isRecording) add(R.string.recording_rename to { naming = true }) else add(R.string.tags_edit to { actions.onEditTags(track) })
+                add((if (track.isRecording) R.string.recording_to_songs else R.string.song_to_recordings) to { actions.onMove(listOf(track)) })
+                add(R.string.phone_delete to { actions.onDelete(listOf(track)) })
             }
         }
         choices.forEach { (name, action) ->
@@ -99,11 +117,20 @@ fun TrackRow(
     more: List<Pair<Int, () -> Unit>> = emptyList(),
     end: @Composable RowScope.() -> Unit = {},
 ) {
+    val picks = LocalPicks.current
+    if (picks?.active == true) {
+        val on = track in picks
+        TrackLine(track, marks.playing == track.key, modifier.row().toggleable(on, role = Role.Checkbox) { picks.toggle(track) }) {
+            Box(Modifier.padding(horizontal = 14.dp)) { RadioMark(on) }
+        }
+        return
+    }
     var menu by remember { mutableStateOf(false) }
     TrackLine(
         track, marks.playing == track.key,
         modifier.row().combinedClickable(
-            onClickLabel = stringResource(R.string.play), onLongClickLabel = stringResource(R.string.more), onLongClick = { menu = true }, onClick = onPlay,
+            onClickLabel = stringResource(R.string.play), onLongClickLabel = stringResource(if (picks == null) R.string.more else R.string.pick),
+            onLongClick = { picks?.begin(track) ?: run { menu = true } }, onClick = onPlay,
         ),
     ) {
         end()
@@ -119,7 +146,7 @@ fun Modifier.row() = column().clip(RoundedCornerShape(12.dp))
 
 /** How a song looks in every list. */
 @Composable
-fun TrackLine(track: Track, playing: Boolean, modifier: Modifier, end: @Composable RowScope.() -> Unit = {}) {
+fun TrackLine(track: Track, playing: Boolean, modifier: Modifier, about: String = facts(authorText(track), track.seconds?.let(::timeText)), end: @Composable RowScope.() -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     Row(modifier.heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
         Picture(track.picture, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), icon = if (track.stream) R.drawable.ic_library else soundIcon(track))
@@ -133,7 +160,7 @@ fun TrackLine(track: Track, playing: Boolean, modifier: Modifier, end: @Composab
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
-                facts(authorText(track), track.seconds?.let(::timeText)),
+                about,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
                 maxLines = 1,
@@ -217,3 +244,13 @@ fun RowScope.WideButton(icon: Int, text: Int, strong: Boolean, onClick: () -> Un
         Text(stringResource(text), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** For the versions of Android that don't ask by themselves. */
+@Composable
+fun DeleteDialog(count: Int, onClose: () -> Unit, onDelete: () -> Unit) = AlertDialog(
+    onDismissRequest = onClose,
+    title = { Text(facts(stringResource(R.string.phone_delete), count.takeIf { it > 1 }?.toString()), style = MaterialTheme.typography.titleMedium) },
+    text = { Text(stringResource(R.string.phone_delete_ask), style = MaterialTheme.typography.bodyMedium) },
+    confirmButton = { TextButton(onClick = onDelete) { Text(stringResource(R.string.delete_yes), color = MaterialTheme.colorScheme.error) } },
+    dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
+)

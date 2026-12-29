@@ -3,14 +3,27 @@ package app.videohook
 import app.videohook.data.JsonFile
 import app.videohook.data.LastQueue
 import app.videohook.data.PlayCounts
+import app.videohook.data.Played
 import app.videohook.data.Preset
+import app.videohook.data.Queues
+import app.videohook.data.Song
 import app.videohook.data.Sound
 import app.videohook.data.Spots
+import app.videohook.data.Stopped
+import app.videohook.data.forgotten
+import app.videohook.data.unheard
+import app.videohook.player.Loudness
+import app.videohook.player.LoudnessMeter
 import app.videohook.player.Repeat
 import app.videohook.player.SleepPlan
 import app.videohook.player.SleepTimer
 import app.videohook.player.Track
+import app.videohook.player.Volume
 import java.io.File
+import java.util.Calendar
+import kotlin.math.PI
+import kotlin.math.pow
+import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -148,9 +161,118 @@ class MemoryTest {
         assertNull(timer.plan.value)
         assertEquals(1f, volumes.last())
         assertEquals(volumes.dropLast(1).sortedDescending(), volumes.dropLast(1))
-        timer.atEndOfSong()
+        timer.afterSongs(1)
         assertNull(timer.left(timer.plan.value))
         timer.cancel()
         assertFalse(timer.plan.value != null)
+    }
+
+    @Test
+    fun `the timer counts songs, and knows the hour`() {
+        val timer = SleepTimer { 1_000 }
+        timer.afterSongs(3)
+        timer.songEnded()
+        assertEquals(SleepPlan.Songs(2), timer.plan.value)
+        timer.songEnded()
+        assertEquals(SleepPlan.Songs(1), timer.plan.value)
+        timer.songEnded()
+        assertNull(timer.plan.value)
+        val evening = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 29, 23, 30, 0) }
+        timer.at(23, 45, evening)
+        assertEquals(15 * 60_000L, timer.left(timer.plan.value))
+        timer.at(0, 15, evening)
+        assertEquals(45 * 60_000L, timer.left(timer.plan.value))
+        // This very minute means tomorrow.
+        timer.at(23, 30, evening)
+        assertEquals(24 * 3_600_000L, timer.left(timer.plan.value))
+        // Another song doesn't matter to a time.
+        timer.songEnded()
+        assertTrue(timer.plan.value is SleepPlan.At)
+    }
+
+    @Test
+    fun `several reasons to be quiet don't undo each other`() {
+        var level = 1f
+        val volume = Volume { level = it }
+        volume.even = 0.5f
+        volume.sleep = 0.5f
+        assertEquals(0.25f, level)
+        volume.sleep = 1f
+        assertEquals(0.5f, level)
+        volume.even = 4f
+        assertEquals(1f, level)
+    }
+
+    @Test
+    fun `the queues from before are kept without doubles`() {
+        var now = 0L
+        val file = File(folder.root, "queues.json")
+        val queues = Queues(file, scope) { ++now }
+        val first = Stopped(listOf(song("1"), song("2"), song("3")), 1, 42_000, shuffle = true, Repeat.ALL, listOf(2, 1, 0))
+        queues.keep(first)
+        queues.keep(Stopped(listOf(song("9"))))
+        assertEquals(1, queues.all.value.size)
+        queues.keep(Stopped(listOf(song("4"), song("5"))))
+        queues.keep(first.copy(index = 2))
+        assertEquals(listOf("3", "4"), queues.all.value.map { it.track.title })
+        repeat(12) { queues.keep(Stopped(listOf(song("a$it"), song("b$it")))) }
+        assertEquals(10, queues.all.value.size)
+        queues.keep(first)
+        eventually(first) { Queues(file, scope).all.value.firstOrNull()?.stopped }
+        queues.remove(queues.all.value.first())
+        assertEquals("a11", queues.all.value.first().track.title)
+    }
+
+    @Test
+    fun `songs are found that nobody played, or not for long`() {
+        val songs = (1L..4L).map { Song(it, "$it", addedAt = it) }
+        val day = 86_400_000L
+        val counts = listOf(Played(songs[0].track, 3, 100 * day), Played(songs[1].track, 1, 60 * day), Played(songs[2].track, 1, 20 * day), Played(song("gone"), 1, 1))
+        assertEquals(listOf("4"), counts.unheard(songs).map { it.title })
+        assertEquals(listOf("3", "2"), counts.forgotten(songs, 101 * day).map { it.title })
+    }
+
+    @Test
+    fun `loudness is measured like radio stations do`() {
+        fun tone(level: Double, hertz: Int = 1_000, seconds: Int = 5, rate: Int = 48_000) = FloatArray(rate * seconds * 2) { (level * sin(2 * PI * hertz * (it / 2) / rate)).toFloat() }
+        fun measure(vararg parts: FloatArray, rate: Int = 48_000) = LoudnessMeter(rate, 2).run { parts.forEach { add(it) }; result()!! }
+        // The tone of the test for such meters: -23 dB in both channels is -23 LUFS.
+        assertEquals(-23f, measure(tone(10.0.pow(-23 / 20.0))), 0.1f)
+        assertEquals(-23f, measure(tone(10.0.pow(-23 / 20.0), rate = 44_100), rate = 44_100), 0.1f)
+        // Low tones seem quieter, and silence between the parts doesn't count.
+        assertTrue(measure(tone(0.1, hertz = 40)) < measure(tone(0.1)) - 3)
+        assertEquals(measure(tone(0.1)), measure(tone(0.1), FloatArray(48_000 * 20), tone(0.1)), 0.4f)
+        assertNull(LoudnessMeter(48_000, 2).apply { add(FloatArray(96_000)) }.result())
+        assertEquals(-8f, Loudness.change(-8f))
+        assertEquals(9f, Loudness.change(-40f))
+        assertEquals(0f, Loudness.change(null))
+        assertEquals(0.5f, Loudness.factor(-6f), 0.01f)
+    }
+
+    @Test
+    fun `each file is only measured once, even when it can't be`() = runBlocking {
+        val asked = mutableListOf<String>()
+        val file = File(folder.root, "loudness.json")
+        fun loudness() = Loudness(file, scope) { asked += it; if (it.endsWith("1")) -12f else null }
+        loudness().run {
+            repeat(2) { assertEquals(-12f, of(song("1"))) }
+            repeat(2) { assertNull(of(song("2"))) }
+            assertNull(of(Track("s", "https://a", true, "s", "")))
+        }
+        assertEquals(2, asked.size)
+        eventually(true) { file.exists() && "-12" in file.readText() }
+        assertEquals(-12f, loudness().of(song("1")))
+        assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun `a recording goes on where it was, however short`() {
+        val spots = Spots(File(folder.root, "spots.json"), scope)
+        spots.stopped("message", 20_000, 60_000, video = false, recording = true)
+        assertEquals(20_000L, spots["message"])
+        spots.stopped("message", 57_000, 60_000, video = false, recording = true)
+        assertNull(spots["message"])
+        spots.stopped("short", 8_000, 20_000, video = false, recording = true)
+        assertNull(spots["short"])
     }
 }

@@ -4,12 +4,14 @@ import android.content.ComponentName
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import app.videohook.data.Stopped
 import app.videohook.engine.Failure
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.CancellationException
@@ -144,6 +146,16 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
         player.play()
     }
 
+    /** Goes on with a queue from before, exactly where it was. */
+    fun open(stopped: Stopped) = order { player ->
+        // The order while shuffling is only known to the service, which makes a new one.
+        player.shuffleModeEnabled = stopped.shuffle
+        player.repeatMode = stopped.repeat.mode
+        player.setMediaItems(stopped.tracks.map { it.toMediaItem() }, stopped.index, stopped.positionMs)
+        player.prepare()
+        player.play()
+    }
+
     fun toggle() = order { player ->
         when {
             player.playWhenReady && player.playerError == null && player.playbackState != Player.STATE_ENDED -> player.pause()
@@ -203,10 +215,13 @@ class PlayerLink(private val context: Context, private val scope: CoroutineScope
     }
 
     /** Takes saved files that are about to be deleted out of the queue. */
-    fun forget(downloadId: String) = order { player ->
-        for (index in player.mediaItemCount - 1 downTo 0) {
-            if (player.getMediaItemAt(index).mediaId.substringBefore('/') == downloadId) player.removeMediaItem(index)
-        }
+    fun forget(downloadId: String) = forget { it.mediaId.substringBefore('/') == downloadId }
+
+    /** The same for files on the phone. */
+    fun forget(addresses: Set<String>) = forget { it.requestMetadata.mediaUri?.toString() in addresses }
+
+    private fun forget(which: (MediaItem) -> Boolean) = order { player ->
+        for (index in player.mediaItemCount - 1 downTo 0) if (which(player.getMediaItemAt(index))) player.removeMediaItem(index)
     }
 
     private fun order(action: (Player) -> Unit) {

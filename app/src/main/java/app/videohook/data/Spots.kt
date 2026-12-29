@@ -23,10 +23,11 @@ class Spots(file: File, scope: CoroutineScope) {
     operator fun get(key: String): Long? = spots[key]?.positionMs
 
     /** Only the middle of something long is worth keeping. People expect songs to start over. */
-    fun stopped(key: String, positionMs: Long, durationMs: Long, video: Boolean) {
-        val long = durationMs >= if (video) LONG_VIDEO_MS else LONG_SOUND_MS
+    fun stopped(key: String, positionMs: Long, durationMs: Long, video: Boolean, recording: Boolean = false) {
+        val long = durationMs >= if (recording) LONG_RECORDING_MS else if (video) LONG_VIDEO_MS else LONG_SOUND_MS
         val before = spots.remove(key)
-        if (long && positionMs >= START_MS && positionMs < durationMs - maxOf(END_MS, durationMs / 50)) {
+        val (start, end) = if (recording) RECORDING_START_MS to RECORDING_END_MS else START_MS to END_MS
+        if (long && positionMs >= start && positionMs < durationMs - maxOf(end, durationMs / 50)) {
             spots[key] = Spot(key, positionMs)
             while (spots.size > MAX_KEPT) spots.remove(spots.keys.first())
         } else if (before == null) {
@@ -39,6 +40,9 @@ class Spots(file: File, scope: CoroutineScope) {
     private companion object {
         const val LONG_VIDEO_MS = 5 * 60_000L
         const val LONG_SOUND_MS = 20 * 60_000L
+        const val LONG_RECORDING_MS = 30_000L
+        const val RECORDING_START_MS = 5_000L
+        const val RECORDING_END_MS = 5_000L
         const val START_MS = 15_000L
         const val END_MS = 15_000L
         const val MAX_KEPT = 200

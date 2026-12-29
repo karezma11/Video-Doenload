@@ -13,8 +13,10 @@ import app.videohook.data.LyricsFinder
 import app.videohook.data.PhoneSongs
 import app.videohook.data.PlayCounts
 import app.videohook.data.Playlists
+import app.videohook.data.Queues
 import app.videohook.data.Settings
 import app.videohook.data.Spots
+import app.videohook.data.Tags
 import app.videohook.data.Status
 import app.videohook.data.Thumbs
 import app.videohook.data.Web
@@ -24,6 +26,7 @@ import app.videohook.engine.DownloadEngine
 import app.videohook.engine.Format
 import app.videohook.engine.Streams
 import app.videohook.player.OnAir
+import app.videohook.player.Loudness
 import app.videohook.player.Similar
 import app.videohook.player.SleepTimer
 import app.videohook.player.Sponsors
@@ -75,6 +78,10 @@ class HookApp : Application() {
     lateinit var spots: Spots
         private set
     lateinit var lastQueue: LastQueue
+        private set
+    lateinit var queues: Queues
+        private set
+    lateinit var loudness: Loudness
         private set
     lateinit var projects: Projects
         private set
@@ -130,8 +137,10 @@ class HookApp : Application() {
         counts = PlayCounts(File(filesDir, "counts.json"), scope)
         spots = Spots(File(filesDir, "spots.json"), scope)
         lastQueue = LastQueue(filesDir, scope)
+        queues = Queues(File(filesDir, "queues.json"), scope)
+        loudness = Loudness(File(filesDir, "loudness.json"), scope) { Loudness.measure(this, it) }
         projects = Projects(File(filesDir, "edit"), scope)
-        lyrics = LyricsFinder(File(filesDir, "lyrics"))
+        lyrics = LyricsFinder(File(filesDir, "lyrics"), inside = { if (it.stream) null else Tags.lyrics(this, it.address) })
         subtitles = Subtitles(scope, ask = { engine.captions(it, CAPTION_LANGUAGES) }, read = Web::text)
         similar = Similar(related = engine::relatedQuietly, search = engine::searchQuietly, source = ::pageOf)
         suggestions = Suggestions(
@@ -158,6 +167,13 @@ class HookApp : Application() {
 
     /** The page that a saved file was downloaded from. Videos that were made here have none. */
     fun pageOf(track: Track): String? = if (track.stream) track.address else store[track.id.substringBefore('/')]?.url?.ifEmpty { null }
+
+    /** For songs on the phone that are gone, or say something else about themselves now. [change] gives null for the ones that are gone. */
+    fun correct(change: (Track) -> Track?) {
+        playlists.correct(change)
+        history.correct(change)
+        counts.correct(change)
+    }
 
     /** Read again each time, since the language can change while the app runs. */
     private fun suggestionWords(reason: Reason, about: String?): String = Settings.applied(this).run {

@@ -47,6 +47,7 @@ import app.videohook.data.ThemeChoice
 import app.videohook.engine.EngineStatus
 import app.videohook.engine.Format
 import app.videohook.engine.Kind
+import app.videohook.player.Crossfade
 import app.videohook.update.UpdateState
 
 class SettingsActions(
@@ -57,7 +58,7 @@ class SettingsActions(
     val onRestore: () -> Unit = {},
 )
 
-private enum class Question { QUALITY, AT_ONCE, PLACE, THEME, LANGUAGE }
+private enum class Question { QUALITY, AT_ONCE, PLACE, CROSSFADE, THEME, LANGUAGE }
 
 @Composable
 fun SettingsPage(
@@ -90,6 +91,12 @@ fun SettingsPage(
             Setting(R.string.settings_place, stringResource(placeText(choices.place))) { question = Question.PLACE }
         }
         Group(R.string.settings_player) {
+            Setting(R.string.crossfade, crossfadeText(choices.crossfade)) { question = Question.CROSSFADE }
+            Line()
+            SwitchRow(R.string.even_loudness, R.string.even_loudness_hint, choices.evenLoudness, { actions.onChange(choices.copy(evenLoudness = it)) })
+            Line()
+            SwitchRow(R.string.skip_silence, R.string.skip_silence_hint, choices.skipSilence, { actions.onChange(choices.copy(skipSilence = it)) })
+            Line()
             SwitchRow(R.string.endless, R.string.endless_hint, choices.endless, { actions.onChange(choices.copy(endless = it)) })
             Line()
             SwitchRow(R.string.settings_skip_ads, R.string.settings_skip_ads_hint, choices.skipAds, { actions.onChange(choices.copy(skipAds = it)) })
@@ -125,6 +132,10 @@ fun SettingsPage(
 
         Question.PLACE -> Ask(R.string.settings_place, Place.entries, choices.place, { resources.getString(placeText(it)) }, close) {
             actions.onChange(choices.copy(place = it))
+        }
+
+        Question.CROSSFADE -> Ask(R.string.crossfade, Crossfade.CHOICES, choices.crossfade, { crossfadeText(it) }, close) {
+            actions.onChange(choices.copy(crossfade = it))
         }
 
         Question.THEME -> Ask(R.string.settings_theme, ThemeChoice.entries, choices.theme, { resources.getString(themeText(it)) }, close) {

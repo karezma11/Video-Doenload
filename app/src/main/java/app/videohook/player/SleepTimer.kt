@@ -1,6 +1,7 @@
 package app.videohook.player
 
 import android.os.SystemClock
+import java.util.Calendar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,7 +11,9 @@ import kotlinx.coroutines.flow.asStateFlow
 sealed interface SleepPlan {
     /** At a time of the phone's own clock, which doesn't change with the time of day. */
     data class At(val time: Long) : SleepPlan
-    data object EndOfSong : SleepPlan
+
+    /** After this many songs. The one that is playing counts as the first. */
+    data class Songs(val left: Int) : SleepPlan
 }
 
 /** Set on the screen, and carried out by [PlaybackService]. */
@@ -22,8 +25,22 @@ class SleepTimer(private val clock: () -> Long = SystemClock::elapsedRealtime) {
         _plan.value = SleepPlan.At(clock() + minutes * 60_000L)
     }
 
-    fun atEndOfSong() {
-        _plan.value = SleepPlan.EndOfSong
+    /** The next time that it is this late. */
+    fun at(hour: Int, minute: Int, now: Calendar = Calendar.getInstance()) {
+        val then = now.clone() as Calendar
+        then.set(now[Calendar.YEAR], now[Calendar.MONTH], now[Calendar.DATE], hour, minute, 0)
+        if (then <= now) then.add(Calendar.DATE, 1)
+        _plan.value = SleepPlan.At(clock() + then.timeInMillis - now.timeInMillis)
+    }
+
+    fun afterSongs(count: Int) {
+        _plan.value = SleepPlan.Songs(count)
+    }
+
+    /** The next song began by itself. */
+    fun songEnded() {
+        val plan = _plan.value as? SleepPlan.Songs ?: return
+        _plan.value = if (plan.left > 1) SleepPlan.Songs(plan.left - 1) else null
     }
 
     fun cancel() {
@@ -49,8 +66,21 @@ class SleepTimer(private val clock: () -> Long = SystemClock::elapsedRealtime) {
         }
     }
 
+    /** Fades out with the end of the last song. [left] is what remains of it, or null while nobody knows. */
+    suspend fun fadeWith(left: () -> Long?, volume: (Float) -> Unit) {
+        try {
+            while (true) {
+                volume(((left() ?: FADE_MS) / FADE_MS.toFloat()).coerceIn(0f, 1f))
+                delay(STEP_MS)
+            }
+        } finally {
+            volume(1f)
+        }
+    }
+
     companion object {
         val MINUTES = listOf(10, 15, 30, 45, 60, 90)
+        val SONGS = listOf(1, 2, 3, 5, 10)
         private const val FADE_MS = 10_000L
         private const val STEP_MS = 200L
     }

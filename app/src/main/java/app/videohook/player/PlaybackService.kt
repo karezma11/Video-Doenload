@@ -13,7 +13,9 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
@@ -23,8 +25,9 @@ import androidx.media3.exoplayer.ExoTimeoutException
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
@@ -34,6 +37,7 @@ import app.videohook.R
 import app.videohook.data.PhoneSongs
 import app.videohook.data.Settings
 import app.videohook.data.SongCovers
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
@@ -45,6 +49,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** What the service plays, or would play next. */
@@ -52,10 +60,11 @@ data class OnAir(val track: Track, val playing: Boolean)
 
 /** Owns the player, so that it keeps going with the screen off or another app in front. */
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
     private val app get() = application as HookApp
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
+    private val shelves by lazy { Shelves(app) }
     private var effects: SoundEffects? = null
     private lateinit var memory: Memory
 
@@ -64,6 +73,8 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val sound = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
+        // Chosen here, so that the effects know it before anything plays.
+        val sounds = Util.generateAudioSessionId(this)
         val player = ExoPlayer.Builder(this, SourceFactory(this, app.streams))
             // Stops for calls and for other apps that play, and when the headphones come out.
             .setAudioAttributes(sound, true)
@@ -73,39 +84,68 @@ class PlaybackService : MediaSessionService() {
             .setSeekBackIncrementMs(SEEK_MS)
             .setSeekForwardIncrementMs(SEEK_MS)
             .build()
-        // Chosen here, so that the effects know it before anything plays.
-        val sounds = Util.generateAudioSessionId(this)
         player.setAudioSessionId(sounds)
         val effects = SoundEffects(sounds).also { effects = it }
         player.shuffleOrder = MixedOrder()
         memory = Memory(app, player, scope)
         val skipper = Skipper(app, player, scope)
+        val volume = Volume { player.volume = it }
+        val crossfade = Crossfade(
+            player, volume, scope,
+            another = { ExoPlayer.Builder(this, SourceFactory(this, app.streams)).setAudioAttributes(sound, false).build().apply { setAudioSessionId(sounds) } },
+            seconds = { app.settings.choices.value.crossfade },
+            onNext = app.sleep::songEnded,
+        )
         player.addListener(Recovery(player))
         player.addListener(Follower(player))
         player.addListener(memory)
         player.addListener(skipper)
         player.addListener(Endless(app, player, scope))
+        player.addListener(crossfade)
+        player.addListener(Speeds(player))
         player.addListener(Clock { everyMs ->
             memory.tick(everyMs)
             skipper.tick()
+            crossfade.tick()
         })
-        session = MediaSession.Builder(this, player).setCallback(Requests()).setBitmapLoader(CacheBitmapLoader(Covers())).setSessionActivity(openPlayer()).build()
+        session = MediaLibrarySession.Builder(this, player, Requests()).setBitmapLoader(CacheBitmapLoader(Covers())).setSessionActivity(openPlayer()).build()
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_hook) },
         )
         app.player = player
         scope.launch { memory.restore() }
         scope.launch { app.sound.collect(effects::apply) }
-        scope.launch { sleep(player) }
+        scope.launch { sleep(player, volume) }
+        scope.launch { evenOut(player, volume, effects) }
+        scope.launch { app.settings.choices.collect { skipSilence(player) } }
         scope.launch { app.playlists.all.collect { showButtons() } }
     }
 
-    private suspend fun sleep(player: ExoPlayer) = app.sleep.plan.collectLatest { plan ->
-        player.pauseAtEndOfMediaItems = plan == SleepPlan.EndOfSong
-        if (plan is SleepPlan.At) app.sleep.run(plan, volume = { player.volume = it }, stop = player::pause)
+    private suspend fun sleep(player: ExoPlayer, volume: Volume) = app.sleep.plan.collectLatest { plan ->
+        val last = plan == SleepPlan.Songs(1)
+        player.pauseAtEndOfMediaItems = last
+        when {
+            plan is SleepPlan.At -> app.sleep.run(plan, volume = { volume.sleep = it }, stop = player::pause)
+            last -> app.sleep.fadeWith(left = { player.duration.takeIf { it > 0 }?.minus(player.currentPosition) }, volume = { volume.sleep = it })
+        }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    /** Turns loud songs down and quiet ones up, and already listens to the next one. */
+    private suspend fun evenOut(player: ExoPlayer, volume: Volume, effects: SoundEffects) =
+        combine(app.settings.choices.map { it.evenLoudness }.distinctUntilChanged(), app.onAir.map { it?.track }.distinctUntilChangedBy { it?.key }) { on, track -> track.takeIf { on } }
+            .collectLatest { track ->
+                val change = Loudness.change(track?.let { app.loudness.of(it) })
+                volume.even = Loudness.factor(change.coerceAtMost(0f))
+                effects.boost(change.coerceAtLeast(0f))
+                if (track != null && player.hasNextMediaItem()) Track.of(player.getMediaItemAt(player.nextMediaItemIndex))?.let { app.loudness.of(it) }
+            }
+
+    /** The picture of a video would jump. */
+    private fun skipSilence(player: ExoPlayer) {
+        player.skipSilenceEnabled = app.settings.choices.value.skipSilence && !player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onDestroy() {
         memory.keepNow()
@@ -149,11 +189,66 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
-    private inner class Requests : MediaSession.Callback {
-        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
-            MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
-                .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(FAVORITE).add(SHUFFLE).build())
+    private inner class Requests : MediaLibrarySession.Callback {
+        /** Android and the car may look around and choose. Any other app has no business here. */
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val known = controller.packageName == packageName || controller.isTrusted || session.isMediaNotificationController(controller) ||
+                session.isAutoCompanionController(controller) || session.isAutomotiveController(controller)
+            if (!known) return MediaSession.ConnectionResult.reject()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(FAVORITE).add(SHUFFLE).build())
                 .build()
+        }
+
+        override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
+            Futures.immediateFuture(LibraryResult.ofItem(shelves.root(), params))
+
+        override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<MediaItem>> =
+            later { shelves.item(mediaId)?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE) }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = later {
+            shelves.inside(parentId)?.let { LibraryResult.ofItemList(it.page(page, pageSize), params) } ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> = later {
+            session.notifySearchResultChanged(browser, query, shelves.search(query).size, params)
+            LibraryResult.ofVoid()
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int, params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = later { LibraryResult.ofItemList(shelves.results(shelves.search(query)).page(page, pageSize), params) }
+
+        private fun List<MediaItem>.page(page: Int, size: Int) = drop((page.toLong() * size).coerceAtMost(this.size.toLong()).toInt()).take(size)
+
+        /** The car only sends the one that was touched, without its address. The app's own screens send whole lists. */
+        override fun onSetMediaItems(
+            mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            memory.beforeNew(mediaItems)
+            val only = mediaItems.singleOrNull()?.takeIf { it.requestMetadata.mediaUri == null }
+                ?: return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            return later {
+                val (tracks, index) = shelves.chosen(only) ?: throw UnsupportedOperationException("There is no such song")
+                MediaSession.MediaItemsWithStartPosition(tracks.map { it.toPlayable() }, index, C.TIME_UNSET)
+            }
+        }
+
+        private fun <T> later(action: suspend () -> T): ListenableFuture<T> {
+            val result = SettableFuture.create<T>()
+            scope.launch {
+                try {
+                    result.set(action())
+                } catch (e: UnsupportedOperationException) {
+                    result.setException(e)
+                }
+            }
+            return result
+        }
 
         override fun onCustomCommand(
             session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle,
@@ -174,17 +269,9 @@ class PlaybackService : MediaSessionService() {
         /** Someone pressed play on the headphones or the widget, and nothing was open yet. */
         override fun onPlaybackResumption(
             mediaSession: MediaSession, controller: MediaSession.ControllerInfo, isForPlayback: Boolean,
-        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            val result = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
-            scope.launch {
-                val last = memory.last()
-                if (last == null) {
-                    result.setException(UnsupportedOperationException("Nothing was played before"))
-                } else {
-                    result.set(MediaSession.MediaItemsWithStartPosition(last.tracks.map { it.toPlayable() }, last.index, last.positionMs))
-                }
-            }
-            return result
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = later {
+            val last = memory.last() ?: throw UnsupportedOperationException("Nothing was played before")
+            MediaSession.MediaItemsWithStartPosition(last.tracks.map { it.toPlayable() }, last.index, last.positionMs)
         }
     }
 
@@ -207,6 +294,26 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    /** Recordings have a speed of their own, which lasts. That of the songs waits until they come back. */
+    private inner class Speeds(private val player: ExoPlayer) : Player.Listener {
+        private var songs = 1f
+        private var recording = false
+
+        override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            val now = item?.let(Track::of)?.isRecording == true
+            if (now == recording) return
+            if (now) songs = player.playbackParameters.speed
+            recording = now
+            player.setPlaybackSpeed(if (now) app.settings.recordingSpeed else songs)
+        }
+
+        override fun onPlaybackParametersChanged(parameters: PlaybackParameters) {
+            if (recording) app.settings.recordingSpeed = parameters.speed
+        }
+
+        override fun onTracksChanged(tracks: Tracks) = skipSilence(player)
+    }
+
     /** Remembers what was played, and starts shuffling from the song that is on. */
     private inner class Follower(private val player: ExoPlayer) : Player.Listener {
         override fun onShuffleModeEnabledChanged(on: Boolean) {
@@ -227,7 +334,12 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlaybackStateChanged(state: Int) {
-            if (state == Player.STATE_ENDED && app.sleep.plan.value == SleepPlan.EndOfSong) app.sleep.cancel()
+            // Whatever it was waiting for, nothing comes anymore.
+            if (state == Player.STATE_ENDED && app.sleep.plan.value is SleepPlan.Songs) app.sleep.cancel()
+        }
+
+        override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) app.sleep.songEnded()
         }
     }
 

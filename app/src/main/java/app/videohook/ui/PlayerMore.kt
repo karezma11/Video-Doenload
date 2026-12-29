@@ -1,5 +1,6 @@
 package app.videohook.ui
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -7,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +26,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,6 +56,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -63,12 +72,16 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.videohook.R
 import app.videohook.Subtitles
+import app.videohook.data.Choices
+import app.videohook.data.KeptQueue
 import app.videohook.data.Preset
 import app.videohook.data.Sound
 import app.videohook.engine.CaptionTrack
+import app.videohook.player.Crossfade
 import app.videohook.player.NowPlaying
 import app.videohook.player.SleepPlan
 import app.videohook.player.SleepTimer
+import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -78,14 +91,16 @@ data class PlayerExtras(
     /** What is left of the timer, in milliseconds. */
     val sleepLeft: (SleepPlan) -> Long? = { null },
     val sound: Sound = Sound(),
-    val endless: Boolean = true,
+    val choices: Choices = Choices(),
+    /** What was played before the queue of now. */
+    val queues: List<KeptQueue> = emptyList(),
     val subtitles: Subtitles.State = Subtitles.State(),
     /** Whether this phone can show the video in a small window. */
     val canFloat: Boolean = false,
 )
 
 private enum class Part(val title: Int) {
-    ALL(R.string.more), SLEEP(R.string.sleep), SOUND(R.string.sound), CAPTIONS(R.string.captions), SPEED(R.string.speed_label)
+    ALL(R.string.more), SLEEP(R.string.sleep), SOUND(R.string.sound), AUDIO(R.string.audio_options), CAPTIONS(R.string.captions), SPEED(R.string.speed_label)
 }
 
 /** The rarely used settings of the player, so that the screen itself stays quiet. */
@@ -113,6 +128,7 @@ fun More(now: NowPlaying, extras: PlayerExtras, actions: PlayerActions, onClose:
             Part.ALL -> {
                 Choice(R.drawable.ic_timer, R.string.sleep, sleepText(extras)) { part = Part.SLEEP }
                 Choice(R.drawable.ic_equalizer, R.string.sound, soundText(extras.sound)) { part = Part.SOUND }
+                Choice(R.drawable.ic_sliders, R.string.audio_options, audioText(extras.choices)) { part = Part.AUDIO }
                 Choice(R.drawable.ic_speed, R.string.speed_label, speedText(now.speed)) { part = Part.SPEED }
                 if (extras.subtitles.page != null) {
                     Choice(R.drawable.ic_captions, R.string.captions, extras.subtitles.chosen?.let { captionText(it) } ?: stringResource(R.string.captions_off)) {
@@ -142,6 +158,7 @@ fun More(now: NowPlaying, extras: PlayerExtras, actions: PlayerActions, onClose:
 
             Part.SLEEP -> Sleep(extras.sleep, actions, onClose)
             Part.SOUND -> SoundPart(extras.sound, actions.onSound)
+            Part.AUDIO -> AudioOptions(extras.choices, actions.onChoices)
             Part.CAPTIONS -> CaptionChoices(extras.subtitles, actions, onClose)
             Part.SPEED -> Column(Modifier.selectableGroup()) {
                 speeds.forEach { speed ->
@@ -205,27 +222,98 @@ private fun sleepText(extras: PlayerExtras): String {
     val rest = left
     return when {
         extras.sleep == null -> stringResource(R.string.toggle_off)
-        rest == null -> stringResource(R.string.sleep_end)
+        extras.sleep is SleepPlan.Songs -> songsLeftText(extras.sleep.left)
+        rest == null -> ""
         else -> stringResource(R.string.sleep_left, "\u2068${timeText(((rest + 999) / 1000).toInt())}\u2069")
     }
 }
 
 @Composable
+private fun songsLeftText(count: Int) =
+    if (count == 1) stringResource(R.string.sleep_end) else LocalResources.current.getQuantityString(R.plurals.sleep_count, count, count.toString())
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun Sleep(plan: SleepPlan?, actions: PlayerActions, onClose: () -> Unit) {
     val resources = LocalResources.current
+    var clock by rememberSaveable { mutableStateOf(false) }
     fun pick(action: () -> Unit) {
         onClose()
         action()
     }
-    SleepTimer.MINUTES.forEach { minutes ->
-        Plain(resources.getQuantityString(R.plurals.minutes_count, minutes, minutes.toString())) { pick { actions.onSleepAfter(minutes) } }
+
+    @Composable
+    fun part(name: Int, chips: @Composable () -> Unit) {
+        Text(
+            stringResource(name), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.column().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+        )
+        FlowRow(Modifier.column().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
     }
-    Plain(stringResource(R.string.sleep_end)) { pick(actions.onSleepAtEnd) }
+    part(R.string.sleep_time) {
+        SleepTimer.MINUTES.forEach { minutes ->
+            Choice(resources.getQuantityString(R.plurals.minutes_count, minutes, minutes.toString()), false) { pick { actions.onSleepAfter(minutes) } }
+        }
+        Choice(stringResource(R.string.sleep_clock), false) { clock = true }
+    }
+    part(R.string.sleep_songs) {
+        SleepTimer.SONGS.forEach { count -> Choice(songsLeftText(count), plan == SleepPlan.Songs(count)) { pick { actions.onSleepAfterSongs(count) } } }
+    }
+    Text(
+        stringResource(R.string.sleep_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.column().padding(horizontal = 20.dp, vertical = 12.dp),
+    )
     if (plan != null) {
         HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
         Plain(stringResource(R.string.sleep_off), strong = true) { pick(actions.onSleepOff) }
     }
+    if (clock) {
+        ClockDialog(onClose = { clock = false }) { hour, minute ->
+            clock = false
+            pick { actions.onSleepAt(hour, minute) }
+        }
+    }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ClockDialog(onClose: () -> Unit, onPick: (hour: Int, minute: Int) -> Unit) {
+    val now = remember { Calendar.getInstance() }
+    val state = rememberTimePickerState(now[Calendar.HOUR_OF_DAY], now[Calendar.MINUTE], is24Hour = DateFormat.is24HourFormat(LocalContext.current))
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.sleep_clock), style = MaterialTheme.typography.titleMedium) },
+        text = { TimePicker(state) },
+        confirmButton = { TextButton(onClick = { onPick(state.hour, state.minute) }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** Which of the options are on, for the line that leads to them. */
+@Composable
+private fun audioText(choices: Choices): String = listOfNotNull(
+    R.string.crossfade.takeIf { choices.crossfade > 0 }, R.string.even_loudness.takeIf { choices.evenLoudness }, R.string.skip_silence.takeIf { choices.skipSilence },
+).map { stringResource(it) }.joinToString("، ").ifEmpty { stringResource(R.string.toggle_off) }
+
+/** How one song follows another, and how loud. The same choices are on the settings page. */
+@Composable
+fun AudioOptions(choices: Choices, onChoices: (Choices) -> Unit) {
+    Column(Modifier.column().padding(horizontal = 20.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(R.string.crossfade), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.crossfade_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Row(
+        Modifier.column().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Crossfade.CHOICES.forEach { seconds -> Choice(crossfadeText(seconds), seconds == choices.crossfade) { onChoices(choices.copy(crossfade = seconds)) } }
+    }
+    SwitchRow(R.string.even_loudness, R.string.even_loudness_hint, choices.evenLoudness, { onChoices(choices.copy(evenLoudness = it)) }, Modifier.column(), sides = 20.dp)
+    SwitchRow(R.string.skip_silence, R.string.skip_silence_hint, choices.skipSilence, { onChoices(choices.copy(skipSilence = it)) }, Modifier.column(), sides = 20.dp)
+}
+
+@Composable
+fun crossfadeText(seconds: Int): String = if (seconds == 0) stringResource(R.string.toggle_off) else stringResource(R.string.seconds_short, seconds.toString())
 
 @Composable
 private fun Plain(text: String, strong: Boolean = false, onClick: () -> Unit) {

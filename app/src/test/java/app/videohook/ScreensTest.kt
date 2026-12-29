@@ -1,5 +1,8 @@
 package app.videohook
 
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.Brush
@@ -212,6 +215,8 @@ class ScreensTest : ScreenTest() {
         settings { changes += it }
         capture("settings")
         compose.onNodeWithText("التنزيل عبر Wi-Fi فقط").performClick()
+        compose.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.1f) }
+        capture("settings-end")
         compose.onNodeWithText("اللغة").performClick()
         compose.onNode(isDialog()).assertIsDisplayed()
         capture("settings-language")

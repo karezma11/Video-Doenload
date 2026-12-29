@@ -3,6 +3,7 @@ package app.videohook.player
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
 import android.util.Log
 import app.videohook.data.Sound
 
@@ -10,10 +11,13 @@ import app.videohook.data.Sound
 class SoundEffects(private val session: Int) {
     private var equalizer: Equalizer? = null
     private var bass: BassBoost? = null
+    private var louder: LoudnessEnhancer? = null
 
     fun apply(sound: Sound) {
         if (!sound.on) {
-            release()
+            listOfNotNull(equalizer, bass).forEach { attempt { it.release() } }
+            equalizer = null
+            bass = null
             return
         }
         attempt {
@@ -32,10 +36,25 @@ class SoundEffects(private val session: Int) {
         }
     }
 
+    /** Makes everything this many [decibels] louder than the file. Android keeps the loudest parts from breaking up. */
+    fun boost(decibels: Float) {
+        if (decibels <= 0) {
+            louder?.let { attempt { it.release() } }
+            louder = null
+            return
+        }
+        attempt {
+            val louder = louder ?: LoudnessEnhancer(session).also { louder = it }
+            louder.setTargetGain((decibels * 100).toInt())
+            louder.enabled = true
+        }
+    }
+
     fun release() {
-        listOfNotNull<AudioEffect>(equalizer, bass).forEach { attempt { it.release() } }
+        listOfNotNull<AudioEffect>(equalizer, bass, louder).forEach { attempt { it.release() } }
         equalizer = null
         bass = null
+        louder = null
     }
 
     /** Phones without these effects, or with their own idea of them, throw all kinds of things. */
