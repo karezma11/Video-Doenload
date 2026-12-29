@@ -7,7 +7,7 @@
     <string name="speech_writing_about">This happens on the phone itself and can take longer than the video on some phones.</string>
     <string name="speech_nothing">Nobody seems to speak in this video.</string>
     <string name="speech_failed">The captions could not be written.</string>
-    <string name="speech_line">Line %1$d of %2$d</string>
+    <string name="speech_line">Line %1$s of %2$s</string>
     <string name="speech_previous">Previous line</string>
     <string name="speech_next">Next line</string>
     <string name="speech_hear">Hear this line</string>

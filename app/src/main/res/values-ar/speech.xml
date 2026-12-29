@@ -7,7 +7,7 @@
     <string name="speech_writing_about">تتم الكتابة على الهاتف نفسه، وقد تستغرق مدة أطول من الفيديو على بعض الهواتف.</string>
     <string name="speech_nothing">لم يُعثر على كلام في هذا الفيديو.</string>
     <string name="speech_failed">تعذّرت كتابة الكلام.</string>
-    <string name="speech_line">السطر \u2066%1$d\u2069 من \u2066%2$d\u2069</string>
+    <string name="speech_line">السطر \u2066%1$s\u2069 من \u2066%2$s\u2069</string>
     <string name="speech_previous">السطر السابق</string>
     <string name="speech_next">السطر التالي</string>
     <string name="speech_hear">سماع هذا السطر</string>

@@ -50,7 +50,7 @@ internal fun SpeechTools(state: EditorState, now: Long, actions: EditorScreenAct
         val index = said[at].index
         fun go(to: Int) = actions.onSeek(said[to].run { fromMs + minOf(120, (toMs - fromMs) / 2) })
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.speech_line, at + 1, said.size), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.speech_line, (at + 1).toString(), said.size.toString()), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Action(R.drawable.ic_previous, R.string.speech_previous, enabled = at > 0) { go(at - 1) }
             Action(R.drawable.ic_volume, R.string.speech_hear) {
                 actions.onSeek(said[at].fromMs)
